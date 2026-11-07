@@ -131,10 +131,11 @@ class TestInjecting:
             docker.set(containers=['shop-web-1'], qdiscs={})       # the container went away
         assert docker.state()['qdiscs'] == {}
 
-    def test_no_docker(self, docker):
-        _b = netem.Netem({'docker': 'ipandora-no-such-docker'}, state_dir='/nonexistent')
+    def test_no_docker(self, docker, tmp_path):
+        _b = netem.Netem({'docker': 'ipandora-no-such-docker'}, state_dir=str(tmp_path / 'markers'))
         with pytest.raises(faults.BackendError, match='docker not found'):
             _b.apply(netem.delay(DB, 1))
+        assert not (tmp_path / 'markers').exists()          # nothing written for a fault never applied
 
     def test_still_off_unless_allowed(self, docker, monkeypatch):
         monkeypatch.setattr(faults, '_settings', lambda: {'allowed': False})
