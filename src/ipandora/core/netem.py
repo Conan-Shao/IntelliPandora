@@ -174,10 +174,14 @@ class Netem(faults.Backend):
 
     # -- running tc in the target's network namespace
 
-    def _docker(self, args: List[str]) -> str:
+    def _exe(self) -> str:
         _exe = shutil.which(self.docker) or (self.docker if os.path.isfile(self.docker) else None)
         if not _exe:
             raise faults.BackendError('docker not found ({}): netem faults need it'.format(self.docker))
+        return _exe
+
+    def _docker(self, args: List[str]) -> str:
+        _exe = self._exe()
         try:
             # bandit B603: a list of arguments, no shell; the executable is docker, resolved on PATH or configured
             _p = subprocess.run([_exe] + args, capture_output=True, text=True, timeout=self.timeout)  # nosec B603
@@ -240,9 +244,13 @@ class Netem(faults.Backend):
         if not isinstance(_c, dict):
             raise ValueError('a netem fault needs its container: build it with netem.delay(), loss(), ...')
         netem_args([fault])                                 # refuse an unknown kind before touching anything
+        self._exe()                                         # and no docker: no marker either
         with self._guard:
             _before = list(self._active.get(fault.proxy, []))
             _now = _before + [fault]
+            # the marker first (CR21): the helper container takes a second or so, and a run
+            # killed meanwhile -- a timeout, a cancelled CI job -- left a qdisc nothing knew of
+            self._write_marker(fault.proxy, _c['dev'], _now)
             try:
                 self._set(fault.proxy, _c['dev'], _now)
             except faults.BackendError:
@@ -251,9 +259,9 @@ class Netem(faults.Backend):
                     self._set(fault.proxy, _c['dev'], _before)
                 except faults.BackendError:
                     pass
+                self._write_marker(fault.proxy, _c['dev'], _before)
                 raise
             self._active[fault.proxy] = _now
-            self._write_marker(fault.proxy, _c['dev'], _now)
 
     def undo(self, fault: faults.Fault) -> None:
         _dev = (fault.attributes.get('container') or {}).get('dev', 'eth0')
