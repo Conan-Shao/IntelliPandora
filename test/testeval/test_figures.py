@@ -88,9 +88,14 @@ class TestSuccess:
         assert '<a href' not in _svg and '&lt;a href=&quot;x&quot;&gt;&amp;' in _svg
         parsed(_svg)
 
-    def test_a_configuration_with_no_decided_run_is_not_drawn(self):
+    def test_a_configuration_with_no_decided_run_is_named_not_drawn(self):
+        # CR24: it was left out without a word; the table lists it, the figure must say why it is missing
         _main = tables.main(RECORDS + [{'task': 't1', 'config': 'broken', 'success': None}])
-        assert 'broken' not in ''.join(texts(figures.success(_main)))
+        _svg = figures.success(_main)
+        assert not any('broken' in (_p.findtext('s:title', '', NS)) for _p in parsed(_svg).iter(
+            '{http://www.w3.org/2000/svg}path'))
+        assert '没有一次有结论的运行，未画出：broken' in texts(_svg)
+        assert '未画出' not in ''.join(texts(figures.success(tables.main(RECORDS))))
 
 
 class TestCost:
@@ -172,3 +177,58 @@ def test_figures_and_the_command(tmp_path):
     assert _done.returncode == 0, _done.stderr
     assert sorted(_p.name for _p in (tmp_path / 'figs').iterdir()) == ['cost.svg', 'failures.svg', 'success.svg']
     assert (tmp_path / 'figs' / 'success.svg').read_text(encoding='utf-8') == _svgs['success']
+
+
+# -- CR24 (docs/design/reviews/24-CR24.md) -------------------------------------------------------
+
+class TestCR24:
+
+    @pytest.mark.parametrize('top', [0.09, 0.0011, 0.009, 0.37, 3.3, 0.00004])
+    def test_every_money_tick_reads_its_position(self, top):
+        # 0.025 was printed "$0.03" and 0.075 "$0.08"; at 0.0005 and 0.001 both read "$0.001"
+        _max, _ticks = figures._nice(top)
+        _labels = [figures._money(_t, 'usd', _ticks[1]) for _t in _ticks]
+        assert len(set(_labels)) == len(_labels)
+        for _t, _l in zip(_ticks, _labels):
+            assert float(_l.lstrip('$')) == pytest.approx(_t, abs=1e-12)
+
+    def test_token_ticks_are_exact_too(self):
+        _max, _ticks = figures._nice(9)                      # steps of 2.5
+        assert [figures._money(_t, 'tokens', _ticks[1]) for _t in _ticks] == ['0.0', '2.5', '5.0', '7.5', '10.0']
+        assert figures._money(1200, 'tokens') == '1,200'
+
+    def test_a_cost_under_a_cent_keeps_two_significant_figures(self):
+        assert figures._money(0.0004, 'usd') == '$0.00040'
+        assert figures._money(0.0123, 'usd') == '$0.01' and figures._money(0, 'usd') == '$0.00'
+
+    def test_labels_stay_inside_the_plot(self):
+        # two configurations at 0%: the second label went to the bottom + 16, onto the axis' tick labels
+        assert figures._spread([400.0, 400.0], low=48, high=400) == [384.0, 400.0]
+        assert figures._spread([400.0, 400.0, 100.0], low=48, high=400) == [384.0, 400.0, 100.0]
+        assert figures._spread([10.0, 10.0], low=48, high=400) == [48.0, 64.0]
+        _records = rows('one', {'t': [False]}, usd=0.1) + rows('two', {'t': [False]}, usd=0.12)
+        _svg = figures.cost(tables.main(_records), tables.cost(_records), plot=360)
+        _bottom = 48 + 360
+        _ys = [float(_t.get('y')) for _t in parsed(_svg).iter('{http://www.w3.org/2000/svg}text')
+               if _t.get('class') == 'halo']
+        assert len(_ys) == 2 and max(_ys) <= _bottom and abs(_ys[0] - _ys[1]) >= 16
+
+    def test_tokens_without_money_are_not_called_no_cost_data(self):
+        _records = RECORDS + rows('gamma', {'t1': [True]}, usd=None, tokens=(1000, 200))
+        _svg = figures.cost(tables.main(_records), tables.cost(_records))
+        _note = next(_t for _t in texts(_svg) if '未画出' in _t)
+        assert '只有 token 数、没有美元花费，未画出：gamma' in _note and '没有花费数据' not in _note
+
+    def test_the_command_removes_a_figure_these_records_do_not_make(self, tmp_path):
+        _out = tmp_path / 'figs'
+        _out.mkdir()
+        (_out / 'failures.svg').write_text('<svg>from an earlier test-generation run</svg>', encoding='utf-8')
+        (_out / 'other.svg').write_text('<svg>not ours</svg>', encoding='utf-8')
+        _plain = [{_k: _v for _k, _v in _r.items() if _k != 'reason'} for _r in RECORDS]
+        _file = tmp_path / 'records.jsonl'
+        _file.write_text('\n'.join(json.dumps(_r) for _r in _plain), encoding='utf-8')
+        _done = subprocess.run([sys.executable, '-m', 'ipandora.run', 'eval', 'figures', str(_file), '-o', str(_out)],
+                               capture_output=True, text=True)
+        assert _done.returncode == 0, _done.stderr
+        assert sorted(_p.name for _p in _out.iterdir()) == ['cost.svg', 'other.svg', 'success.svg']
+        assert 'removed failures.svg' in _done.stdout

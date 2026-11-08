@@ -285,7 +285,14 @@ class Command(CommandBase):
         for _name, _svg in _svgs.items():
             with open(os.path.join(options.out, _name + '.svg'), 'w', encoding='utf-8') as fh:
                 fh.write(_svg)
+        # a figure these records do not make must not stay from earlier ones (CR24)
+        _stale = [_n + '.svg' for _n in figures.NAMES if _n not in _svgs
+                  and os.path.isfile(os.path.join(options.out, _n + '.svg'))]
+        for _file in _stale:
+            os.remove(os.path.join(options.out, _file))
         print('  {}  ->  {}'.format(', '.join(_n + '.svg' for _n in _svgs), options.out))
+        if _stale:
+            print('  removed {}: these records do not make it'.format(', '.join(_stale)))
         return 0
 
     @staticmethod

@@ -45,3 +45,18 @@ def test_the_readme_has_nothing_relative_left_and_every_target_exists():
 def test_setup_uses_it():
     _setup = open(os.path.join(ROOT, 'setup.py'), encoding='utf-8').read()
     assert "_readme['for_pypi'](LONG_DESCRIPTION, version)" in _setup
+
+
+def test_code_blocks_are_shown_as_written():
+    # CR24: a code sample showing a Markdown link was rewritten too, so PyPI showed different code
+    _text = ('[a](docs/a.md)\n'
+             '````markdown\n[b](docs/b.md)\n```\nstill code: a shorter fence does not close, [c](docs/c.md)\n````\n'
+             '[d](docs/d.md)\n'
+             '  ~~~~\n[e](docs/e.md)\n```\n[f](docs/f.md)\n~~~~~\n[g](docs/g.md)\n')
+    _out = _readme.for_pypi(_text, '1.0.0')
+    _blob = 'https://github.com/Conan-Shao/IntelliPandora/blob/v1.0.0/'
+    for _kept in ('[b](docs/b.md)', '[c](docs/c.md)', '[e](docs/e.md)', '[f](docs/f.md)'):
+        assert _kept in _out
+    for _pinned in ('a', 'd', 'g'):
+        assert '[{0}]({1}docs/{0}.md)'.format(_pinned, _blob) in _out
+    assert _out.count('\n') == _text.count('\n')
