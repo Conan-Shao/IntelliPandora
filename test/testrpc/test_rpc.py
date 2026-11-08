@@ -402,3 +402,100 @@ class TestReport:
         assert '复制为 curl' in _steps[0][1] and '请求头' in _steps[0][1] and '复制为 curl' not in _steps[1][1]
         _html, _ = self._steps([_http])
         assert 'HTTP · 1 次请求' in _html
+
+
+class TestR4:
+    """Gaps mutation testing found (R4): each of these failed to notice a change to core/rpc.py."""
+
+    def test_a_secure_channel_and_options_reach_grpc(self, server, case):
+        # TLS against a plaintext server: the handshake fails, so credentials were used
+        _tls = rpc.channel(server.target, credentials=grpc.ssl_channel_credentials())
+        with pytest.raises(rpc.RpcUnavailableError):
+            Stubs(_tls).Get(message(id='A1'), timeout=5)
+        _agent = rpc.channel(server.target, options=[('grpc.primary_user_agent', 'ipandora-r4')])
+        Stubs(_agent).Get(message(id='A1'), timeout=5)
+        assert server.orders.metadata[-1]['user-agent'].startswith('ipandora-r4')
+
+    def test_wait_for_ready_reaches_grpc(self, case):
+        # without it, nothing listening is UNAVAILABLE at once; with it, the call waits for the deadline
+        with pytest.raises(rpc.RpcTimeoutError):
+            stubs(closed_port()).Get(message(id='A1'), timeout=0.5, wait_for_ready=True)
+
+    def test_binary_metadata_and_the_timeout_errors_text(self, server, case):
+        stubs(server.target).Get(message(id='A1'), timeout=5, metadata=(('trace-bin', b'\xe4\xb8\xad\x01'),))
+        assert case.exchanges[0]['request_headers'] == {'trace-bin': '中\x01'}
+        with pytest.raises(rpc.RpcTimeoutError) as _e:
+            stubs(server.target).Get(message(id='slow'), timeout=0.3)
+        assert str(_e.value) == '{} /shop.Orders/Get DEADLINE_EXCEEDED: {}'.format(server.target, _e.value.details())
+        assert _e.value.args == (str(_e.value),)
+        assert case.exchanges[1]['error'] == 'DEADLINE_EXCEEDED: ' + _e.value.details()
+        assert 0 < case.exchanges[1]['ms'] < 60000
+
+    def test_a_short_stream_is_not_counted_as_cut(self, server, case):
+        list(stubs(server.target).Watch(message(n=3), timeout=5))
+        assert '…' not in case.exchanges[0]['response_body']
+
+    def test_result_and_exception_wait_as_long_as_asked(self, server, case):
+        _f = stubs(server.target).Get.future(message(id='slow'), timeout=5)
+        with pytest.raises(grpc.FutureTimeoutError):
+            _f.result(timeout=0.05)
+        with pytest.raises(grpc.FutureTimeoutError):
+            _f.exception(timeout=0.05)
+        assert _f.exception(timeout=5) is None
+
+    def test_the_fault_is_named_when_the_error_is_read_after_it_was_undone(self, case, monkeypatch, tmp_path):
+        class _Nothing(faults.Backend):
+            name = 'nothing'
+
+            def where(self):
+                return 'in-process'
+
+            def apply(self, fault):
+                pass
+
+            def undo(self, fault):
+                pass
+
+            def clean(self):
+                return []
+        monkeypatch.setattr(faults, '_BACKENDS', dict(faults._BACKENDS))
+        faults.register('nothing', _Nothing)
+        monkeypatch.setattr(faults, '_settings', lambda: {'allowed': True, 'backends': ['nothing']})
+        monkeypatch.setenv('IPANDORA_LOCK_DIR', str(tmp_path / 'locks'))
+        with faults.injected(faults.Fault('orders', 'down', {}, backend='nothing')):
+            _f = stubs(closed_port()).Get.future(message(id='A1'), timeout=5)
+            assert until(lambda: case.exchanges[0]['reason'] == 'UNAVAILABLE')
+        assert faults.INJECTED_MARKER in str(_f.exception())      # read after the block: the marker it ended under
+
+    def test_a_call_still_running_shows_what_went_out(self, server):
+        recorder.begin('test_rpc::r4')
+        _f = stubs(server.target).Get.future(message(id='slow'), timeout=5)
+        _evidence = recorder.end('test_rpc::r4')
+        assert '"slow"' in _evidence.exchanges[0]['request_body']
+        _f.result()
+
+    def test_an_error_raised_by_the_continuation_itself(self, case):
+        class _Refused(grpc.RpcError):
+            def code(self):
+                return grpc.StatusCode.UNAVAILABLE
+
+            def details(self):
+                return None
+
+        def _continuation(details, request):
+            raise _Refused()
+
+        class _Details:
+            method, timeout, metadata, credentials = '/shop.Orders/Get', 5, (), None
+        with pytest.raises(rpc.RpcUnavailableError) as _e:
+            rpc.Interceptor('orders').intercept_unary_unary(_continuation, _Details(), b'')
+        assert str(_e.value) == 'orders /shop.Orders/Get UNAVAILABLE: '          # no details: nothing after it
+        assert case.exchanges[0]['reason'] == 'UNAVAILABLE' and case.exchanges[0]['error'].startswith('UNAVAILABLE')
+
+    def test_code_names_and_rendering(self):
+        from google.protobuf import descriptor_pb2
+        assert rpc._code_name(grpc.StatusCode.OK) == 'OK'
+        assert rpc._code_name('CUSTOM') == 'CUSTOM' and rpc._code_name(None) == ''
+        # proto field names as written in the .proto, not camelCase
+        assert '"type_name": "x"' in rpc.render(descriptor_pb2.FieldDescriptorProto(type_name='x'))
+        assert rpc.render({'名': 1}) == '{"名": 1}'
