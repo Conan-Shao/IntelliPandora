@@ -45,6 +45,15 @@ TRANSPORT_TYPE = re.compile(
     r'ConnectionError|ReadTimeout|'
     r'ConnectTimeout)\b')
 
+# A gRPC call the service answered with an error status (core/rpc.py): grpcio
+# raises it, with the service's own details -- "upstream timed out" is what
+# the service said, not a transport failure (CR22). UNAVAILABLE and
+# DEADLINE_EXCEEDED are not answers: core/rpc.py raises those as its own types.
+GRPC_ANSWER = re.compile(
+    r'_(?:InactiveRpcError|MultiThreadedRendezvous) of RPC that terminated with:\s*(?:E\s+)?'
+    r'status = StatusCode\.([A-Z_]+)')
+GRPC_NO_ANSWER = ('UNAVAILABLE', 'DEADLINE_EXCEEDED')
+
 # A case that ran out of time, or waited too long for a shared resource, says
 # nothing about the system yet. Checked before everything else: a lock timeout
 # fails in setup, and would otherwise read as a broken harness.
@@ -162,9 +171,11 @@ def classify(nodeid: str, outcome: str, message: str, locator_failures=None, fau
     # a node that never answered -- is still the environment.
     _exprs = [(_m.group('expr') or '') for _m in _failed_checks]
     _raised = RAISED_TRANSPORT.search(_message)
+    _grpc = GRPC_ANSWER.search(_message)
+    _answered = _grpc.group(1) if _grpc and _grpc.group(1) not in GRPC_NO_ANSWER and not _raised else ''
     _transport = _raised.group(1) if _raised else \
         next((_m for _m in TRANSPORT_MARKERS if _m in _message), None)
-    if _transport and (_raised or not _asserted or (_exprs and all(
+    if _transport and not _answered and (_raised or not _asserted or (_exprs and all(
             TRANSPORT_TYPE.search(_e) for _e in _exprs))):
         _marked = re.search(re.escape(INJECTED_MARKER) + r': ([^\n]*)\)', _message)
         if _marked:
@@ -199,6 +210,10 @@ def classify(nodeid: str, outcome: str, message: str, locator_failures=None, fau
                             '不成立的判定全是 schema 判定：响应不再符合声明的契约', _sources)
         return _finding(Category.DEFECT, Confidence.HIGH,
                         '{} 上的判定不成立：被测系统返回的值与判定不符'.format('/'.join(_sources)), _sources)
+
+    if _answered:
+        return _finding(Category.DEFECT, Confidence.MEDIUM,
+                        'gRPC 服务返回了 {}：这是服务的应答，不是传输失败；用例没有预期这个状态码'.format(_answered))
 
     if 'AssertionError' in _message:
         return _finding(Category.DEFECT, Confidence.MEDIUM,

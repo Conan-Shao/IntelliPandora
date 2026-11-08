@@ -134,7 +134,9 @@ def render(message: Any) -> Any:
 def _metadata_dict(metadata) -> Dict[str, str]:
     _out: Dict[str, str] = {}
     for _k, _v in (metadata or ()):
-        _out[str(_k)] = _v.decode('utf-8', errors='replace') if isinstance(_v, bytes) else str(_v)
+        _text = _v.decode('utf-8', errors='replace') if isinstance(_v, bytes) else str(_v)
+        # a key may come more than once (CR22): every value, as HTTP joins a repeated header
+        _out[str(_k)] = _out[str(_k)] + ', ' + _text if str(_k) in _out else _text
     return _out
 
 
@@ -179,6 +181,13 @@ class _Recorded:
 
     def __getattr__(self, name):
         return getattr(self._inner, name)
+
+    def add_done_callback(self, fn):
+        """
+        `fn` is given this call, not grpc's (CR22): its exception() and
+        result() are the translated ones, and `fut is future` holds.
+        """
+        return self._inner.add_done_callback(lambda _inner: fn(self))
 
     def result(self, timeout=None):
         try:
