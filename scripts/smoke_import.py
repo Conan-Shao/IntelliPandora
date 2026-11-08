@@ -27,6 +27,7 @@ import ipandora
 OPTIONAL = {
     'ipandora.ai': 'anthropic',
     'ipandora.core.mcp': 'mcp',
+    'ipandora.core.rpc': 'grpc',
 }
 
 

@@ -91,7 +91,9 @@ setup(
         # SystemInfo's memory/network/process helpers. Nothing in the
         # framework calls them, so psutil is not installed by default.
         'system': ['psutil>=5.9,<8'],
-        'test': ['httpretty>=1.1,<2'],
+        # protobuf: tests of core/rpc.py render real messages. The framework
+        # itself does not need it -- a test's generated stubs bring their own.
+        'test': ['httpretty>=1.1,<2', 'protobuf>=7.36.2,<8'],
         # The Inspect path of agent evaluation (docs/design/decisions/13 §3, E1):
         # read Inspect logs, wrap graders as Inspect scorers. inspect_ai needs
         # Python 3.11, so the extra installs nothing on 3.10. 0.x and released
@@ -100,6 +102,7 @@ setup(
         # Android (docs/design/decisions/14 §5, M5): uiautomator2, used as it is. It brings
         # adbutils, which bundles adb. See docs/security/components.md.
         'android': ['uiautomator2>=3.7.1,<4'],
+        'grpc': ['grpcio>=1.84.1,<2'],
     },
     entry_points={
         'console_scripts': [

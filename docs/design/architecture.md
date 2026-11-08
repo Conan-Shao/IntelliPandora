@@ -49,6 +49,7 @@ run()
 | `core/runner/` | 执行：`api.py` 入口，`plugin.py` 在用例进程里记录，`collector.py` 在主进程组装，`inventory.py` 判定清单与基线，`store.py` 存档 |
 | `core/evidence/` | 每条用例的证据槽，按线程区分；`concurrently()` 会把它绑定到自己启动的线程 |
 | `core/protocol/http/` | HTTP 层：传输策略（超时、重试、TLS）、响应解析 |
+| `core/rpc.py` | gRPC（D6）：grpcio 原样使用，`rpc.channel()` / `intercept()` 给通道装一个拦截器：每次调用开始时记进证据（`protocol: grpc`，状态码在 `reason`），消息经过时补上，结束时写状态码；带用例的 `traceparent`；`UNAVAILABLE` / `DEADLINE_EXCEEDED` 抛 `RpcUnavailableError` / `RpcTimeoutError`（仍是 `grpc.RpcError`，带当时生效的故障），归为环境或注入的故障，其他状态码原样抛出。可选组 `grpc` |
 | `core/web.py` | Playwright 原样使用；把 expect 记为判定；区分"选择器过时"和"元素真的没了"；把 `web.*` 配置映射为 pytest-playwright 的默认选项 |
 | `core/android.py` | uiautomator2 原样使用；`android` fixture（每次会话装一次 App，每条用例前启动、后停止，持有 `device:<serial>` 锁）；失败时取截图、控件树、logcat；App 崩溃或 ANR 判为产品缺陷；选择器找不到时按名字在控件树里找同名控件 |
 | `core/layout.py` | `ipandora check layout`：分层规则的静态检查（AST），判定只在 `tests/` 等 |
