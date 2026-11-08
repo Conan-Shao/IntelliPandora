@@ -69,6 +69,8 @@ from ipandora.core.assertion.check import Check, Source, brief
 MESSAGE_TIMEOUT_MS = 30000
 """A producer's `message.timeout.ms` when the test sets none."""
 
+_NO_ANSWER = object()
+
 METADATA_TIMEOUT = 3.0
 """Seconds flush() waits for the metadata that tells a missing topic from brokers that do not answer."""
 
@@ -241,7 +243,10 @@ class Producer(confluent_kafka.Producer):
             _during, self._faults_during = self._faults_during, ''
             _pending = self._pending
         if _failed:
-            _failed = [self._diagnosed(*_f) for _f in _failed]
+            # asked once per topic (CR23): one metadata request each took up to
+            # METADATA_TIMEOUT, 100 lost messages to a broker that was down 5 minutes
+            _answers: Dict[str, Any] = {}
+            _failed = [self._diagnosed(*_f, answers=_answers) for _f in _failed]
             _type = KafkaUnavailableError if any(_name(_f[0]) in NO_ANSWER for _f in _failed) \
                 else KafkaDeliveryError
             raise _type(_failed, self.servers, _during)
@@ -250,7 +255,7 @@ class Producer(confluent_kafka.Producer):
         return _left
 
 
-    def _diagnosed(self, error, topic: str, entry) -> Tuple[Any, str, Any]:
+    def _diagnosed(self, error, topic: str, entry, answers: Optional[Dict[str, Any]] = None) -> Tuple[Any, str, Any]:
         """
         A message that timed out waiting: the brokers did not answer -- or they
         did, and the topic is the reason (it does not exist and is not
@@ -258,11 +263,19 @@ class Producer(confluent_kafka.Producer):
         """
         if _name(error) != '_MSG_TIMED_OUT':
             return error, topic, entry
-        try:
-            _topic = self.list_topics(topic, timeout=METADATA_TIMEOUT).topics.get(topic)
-        except KafkaException:
+        _answers = answers if answers is not None else {}
+        if topic not in _answers:
+            if any(_v is _NO_ANSWER for _v in _answers.values()):
+                _answers[topic] = _NO_ANSWER                # the brokers did not answer for another topic
+            else:
+                try:
+                    _topic = self.list_topics(topic, timeout=METADATA_TIMEOUT).topics.get(topic)
+                    _answers[topic] = getattr(_topic, 'error', None) if _topic is not None else None
+                except KafkaException:
+                    _answers[topic] = _NO_ANSWER
+        _why = _answers[topic]
+        if _why is _NO_ANSWER:
             return error, topic, entry                      # no answer to that either
-        _why = getattr(_topic, 'error', None) if _topic is not None else None
         if _why is None:
             return error, topic, entry                      # the topic is there: the brokers were too slow
         _update(entry, reason=_name(_why), error='{}: {}（消息等到了超时；broker 在线，答复的是这个）'.format(
@@ -294,7 +307,10 @@ class Consumer(confluent_kafka.Consumer):
         super().__init__(_config, **kwargs)
         self.servers = str(_config.get('bootstrap.servers') or '')
         self.topics: List[str] = list(topics or [])
-        self._recorded: Dict[int, int] = {}
+        # the case recorded for and how many: by the evidence itself, not its
+        # id() -- every case's evidence is made at the address the last one freed (CR23)
+        self._recorded_for: Any = None
+        self._recorded = 0
         if self.topics:
             self.subscribe(self.topics)
 
@@ -312,10 +328,11 @@ class Consumer(confluent_kafka.Consumer):
         _evidence = recorder.current()
         if _evidence is None:
             return
-        _count = self._recorded.get(id(_evidence), 0)
-        if _count >= MAX_RECORDED:
+        if _evidence is not self._recorded_for:
+            self._recorded_for, self._recorded = _evidence, 0
+        if self._recorded >= MAX_RECORDED:
             return
-        self._recorded[id(_evidence)] = _count + 1
+        self._recorded += 1
         if _error is not None:
             _record(method='CONSUME', url=_url(self.servers, message.topic() or ','.join(self.topics)),
                     reason=_name(_error), error='{}: {}'.format(_name(_error), _text(_error)))
