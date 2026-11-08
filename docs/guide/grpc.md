@@ -22,6 +22,7 @@ def test_paid_order():
 
 - `rpc.channel(target, credentials=None, options=None)`：到 `host:port` 的通道。给了 `credentials`（`grpc.ssl_channel_credentials(...)`）是 TLS，不给是明文。`options` 原样交给 grpcio。
 - 已经有自己建的通道（自定义凭据、负载均衡、拦截器）：`rpc.intercept(channel, 'orders')` 把框架的拦截器加在外面，第二个参数是报告里显示的目标名。
+- future 的 `add_done_callback(fn)`：`fn` 拿到的就是这个 future，`exception()` 是下面说的换过类型的异常。
 - 截止时间照常写 `timeout=`。框架不加默认值，也不重试：重试策略属于被测系统的客户端配置，由用例决定。
 
 ## 报告里看到什么
@@ -30,7 +31,7 @@ def test_paid_order():
 
 - `gRPC grpc://orders.test:50051/shop.Orders/Get`，状态码（`OK`、`NOT_FOUND`、`UNAVAILABLE`……），耗时。
 - 请求元数据、尾部元数据，请求和响应消息。protobuf 消息按 JSON 显示（字段名保留 proto 里的写法）；流式调用列出前 20 条消息，其余的只计数。
-- 元数据里的凭据（`authorization` 等）和 HTTP 请求头一样，在报告里打码。
+- 元数据里的凭据（`authorization` 等）和 HTTP 请求头一样，在报告里打码。同一个键出现几次，值用 `, ` 连起来。
 - 调用一开始就记下，消息来一条补一条，结束时写上状态码。用例读了几条就不再读的流、用例结束时还没完成的 future 也在报告里，状态写"未结束"。
 
 ## 没有应答，还是答错了
@@ -40,7 +41,9 @@ def test_paid_order():
 | `UNAVAILABLE`（连不上、连接断开） | `rpc.RpcUnavailableError` | 环境问题 |
 | `DEADLINE_EXCEEDED`（截止时间内没有应答） | `rpc.RpcTimeoutError` | 环境问题 |
 | 同上，发生在用例自己注入的故障期间 | 同上，信息里写明当时生效的故障 | 注入的故障，不是环境问题 |
-| 其他状态码（`NOT_FOUND`、`INVALID_ARGUMENT`、`INTERNAL`……） | grpcio 原本的 `grpc.RpcError`，不改动 | 服务的应答，按判定处理 |
+| 其他状态码（`NOT_FOUND`、`INVALID_ARGUMENT`、`INTERNAL`……） | grpcio 原本的 `grpc.RpcError`，不改动 | 服务的应答：用例没有接住（没有 `pytest.raises` 或 `except`）时归为缺陷，即使 details 里写着"超时" |
+
+服务自己返回的 `UNAVAILABLE`（"数据库连不上，请重试"）在客户端和连接失败是同一个状态码，同样归为环境：按 gRPC 的约定，它表示暂时不可用、可以重试。要把它当成服务的应答来判，在用例里 `except rpc.RpcUnavailableError` 后自己写判定。
 
 `RpcUnavailableError` 和 `RpcTimeoutError` 仍然是 `grpc.RpcError`，`code()`、`details()`、`trailing_metadata()` 和原来一样，已有的 `except grpc.RpcError` 和 `e.code() == grpc.StatusCode.UNAVAILABLE` 照常工作：
 
