@@ -139,7 +139,12 @@ def success(main: List[Dict[str, Any]], plot_width: int = 360) -> str:
     _body.append('<line class="axis" x1="{x}" y1="{a}" x2="{x}" y2="{b}"/>'.format(x=_x0, a=_top - 6, b=_bottom))
     _body.append('<text class="muted" x="{}" y="{}">每题成功率的平均；须线为 95% 区间（题目和各次运行一起重抽样）</text>'.format(
         LEFT, _bottom + 40))
-    return _svg(_width, _bottom + 56, '成功率', '每个配置的成功率和 95% 区间：' + '；'.join(
+    # a configuration whose every run ended without a verdict is named, not silently left out (CR24)
+    _undecided = [_r['config'] for _r in main if _r.get('success_rate') is None]
+    if _undecided:
+        _body.append('<text class="muted" x="{}" y="{}">{}</text>'.format(
+            LEFT, _bottom + 60, _e('没有一次有结论的运行，未画出：' + '、'.join(_undecided))))
+    return _svg(_width, _bottom + (76 if _undecided else 56), '成功率', '每个配置的成功率和 95% 区间：' + '；'.join(
         '{} {}（{} – {}）'.format(_r['config'], _pct(_r['success_rate']), _pct(_r.get('low')), _pct(_r.get('high')))
         for _r in _rows), _body)
 
@@ -156,21 +161,54 @@ def _nice(top: float) -> Tuple[float, List[float]]:
     return _step * _n, [_step * _i for _i in range(_n + 1)]
 
 
+def _decimals(value: float, at_least: int = 0) -> int:
+    """The fewest decimals, at least `at_least`, that write `value` exactly (to 1e-9; at most 6)."""
+    for _d in range(at_least, 7):
+        if abs(round(value, _d) - value) < 1e-9:
+            return _d
+    return 6
+
+
 def _money(value: float, unit: str, step: Optional[float] = None) -> str:
+    """
+    A cost as printed. With `step` (an axis tick), as many decimals as the step
+    needs, so every tick reads exactly its position -- 0.025 is "$0.025", not
+    "$0.03" (CR24). Without, a value under a cent keeps two significant figures.
+    """
     if unit == 'usd':
-        _digits = 2 if (step if step is not None else value) >= 0.01 or value == 0 else 3
+        if step is not None:
+            _digits = _decimals(step, 2)
+        elif value == 0 or value >= 0.01:
+            _digits = 2
+        else:
+            import math
+            _digits = min(6, 1 - int(math.floor(math.log10(value))))
         return '${:.{d}f}'.format(value, d=_digits)
-    return '{:,.0f}'.format(value)
+    return '{:,.{d}f}'.format(value, d=_decimals(step) if step is not None else 0)
 
 
-def _spread(positions: List[float], gap: float = 16.0) -> List[float]:
-    """Label positions at least `gap` apart, each as near its own point as that allows."""
+def _spread(positions: List[float], gap: float = 16.0, low: Optional[float] = None,
+            high: Optional[float] = None) -> List[float]:
+    """
+    Label positions at least `gap` apart, each as near its own point as that
+    allows, and none past `high`: labels pushed below the plot landed on the
+    axis' tick labels -- two configurations at 0% are common (CR24). Then
+    none above `low`, when there is room for them all.
+    """
     _order = sorted(range(len(positions)), key=lambda _i: positions[_i])
     _out = list(positions)
     for _n, _i in enumerate(_order[1:], 1):
         _prev = _out[_order[_n - 1]]
         if _out[_i] - _prev < gap:
             _out[_i] = _prev + gap
+    if high is not None and _order:
+        _next = high
+        for _i in reversed(_order):
+            _out[_i] = min(_out[_i], _next)
+            _next = _out[_i] - gap
+    if low is not None and _order and _out[_order[0]] < low:
+        _shift = low - _out[_order[0]]
+        _out = [_y + _shift for _y in _out]
     return _out
 
 
@@ -187,6 +225,10 @@ def cost(main: List[Dict[str, Any]], costs: List[Dict[str, Any]], plot: int = 36
         return sum(_p for _p in _parts if _p is not None) if any(_p is not None for _p in _parts) else None
     _points = [(_r, _x(_r['config'])) for _r in main if _r.get('success_rate') is not None]
     _missing = [_r['config'] for _r, _v in _points if _v is None]
+    # a configuration that reported tokens and no money is not one without cost data (CR24)
+    _tokens_only = [_c for _c in _missing if any((_cost.get(_c) or {}).get(_k) is not None
+                                                for _k in ('tokens_in', 'tokens_out'))]
+    _missing = [_c for _c in _missing if _c not in _tokens_only]
     _points = [(_r, _v) for _r, _v in _points if _v is not None]
     _xmax, _xticks = _nice(max([_v for _, _v in _points] or [0]) * 1.1)
     _x0, _top = LEFT + 56, 48
@@ -204,7 +246,7 @@ def cost(main: List[Dict[str, Any]], costs: List[Dict[str, Any]], plot: int = 36
             _x, _bottom + 16, _money(_t, _unit, _xticks[1] if len(_xticks) > 1 else None)))
     _body.append('<path class="axis" d="M{a},{t} V{b} H{r}"/>'.format(a=_x0, t=_top, b=_bottom, r=_x0 + plot))
     # labels never on top of each other: two configurations close in cost and rate are common
-    _label_y = _spread([_bottom - _r['success_rate'] * plot for _r, _ in _points])
+    _label_y = _spread([_bottom - _r['success_rate'] * plot for _r, _ in _points], low=_top, high=_bottom)
     for (_r, _v), _ly in zip(_points, _label_y):
         _x = _x0 + (_v / _xmax) * plot
         _y = _bottom - _r['success_rate'] * plot
@@ -227,6 +269,8 @@ def cost(main: List[Dict[str, Any]], costs: List[Dict[str, Any]], plot: int = 36
     _body.append('<text class="muted" x="{:.1f}" y="{}" text-anchor="middle">{}</text>'.format(
         _x0 + plot / 2, _bottom + 36, _axis))
     _note = '纵轴：成功率，须线为 95% 区间。左上方又便宜又好'
+    if _tokens_only:
+        _note += '；只有 token 数、没有美元花费，未画出：' + '、'.join(_tokens_only)
     if _missing:
         _note += '；没有花费数据，未画出：' + '、'.join(_missing)
     _body.append('<text class="muted" x="{}" y="{}">{}</text>'.format(LEFT, _bottom + 58, _e(_note)))
@@ -270,6 +314,10 @@ def failures(reasons: List[Dict[str, Any]], panel: int = 200) -> str:
                                               if _r.get(_k))) for _r in reasons), _body)
 
 
+NAMES = ('success', 'cost', 'failures')
+"""Every figure `figures()` can make, by file name without .svg."""
+
+
 def figures(rows: List[Dict[str, Any]], k: Optional[int] = None) -> Dict[str, str]:
     """name -> SVG text: success, cost, failures (failures only for test-generation runs)."""
     _t = tables.tables(rows, k=k)
@@ -279,4 +327,4 @@ def figures(rows: List[Dict[str, Any]], k: Optional[int] = None) -> Dict[str, st
     return _out
 
 
-__all__ = ['figures', 'success', 'cost', 'failures']
+__all__ = ['figures', 'success', 'cost', 'failures', 'NAMES']

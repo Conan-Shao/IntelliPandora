@@ -178,3 +178,12 @@ def test_a_malformed_first_heading_is_not_skipped(tmp_path):
     with pytest.raises(ValueError, match="is not the CHANGELOG's first version, 1.2.4"):
         rn.notes('v1.2.3', _text, str(tmp_path))
     assert rn.sections(_text)[0] == ('1.2.4', '* y')
+
+
+def test_any_run_of_equals_signs_underlines_a_heading_as_version_py_reads_it(tmp_path):
+    # CR24: '=' or '==' was not a heading here but is one for version.py, which builds the wheel:
+    # tag.yml then saw the previous, tagged version and released nothing
+    _text = 'v1.2.4\n=\n* y\n\n' + CHANGELOG
+    assert rn.sections(_text)[0] == ('v1.2.4', '* y')
+    assert rn.next_tag(_text, ['v1.2.3']) == 'v1.2.4'
+    assert rn.sections('v1.0.0\n==== \n* x\n= not an underline\n')[0] == ('v1.0.0', '* x\n= not an underline')
