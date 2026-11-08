@@ -29,8 +29,15 @@
   **一次性设置（需要仓库管理员）：**
 
   1. PyPI → 项目 intellipandora → Publishing → 添加 GitHub 发布者：Owner `Conan-Shao`，Repository `IntelliPandora`，Workflow `release.yml`，Environment `pypi`。之后可以删掉 PyPI 上旧的 API token。
-  2. GitHub → Settings → Environments → 新建 `pypi`，勾选 Required reviewers：发布前必须有人批准。
+  2. GitHub → Settings → Environments → `pypi`（第一次发布时会自动建出来，也可以先建）：
+     - 勾选 Required reviewers，加上维护者，点 **Save protection rules**（不点不生效）。只有一位维护者时**不要**勾 Prevent self-review，否则没人能批准。
+     - Deployment branches and tags 选 Selected branches and tags，加一条 Tag 规则 `v*`：只有版本标签触发的运行能用这个环境。
+     - Environment secrets 留空：发布走 Trusted Publishing，仓库里不放 PyPI token。
   3. GitHub → Settings → Branches → 为 `main` 添加保护规则，要求 CI 与 Security 的检查通过才能合入。
+
+  **每次发布：** 发布 release → 工作流跑完 `build` 后停在 `publish` → Actions 里打开这次运行，Review deployments → 勾选 `pypi` → Approve and deploy → `sbom` 把 SBOM 挂到 release 上。发完用 `pip install intellipandora==X.Y.Z` 在干净的虚拟环境里装一次确认。
+
+  **排错：** `publish` 报 `invalid-publisher`（valid token, but no corresponding publisher），是 PyPI 上没有第 1 步的发布者，或者四项里有一项对不上；日志里列出的 claim（`sub: repo:Conan-Shao/IntelliPandora:environment:pypi` 等）就是 GitHub 带过去的身份。补好后在 Actions 里 Re-run failed jobs 即可，不用重新发 release：`build` 产出的包会直接上传。v1.11.0 第一次发布就遇到过这一次。
 
 - **安全扫描**
 > `.github/workflows/security.yml` 在每个 PR、每次合入 main、每天定时各跑一次：依赖漏洞（pip-audit，逐个锁文件）、自身代码（bandit）、许可证、组件登记、例外到期。规则见 [`docs/design/decisions/15`](../design/decisions/15-第三方组件安全准入与漏洞扫描.md)，对外结论见 [`docs/security/report.md`](../security/report.md)。
