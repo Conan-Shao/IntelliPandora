@@ -46,9 +46,9 @@ test_plain  [(6, "r['fee'] <= 100", '50 <= 100'), (2, 'v > 0', '50 > 0')]
 
 这是在 pytest 9.2 上实际跑出来的结果，`ipandora run` 已经默认打开这个钩子。所以一个现有的 pytest 套件不改一行代码，就能得到判定清单。改用 `assert_all` / `field` 之后，证据会更完整，也能一次报出全部失败。
 
-## 3. 为什么这件事在 AI 时代才变得关键
+## 3. 为什么 agent 写测试之后，这件事变得重要
 
-![AI 时代的分工](../dev/static/ai_era_loop.svg)
+![agent、框架和人的分工](../dev/static/ai_era_loop.svg)
 
 以前测试是人写的，评审的人会逐行读，把判定改弱的情况少见，而且看得见。现在 agent 在同一轮里既写代码又写测试，**绿灯可以被做出来**：
 
@@ -81,7 +81,7 @@ test_plain  [(6, "r['fee'] <= 100", '50 <= 100'), (2, 'v > 0', '50 > 0')]
 |---|---|---|
 | **0** | 用 `ipandora run tests` 跑现有的 pytest 套件 | 报告、JUnit、失败归因；原生 assert 的判定清单、零判定检测 |
 | **1** | 关键用例改用 `assert_all` / `field` | 一次报出全部失败；每条判定带实际值、期望值和来源；`gap` 声明未覆盖点 |
-| **2** | `ipandora run --update-baseline` 生成基线并提交；CI 加 `--fail-on-weakened`；agent 通过 MCP 接入 | agent 自己跑完闭环，判定变弱时门禁拦下来交给人审 |
+| **2** | `ipandora run --update-baseline` 生成基线并提交；CI 加 `--fail-on-weakened`；agent 通过 MCP 接入 | agent 自己完成"运行、修改、再运行"；判定变弱时门禁拦下，交给人审 |
 
 ## 6. 和其他工具的关系
 
