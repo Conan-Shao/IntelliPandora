@@ -24,6 +24,9 @@ ipandora run tests --workers 4         # 并行（需要 intellipandora[parallel
 | **不许重新录制基准图来让图像判定通过** | 基准图的内容哈希写在判定里，换图会被当作"判定改变"拦下；CODEOWNERS 同样保护 `__goldens__/` |
 | **文字用文字断言判**：`expect(locator).to_have_text(...)` 或 `that(...)`，不要用截图判 | 截图几乎看不见文字变化：100.50 改成 100.60 只差 7 个像素，图像判定会判为通过 |
 | **UI 定位优先用稳定的定位方式**：`get_by_role`、`get_by_label`、`get_by_test_id`，少用依赖页面结构的 CSS / XPath | 选择器找不到元素时，报告会区分"选择器过时"（用例的问题）和"待确认：可能是产品缺陷"（元素真的没了） |
+| **等异步的结果用 `eventually(...)` 或 `kafka.received(...)`，不要 `time.sleep()`** | 等待时间写在判定里（`within 10 s`），放宽到 60 秒是判定变弱，`--fail-on-weakened` 拦下；失败时证据写明读了几次、读到了什么 |
+| **gRPC 用 `rpc.channel()` 建通道，Kafka 用 `kafka.producer()` / `kafka.consumer()`**，调用和收发照常用 grpcio、confluent-kafka 的写法 | 只有经它们的调用进证据；连不上、超时归为环境（注入故障期间归为注入的故障），直接建的客户端出错只会被当成用例失败 |
+| **Kafka 发完消息要 `flush()`，不要自己吞掉它抛的异常** | 没送达的消息让 `flush()` 抛 `KafkaUnavailableError` / `KafkaDeliveryError`；吞掉之后用例在什么都没发出去的情况下通过 |
 | **前置条件不满足时用 `require()`**，不要让用例在没有数据时假装通过 | 归因为 data（数据问题），不算通过 |
 | **不稳定的用例标 `@pytest.mark.flaky(reason='...')`**，写清原因；不要直接删除或 skip | 用 `--exclude-flaky` 排除时，报告仍会点名这些用例 |
 | **多条用例共用一个账号或一份固定数据时，声明出来**：`@pytest.mark.resource('account:vip')` | 并行运行时，同名资源的用例不会同时执行；等锁超时归因为环境问题 |
@@ -47,6 +50,22 @@ def test_order_is_paid(orders):
 ```
 
 比较是严格的：JSON 里的字符串 `"12"` 不等于数字 `12`。接口把数字改成字符串，本身就是要发现的问题。确实是字符串形式的数字（比如金额），显式写 `field(r, 'data.amount').decimal() == Decimal('100.50')`。
+
+## 等一个结果
+
+```python
+from ipandora.core import kafka
+from ipandora.core.assertion import assert_all, eventually, field
+
+
+def test_paying_publishes_the_event(orders, brokers):
+    paid = kafka.consumer({'bootstrap.servers': brokers}, topics=['orders.paid'])
+    r = orders.pay(7)
+    assert_all(
+        eventually(lambda: field(orders.get(7), 'data.status') == 'PAID', within=10),
+        kafka.received(paid, lambda m: m.key() == b'7', within=10, name='订单 7 的支付事件'),
+    )
+```
 
 ## 判定失败时
 
