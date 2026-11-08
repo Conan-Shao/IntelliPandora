@@ -86,3 +86,60 @@ def test_the_workflow_publishes_on_a_tag_and_keeps_the_approval():
     assert 'name: pypi' in _publish and 'id-token: write' in _publish
     # the GitHub release comes after PyPI has the files
     assert 'needs: publish' in _flow.split('\n  release:\n')[1]
+
+
+# -- tag.yml: a merged version bump releases itself ---------------------------
+
+def test_next_tag_is_the_changelogs_first_version_when_untagged():
+    assert rn.next_tag(CHANGELOG, ['v1.2.2', 'v1.1.0']) == 'v1.2.3'
+    assert rn.next_tag(CHANGELOG, []) == 'v1.2.3'
+    assert rn.next_tag(CHANGELOG, ['v1.2.2', 'not-a-version', 'v1.2.3-rc1']) == 'v1.2.3'
+
+
+def test_nothing_to_tag_when_the_version_is_tagged():
+    assert rn.next_tag(CHANGELOG, ['v1.2.2', 'v1.2.3']) == ''
+
+
+def test_a_version_that_went_backwards_is_refused():
+    # numerically, not as text: v1.10.0 is newer than v1.2.3
+    with pytest.raises(ValueError, match='v1.2.3 is older than the tag v1.10.0'):
+        rn.next_tag(CHANGELOG, ['v1.2.2', 'v1.10.0'])
+
+
+def test_a_changelog_whose_first_version_is_not_a_tag():
+    with pytest.raises(ValueError, match="'1.2.3' is not vX.Y.Z"):
+        rn.next_tag('1.2.3\n=====\n* x\n', [])
+
+
+def test_next_on_the_command_line():
+    _script = os.path.join(REPO, 'scripts', 'release_notes.py')
+    with open(rn.CHANGELOG, encoding='utf-8') as f:
+        _latest = rn.sections(f.read())[0][0]
+    _run = lambda tags: subprocess.run([sys.executable, _script, '--next'], input='\n'.join(tags),
+                                       capture_output=True, text=True)
+    assert _run(['v0.0.1']).stdout.strip() == _latest
+    assert _run(['v0.0.1', _latest]).stdout == ''
+    _back = _run(['v999.0.0'])
+    assert _back.returncode == 1 and 'older than the tag v999.0.0' in _back.stderr
+    assert subprocess.run([sys.executable, _script], capture_output=True, text=True).returncode == 2
+
+
+def test_the_tag_workflow_tags_and_dispatches_and_release_refuses_a_branch():
+    with open(os.path.join(REPO, '.github', 'workflows', 'tag.yml'), encoding='utf-8') as f:
+        _tag = f.read()
+    assert "branches: [main]" in _tag and "paths: ['src/ipandora/CHANGELOG']" in _tag
+    assert "release_notes.py --next" in _tag
+    assert 'git/refs" -f ref="refs/tags/$tag" -f sha="$GITHUB_SHA"' in _tag
+    assert 'gh workflow run release.yml --repo "$GITHUB_REPOSITORY" --ref "$tag"' in _tag
+    with open(os.path.join(REPO, '.github', 'workflows', 'release.yml'), encoding='utf-8') as f:
+        _release = f.read()
+    assert 'workflow_dispatch:' in _release
+    assert '[ "$GITHUB_REF_TYPE" = tag ]' in _release.split('The tag can be published')[1].split('git merge-base')[0]
+
+
+def test_a_malformed_first_heading_is_not_skipped(tmp_path):
+    # version.py would build 1.2.4 from it; the release must not take v1.2.3 instead
+    _text = '1.2.4\n=====\n* y\n\n' + CHANGELOG
+    with pytest.raises(ValueError, match="is not the CHANGELOG's first version, 1.2.4"):
+        rn.notes('v1.2.3', _text, str(tmp_path))
+    assert rn.sections(_text)[0] == ('1.2.4', '* y')
