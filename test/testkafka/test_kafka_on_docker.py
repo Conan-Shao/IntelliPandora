@@ -46,6 +46,23 @@ def _answers() -> bool:
         return False
 
 
+def _warmed(producer, seconds=60):
+    """
+    A message delivered through `producer`, retried while the broker comes
+    back: after a pause the metadata answers before a partition's leader
+    does, and a producer with a short message timeout fails in between.
+    """
+    _deadline = time.monotonic() + seconds
+    while True:
+        producer.produce('orders', value='warm-up')
+        try:
+            return producer.flush(30)
+        except kafka.KafkaDeliveryError:
+            if time.monotonic() > _deadline:
+                raise
+            time.sleep(1)
+
+
 def _until(predicate, seconds):
     _deadline = time.monotonic() + seconds
     while time.monotonic() < _deadline:
@@ -92,8 +109,7 @@ def test_a_message_goes_out_and_comes_back(broker, case):
 
 def test_a_broker_that_stops_answering(broker, case):
     _orders = kafka.producer({'bootstrap.servers': broker, 'message.timeout.ms': 3000, **QUIET})
-    _orders.produce('orders', value='warm-up')
-    _orders.flush(30)
+    _warmed(_orders)
     _docker('pause', NAME)
     try:
         _orders.produce('orders', value='lost')
@@ -103,14 +119,14 @@ def test_a_broker_that_stops_answering(broker, case):
     finally:
         _docker('unpause', NAME)
     assert _until(_answers, 60)
+    _warmed(kafka.producer({'bootstrap.servers': broker, **QUIET}))       # back for the next test
 
 
 def test_a_delay_on_the_brokers_container_is_the_injected_fault(broker, case, monkeypatch, tmp_path):
     monkeypatch.setattr(faults, '_settings', lambda: {'allowed': True, 'backends': ['netem'], 'netem': {}})
     monkeypatch.setenv('IPANDORA_LOCK_DIR', str(tmp_path / 'locks'))
     _orders = kafka.producer({'bootstrap.servers': broker, 'message.timeout.ms': 2000, **QUIET})
-    _orders.produce('orders', value='warm-up')
-    _orders.flush(30)
+    _warmed(_orders)
     with faults.injected(netem.delay(netem.container(NAME), ms=5000)):
         _orders.produce('orders', value='too slow')
         with pytest.raises(kafka.KafkaUnavailableError) as _e:
