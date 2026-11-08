@@ -42,8 +42,14 @@ Framework :: Pytest
 
 DESCRIPTION = ("General-purpose test framework on pytest: deterministic verdicts, "
                "failure triage, reports, and an MCP entry point for AI agents")
-with open(os.path.join(here, 'README.md')) as f:
+with open(os.path.join(here, 'README.md'), encoding='utf-8') as f:
     LONG_DESCRIPTION = f.read()
+# PyPI resolves relative paths against pypi.org: pin them to this version's tag
+# on GitHub instead (src/ipandora/_readme.py), loaded by path like version.py
+_readme = {}
+with open(os.path.join(_fpt_path, '_readme.py'), 'rb') as f:
+    exec(f.read(), _readme)
+LONG_DESCRIPTION = _readme['for_pypi'](LONG_DESCRIPTION, version)
 
 setup(
     name="intellipandora",

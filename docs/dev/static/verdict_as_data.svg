@@ -98,11 +98,10 @@
     <text x="628" y="698" font-size="15.5" font-weight="700" fill="#ffffff">③ 比上次少验证了什么</text>
     <text x="628" y="726" font-size="13" fill="#d9dee7">与基线文件比对判定清单：删掉、</text>
     <text x="628" y="748" font-size="13" fill="#d9dee7">放宽、改成 skip 都会被标出</text>
-    <text x="628" y="784" font-size="12.5" fill="#8fd1b0">✅ 已有 · AI 时代的核心差异</text>
+    <text x="628" y="784" font-size="12.5" fill="#8fd1b0">✅ 已有</text>
     <line x1="628" y1="800" x2="856" y2="800" stroke="#4a5a7a"/>
-    <text x="628" y="824" font-size="12" fill="#9aa3b2">现有工具都是静态比对 diff 里的</text>
-    <text x="628" y="844" font-size="12" fill="#9aa3b2">assert 行数，&lt;= 100 改成 &lt;= 1000</text>
-    <text x="628" y="864" font-size="12" fill="#9aa3b2">它们看不出来</text>
+    <text x="628" y="824" font-size="12" fill="#9aa3b2">按 diff 统计 assert 行数的检查，</text>
+    <text x="628" y="844" font-size="12" fill="#9aa3b2">看不出 &lt;= 100 改成了 &lt;= 1000</text>
 
     <rect x="888" y="668" width="258" height="232" rx="10" fill="#2c3445"/>
     <text x="906" y="698" font-size="15.5" font-weight="700" fill="#ffffff">④ 失败该谁修</text>
