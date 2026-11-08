@@ -148,7 +148,7 @@ def _seconds_since(start, moment) -> float:
 
 
 def _events_of(sample) -> List[Dict[str, Any]]:
-    """Model turns, tool calls, sandbox commands and errors, in order."""
+    """Model turns, tool calls (kind 'tool'), sandbox commands (kind 'sandbox') and errors, in order."""
     _events = list(getattr(sample, 'events', None) or [])
     _start = next((getattr(_e, 'timestamp', None) for _e in _events if getattr(_e, 'timestamp', None)), None)
     _out = []
@@ -168,8 +168,12 @@ def _events_of(sample) -> List[Dict[str, Any]]:
                              getattr(_e, 'result', ''))),
                          'error': _error_text})
         elif _kind == 'SandboxEvent':
+            # Not the agent's tool call: the solver building the workspace, the
+            # scorer grading it, and the command a bash tool runs (whose
+            # ToolEvent is the call) are all SandboxEvents. Counted as tool
+            # calls, a solution put in place with no call at all read as 15.
             _what = getattr(_e, 'cmd', None) or getattr(_e, 'file', None) or ''
-            _out.append({'t': _t, 'kind': 'tool', 'role': 'tool',
+            _out.append({'t': _t, 'kind': 'sandbox', 'role': '',
                          'name': 'sandbox.{}'.format(getattr(_e, 'action', '')),
                          'text': _short('{} → {}'.format(_what, getattr(_e, 'output', '') or '')),
                          'error': ''})
