@@ -266,6 +266,7 @@ run.summary()['success_rate']
 - 版本清单记录 Inspect 的版本、solver、模型、生成参数、沙箱（类型和配置文件名，不含路径）、各项上限，以及样本内容的哈希：换了题、换了沙箱、改了上限，和基线比较时会直接说"不可比"。
 - 被取消、中途出错或还在运行的日志照样出报告，但退出码为 1，也不能用来写基线：没跑的样本不在比较里，结论不作数。
 - 预算用 Inspect 自己的上限（`time_limit`、`token_limit`、`message_limit`、`cost_limit`）；样本 metadata 里的 `budget` 不起作用。
+- 工具调用数只算 agent 的工具调用（Inspect 的 ToolEvent）。沙箱命令——solver 搭建工作区、scorer 判分、bash 工具实际执行的命令——在轨迹里单独标为 `sandbox`，不计入。在沙箱里运行的命令行 agent（DSH、OpenCode 等）不产生 ToolEvent，它的工具调用不在 Inspect 日志里，要由它自己的适配器统计。
 
 **评分器包成 scorer**：pytest 路径的评分器原样用在 Inspect 里，判定按名字进报告，而不是一个说不清的分数。
 

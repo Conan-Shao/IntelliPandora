@@ -68,7 +68,7 @@ class AgentResult:
     """What an agent run hands back. Agents may also just return the output."""
     output: Any = None
     trajectory: List[Dict[str, Any]] = field(default_factory=list)
-    """Events in order: {'t': seconds, 'kind': 'message'|'tool'|'result', 'role', 'name', 'text', 'error'}."""
+    """Events in order: {'t': seconds, 'kind': 'message'|'tool'|'sandbox'|'result', 'role', 'name', 'text', 'error'}."""
     cost: Dict[str, float] = field(default_factory=dict)
     """usd, tokens_in, tokens_out, turns, tool_calls -- whatever the harness knows."""
     is_reference: bool = False
