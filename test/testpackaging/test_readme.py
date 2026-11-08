@@ -1,0 +1,47 @@
+# -*- coding: utf-8 -*-
+"""
+@File  : test_readme.py
+@Time  : 2026-11-08
+
+README.md as PyPI shows it (src/ipandora/_readme.py): v1.11.0's PyPI page
+showed broken images and dead links, because PyPI resolves the README's
+relative paths against pypi.org.
+"""
+import os
+import re
+
+from ipandora import _readme
+
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
+
+def test_images_go_to_raw_and_documents_to_their_page_at_the_tag():
+    _text = ('![arch](docs/dev/static/architecture.svg)\n'
+             '[report](docs/security/report.md) [why](./docs/guide/why.md#x "title")\n'
+             '[![CI](https://github.com/o/r/badge.svg)](docs/security/report.md)\n'
+             '[top](#install) [mail](mailto:a@b.c) [ext](https://example.com/a.md)')
+    assert _readme.for_pypi(_text, '1.2.3') == (
+        '![arch](https://raw.githubusercontent.com/Conan-Shao/IntelliPandora/v1.2.3/docs/dev/static/architecture.svg)\n'
+        '[report](https://github.com/Conan-Shao/IntelliPandora/blob/v1.2.3/docs/security/report.md) '
+        '[why](https://github.com/Conan-Shao/IntelliPandora/blob/v1.2.3/docs/guide/why.md#x "title")\n'
+        '[![CI](https://github.com/o/r/badge.svg)](https://github.com/Conan-Shao/IntelliPandora/blob/v1.2.3/'
+        'docs/security/report.md)\n'
+        '[top](#install) [mail](mailto:a@b.c) [ext](https://example.com/a.md)')
+
+
+def test_the_readme_has_nothing_relative_left_and_every_target_exists():
+    _readme_text = open(os.path.join(ROOT, 'README.md'), encoding='utf-8').read()
+    _out = _readme.for_pypi(_readme_text, '9.9.9')
+    _targets = re.findall(r'\]\(([^)\s]+)', _out)
+    assert _targets and all(re.match(r'(https?:|#|mailto:)', _t) for _t in _targets), _targets
+    # every path rewritten points at a file the repository has
+    _prefixes = ('https://raw.githubusercontent.com/Conan-Shao/IntelliPandora/v9.9.9/',
+                 'https://github.com/Conan-Shao/IntelliPandora/blob/v9.9.9/')
+    _paths = [_t.split(_p, 1)[1].split('#')[0] for _t in _targets for _p in _prefixes if _t.startswith(_p)]
+    assert len(_paths) >= 4
+    assert [_p for _p in _paths if not os.path.exists(os.path.join(ROOT, _p))] == []
+
+
+def test_setup_uses_it():
+    _setup = open(os.path.join(ROOT, 'setup.py'), encoding='utf-8').read()
+    assert "_readme['for_pypi'](LONG_DESCRIPTION, version)" in _setup
