@@ -116,5 +116,9 @@ def test_a_delay_on_the_brokers_container_is_the_injected_fault(broker, case, mo
         with pytest.raises(kafka.KafkaUnavailableError) as _e:
             _orders.flush(30)
     assert faults.INJECTED_MARKER + ': delay(' in str(_e.value)
-    _orders.produce('orders', value='after')
-    assert _orders.flush(30) == 0                       # undone: answered again
+    # undone: answered again. A fresh producer with the default timeout -- the
+    # connection that carried the delayed packets can take seconds to recover,
+    # longer than the 2 s this one gives a message (CR23: it failed once in CI)
+    _after = kafka.producer({'bootstrap.servers': broker, **QUIET})
+    _after.produce('orders', value='after')
+    assert _after.flush(60) == 0
