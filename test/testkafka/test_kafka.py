@@ -414,8 +414,8 @@ class TestR4:
         _t = topic('said')
         _c = kafka.consumer({'bootstrap.servers': cluster, **QUIET}, topics=[_t])
         _p = kafka.producer({'bootstrap.servers': cluster, **QUIET})
-        _p.produce(_t, value='first')
-        _p.produce(_t, key='A1', value='second')
+        _p.produce(_t, value='first', partition=0)              # one partition: read in the order sent
+        _p.produce(_t, key='A1', value='second', partition=0)
         _p.flush(10)
         _got = kafka.received(_c, lambda m: m.key() == b'A1', within=15)
         assert _got.expr.startswith('第 2 条消息成立，用时 ') and _got.expr.endswith('（上限 15 s）；之前 1 条不符合')
