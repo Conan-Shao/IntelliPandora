@@ -6,14 +6,20 @@ import re
 import os
 
 
+# A heading is a line underlined by a line of '=' alone. The old pattern,
+# r'(.*)\n*=+', took any text followed by '=' -- an entry that mentioned '='
+# became the version and the build failed (CR24).
+_HEADING = re.compile(r'^(\S[^\n]*)\n=+[ \t]*$', re.MULTILINE)
+
+
 def get_versions(base_path):
+    """The CHANGELOG's headings, newest first."""
     if not os.path.exists(base_path):
         base_path = os.path.dirname(__file__)
     path = os.path.join(base_path, "CHANGELOG")
-    with open(path, "rb+") as f:
+    with open(path, "rb") as f:
         text = str(f.read(), 'utf-8').strip()
-    result = re.findall(re.compile(r'(.*)\n*=+'), text)
-    return result
+    return [_h.strip() for _h in _HEADING.findall(text)]
 
 
 UNRELEASED = 'Unreleased'
@@ -26,7 +32,10 @@ def get_latest_version(base_path=''):
     `Unreleased` one -- the changes merged since the last release. Renaming
     that heading to vX.Y.Z is what releases them (.github/workflows/tag.yml).
     """
-    versions = [_v for _v in (get_versions(base_path) or []) if _v.strip() != UNRELEASED]
+    versions = [_v for _v in (get_versions(base_path) or []) if _v != UNRELEASED]
     if not versions:
         raise Exception("CHANGELOG Format Error~")
-    return str(versions[0]).replace('v', '')
+    _version = versions[0][1:] if versions[0].startswith('v') else versions[0]
+    if not re.match(r'^\d+(\.\d+)*$', _version):
+        raise Exception("CHANGELOG Format Error~ the first version heading is {!r}".format(versions[0]))
+    return _version
