@@ -379,6 +379,16 @@ ipandora eval f2p-selfcheck /work --task tasks/calc-12     # 有一项判错就�
 
 数字都由脚本从原始结果重新算出，不手改：结果文件变了，重跑这条命令即可。
 
+**报告里的图，也只从这些行画**：`ipandora eval figures results/*.jsonl -o figures/ [--k 5]`（`ipandora.core.eval.figures`）用和 `eval table` 完全相同的数字，写三张 SVG：
+
+| 文件 | 画的是 |
+|---|---|
+| `success.svg` | 每个配置的成功率是一根横条，95% 区间是须线，数字印在旁边 |
+| `cost.svg` | 横轴是每次运行的平均花费（没有一次运行报了费用时，改用输入加输出 token），纵轴是成功率，每个配置一个点，旁边写配置名，竖的须线是区间：左上方又便宜又好。没有花费数据的配置不画，在图下注明 |
+| `failures.svg` | 每个配置一格，行是失败原因（只列出现过的），条长是这个原因占该配置失败运行的比例，旁边印次数。只有测试生成任务的记录有失败原因，没有时不写这张图 |
+
+SVG 是纯文本：不带脚本，不引用字体或外部文件，浏览器、GitHub 和 PDF 都能直接显示；同样的记录画出的文件逐字节相同，可以提交进仓库再比对。只用一种颜色，配置和原因靠文字区分，不靠颜色；每个图形元素带 `<title>`，在浏览器里悬停可以看到准确数字；对应的表就是 `eval table` 的输出。跟随系统的深色模式。
+
 在 Inspect 的 scorer 里跑 `ipandora eval f2p … --json`，再用 `testgen.from_json(stdout)` 还原成判定；`Result.graded()` 只把 F→P 作为必需判定，其余是并列报告。
 
 ## 人工标注
