@@ -103,6 +103,9 @@ setup(
         # adbutils, which bundles adb. See docs/security/components.md.
         'android': ['uiautomator2>=3.7.1,<4'],
         'grpc': ['grpcio>=1.84.1,<2'],
+        # Kafka: confluent-kafka as it is (core/kafka.py, decision 14 D6b). Its
+        # librdkafka is in the wheel; the schemaregistry/avro extras are not taken.
+        'kafka': ['confluent-kafka>=2.16.0,<3'],
     },
     entry_points={
         'console_scripts': [

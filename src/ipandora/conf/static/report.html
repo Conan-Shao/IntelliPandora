@@ -430,26 +430,28 @@
         {%- set total_ms = case.exchange_ms or 1 %}
         <div>
           {%- set kinds = case.exchanges|map(attribute='protocol')|map('default', '')|unique|list %}
-          <h3>{{ 'gRPC' if kinds == ['grpc'] else ('HTTP / gRPC' if 'grpc' in kinds else 'HTTP') }} · {{ case.exchanges|length }} 次请求 · {{ case.exchange_ms|ms }}</h3>
+          <h3>{% for k in kinds %}{{ protocol_names.get(k, k) }}{{ ' / ' if not loop.last }}{% endfor %} · {{ case.exchanges|length }} 次请求 · {{ case.exchange_ms|ms }}</h3>
           <div style="margin-top:8px">
           {%- for ex in case.exchanges %}
           {%- set grpc = ex.protocol == 'grpc' %}
-          {#- a gRPC call with no reason had not ended when the case did: a stream the test stopped reading #}
-          {%- set broke = ex.error or ((ex.reason not in ('OK', '')) if grpc else not (ex.status and 200 <= ex.status < 400)) %}
+          {%- set kafka = ex.protocol == 'kafka' %}
+          {%- set other = ex.protocol in ok_reasons %}
+          {#- no reason: not ended when the case did -- a stream the test stopped reading, a message not yet acknowledged #}
+          {%- set broke = ex.error or ((ex.reason and ex.reason not in ok_reasons[ex.protocol]) if other else not (ex.status and 200 <= ex.status < 400)) %}
           <details class="step" {% if broke %}open{% endif %}>
             <summary>
               <span class="verb">{{ ex.method or 'GET' }}</span>
               <span class="url">{{ ex.url }}</span>
               {%- if ex.identity %}<span class="tag">{{ ex.identity }}</span>{% endif %}
               {%- if ex.role == 'login' %}<span class="tag">登录</span>{% elif ex.role == 'replayed' %}<span class="tag">未登录被拒，重新登录后重放</span>{% endif %}
-              <span class="code-n {{ 'bad' if broke else 'ok' }}">{{ (ex.reason or '未结束') if grpc else (ex.status or '—') }}</span>
+              <span class="code-n {{ 'bad' if broke else 'ok' }}">{{ (ex.reason or '未结束') if other else (ex.status or '—') }}</span>
               <span class="ms">{{ ex.ms|ms }}</span>
             </summary>
             <div class="io">
               {%- if ex.error %}<div class="errline">{{ ex.error }}</div>{% endif %}
               <div class="reqline">
                 <b>{{ ex.method or 'GET' }}</b><span class="u">{{ ex.url }}</span>
-                {%- if grpc %}<span class="code-n {{ 'bad' if broke else 'ok' }}">{{ ex.reason or '未结束' }}</span>
+                {%- if other %}<span class="code-n {{ 'bad' if broke else 'ok' }}">{{ ex.reason or '未结束' }}</span>
                 {%- else %}
                 {%- if ex.status %}<span class="code-n {{ 'bad' if broke else 'ok' }}">{{ ex.status }} {{ ex.reason }}</span>{% endif %}
                 <button type="button" class="copy" data-curl="{{ ex|curl }}">复制为 curl</button>
@@ -457,14 +459,14 @@
               </div>
               {%- if ex.trace_id %}<div class="hint">链路 {% if ex.trace_url|web_url %}<a href="{{ ex.trace_url|web_url }}" target="_blank" rel="noopener noreferrer"><code>{{ ex.trace_id }}</code></a>{% else %}<code>{{ ex.trace_id }}</code>{% endif %}</div>{% endif %}
               <div class="panes">
-                <div class="pane"><h5>{{ '请求元数据' if grpc else '请求头' }}</h5>{% if ex.request_headers %}<pre class="hdr">{% for k, v in ex.request_headers.items() %}{{ k }}: {{ v }}
+                <div class="pane"><h5>{{ '请求元数据' if grpc else ('消息头' if kafka else '请求头') }}</h5>{% if ex.request_headers %}<pre class="hdr">{% for k, v in ex.request_headers.items() %}{{ k }}: {{ v }}
 {% endfor %}</pre>{% else %}<div class="hint">无</div>{% endif %}</div>
-                <div class="pane"><h5>{{ '尾部元数据' if grpc else '响应头' }}</h5>{% if ex.response_headers %}<pre class="hdr">{% for k, v in ex.response_headers.items() %}{{ k }}: {{ v }}
+                <div class="pane"><h5>{{ '尾部元数据' if grpc else ('分区与位移' if kafka else '响应头') }}</h5>{% if ex.response_headers %}<pre class="hdr">{% for k, v in ex.response_headers.items() %}{{ k }}: {{ v }}
 {% endfor %}</pre>{% else %}<div class="hint">无</div>{% endif %}</div>
               </div>
               <div class="panes">
-                {%- if ex.request_body %}<div class="pane"><h5>{{ '请求消息' if grpc else '请求体' }}</h5><pre>{{ ex.request_body|hljson }}</pre></div>{% endif %}
-                <div class="pane"><h5>{{ '响应消息' if grpc else '响应体' }}</h5>{% if ex.response_body %}<pre>{{ ex.response_body|hljson }}</pre>{% else %}<div class="hint">无响应体</div>{% endif %}</div>
+                {%- if ex.request_body %}<div class="pane"><h5>{{ '请求消息' if grpc else ('消息' if kafka else '请求体') }}</h5><pre>{{ ex.request_body|hljson }}</pre></div>{% endif %}
+                <div class="pane"><h5>{{ '响应消息' if grpc else ('消息' if kafka else '响应体') }}</h5>{% if ex.response_body %}<pre>{{ ex.response_body|hljson }}</pre>{% else %}<div class="hint">无响应体</div>{% endif %}</div>
               </div>
             </div>
           </details>

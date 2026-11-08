@@ -28,6 +28,7 @@ OPTIONAL = {
     'ipandora.ai': 'anthropic',
     'ipandora.core.mcp': 'mcp',
     'ipandora.core.rpc': 'grpc',
+    'ipandora.core.kafka': 'confluent_kafka',
 }
 
 

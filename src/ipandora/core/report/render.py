@@ -13,6 +13,7 @@ import shlex
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 from markupsafe import Markup
 
+from ipandora.core.evidence.recorder import OK_REASONS
 from ipandora.core.report.junit import to_junit
 from ipandora.core.report.model import ReportData
 from ipandora.utils.log import logger
@@ -146,6 +147,10 @@ def environment() -> Environment:
     return _env
 
 
+PROTOCOL_NAMES = {'': 'HTTP', 'grpc': 'gRPC', 'kafka': 'Kafka'}
+"""How the report names the protocols of a case's calls (Exchange.protocol)."""
+
+
 def to_html(report: ReportData, template: str = TEMPLATE) -> str:
     """Render report data to HTML."""
     _context = report.to_dict()
@@ -164,6 +169,8 @@ def to_html(report: ReportData, template: str = TEMPLATE) -> str:
         'weak_by_case': report.weakened_by_case,
         'case_by_id': {_c.nodeid: _c for _c in report.cases},
         'baseline_display': display_path(report.baseline),
+        'ok_reasons': OK_REASONS,
+        'protocol_names': PROTOCOL_NAMES,
     })
     return environment().get_template(template).render(**_context)
 

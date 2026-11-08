@@ -65,6 +65,10 @@ def _clip(text: Any, limit: int = MAX_BODY_CHARS):
     return _head + '\n… (truncated, {} chars total)'.format(len(text))
 
 
+OK_REASONS = {'grpc': ('OK',), 'kafka': ('DELIVERED', 'RECEIVED')}
+"""What `reason` is when a call of a protocol other than HTTP went right; the report reads the same table."""
+
+
 @dataclass
 class Exchange:
     """One request and its response, as the report needs them."""
@@ -88,13 +92,15 @@ class Exchange:
     trace_id: str = ''
     """The W3C trace id the request went out with (core/tracing.py); '' without a traceparent."""
     protocol: str = ''
-    """'grpc' for a gRPC call (core/rpc.py): `reason` is then its status code
-    name and `status` is unused. '' for HTTP."""
+    """'grpc' for a gRPC call (core/rpc.py), 'kafka' for a message produced or
+    consumed (core/kafka.py): `reason` is then the outcome -- a status code
+    name, DELIVERED, RECEIVED, or an error name; '' while not ended -- and
+    `status` is unused. '' for HTTP."""
 
     @property
     def ok(self) -> bool:
-        if self.protocol == 'grpc':
-            return not self.error and self.reason == 'OK'
+        if self.protocol in OK_REASONS:
+            return not self.error and self.reason in OK_REASONS[self.protocol]
         return not self.error and 200 <= self.status < 400
 
     def to_dict(self) -> Dict[str, Any]:
