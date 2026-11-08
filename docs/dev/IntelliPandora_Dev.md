@@ -16,7 +16,7 @@
   > 加依赖或改版本范围：先按 [`docs/design/decisions/15`](../design/decisions/15-第三方组件安全准入与漏洞扫描.md) §3 做准入审查，在 [`docs/security/components.md`](../security/components.md) 登记，再 `make locks` 重新生成锁文件。锁文件只接受发布满 14 天的版本。没登记，CI 的 `Components are registered` 会失败；没重新生成锁文件，CI 装不上新依赖。
 
 - **编译发布**
-> **只通过 CI 发布**：在 GitHub 上发布一个 release（标签 `vX.Y.Z`，与 `CHANGELOG` 第一行一致），`.github/workflows/release.yml` 会依次完成安全扫描、构建、版本与 wheel 内容检查、生成 SBOM、发布到 PyPI（附来源证明），最后把 SBOM 挂到 release 上。本地没有、也不应该有 PyPI 凭据。
+> **只通过 CI 发布**：向 main 上的提交推送版本标签 `vX.Y.Z`（与 `CHANGELOG` 第一行一致），`.github/workflows/release.yml` 会依次检查标签（格式、与 `CHANGELOG` 一致、提交在 main 上）、安全扫描、构建、版本与 wheel 内容检查、生成 SBOM，经维护者审批后发布到 PyPI（附来源证明），最后创建 GitHub release 并挂上 SBOM。本地没有、也不应该有 PyPI 凭据。
 
   本地只构建、不上传：
 
@@ -35,9 +35,16 @@
      - Environment secrets 留空：发布走 Trusted Publishing，仓库里不放 PyPI token。
   3. GitHub → Settings → Branches → 为 `main` 添加保护规则，要求 CI 与 Security 的检查通过才能合入。
 
-  **每次发布：** 发布 release → 工作流跑完 `build` 后停在 `publish` → Actions 里打开这次运行，Review deployments → 勾选 `pypi` → Approve and deploy → `sbom` 把 SBOM 挂到 release 上。发完用 `pip install intellipandora==X.Y.Z` 在干净的虚拟环境里装一次确认。
+  **每次发布：**
 
-  **排错：** `publish` 报 `invalid-publisher`（valid token, but no corresponding publisher），是 PyPI 上没有第 1 步的发布者，或者四项里有一项对不上；日志里列出的 claim（`sub: repo:Conan-Shao/IntelliPandora:environment:pypi` 等）就是 GitHub 带过去的身份。补好后在 Actions 里 Re-run failed jobs 即可，不用重新发 release：`build` 产出的包会直接上传。v1.11.0 第一次发布就遇到过这一次。
+  1. 合入一个 PR，把 `CHANGELOG` 第一行改成新版本 `vX.Y.Z`；需要写给人看的发布说明时，同时加上 `docs/releases/vX.Y.Z.md`，没有这个文件就用 `CHANGELOG` 里这个版本的条目。
+  2. 在 main 上打标签并推送：`git fetch origin main && git tag vX.Y.Z origin/main && git push origin vX.Y.Z`。也可以在 GitHub 的 Releases 页面新建 release 时创建标签，效果相同：工作流发现 release 已存在，只补上 SBOM。
+  3. 工作流跑完 `build` 后停在 `publish` → Actions 里打开这次运行，Review deployments → 勾选 `pypi` → Approve and deploy。
+  4. `release` 创建 GitHub release、挂上 SBOM。发完用 `pip install intellipandora==X.Y.Z` 在干净的虚拟环境里装一次确认。
+
+  标签不对（不是 `vX.Y.Z`、和 `CHANGELOG` 第一行不一致、提交不在 main 上）时，`build` 的第一步就失败，什么都不会发布。删掉标签（`git push origin :refs/tags/vX.Y.Z`）、改正后重新推送即可。
+
+  **排错：** `publish` 报 `invalid-publisher`（valid token, but no corresponding publisher），是 PyPI 上没有第 1 步的发布者，或者四项里有一项对不上；日志里列出的 claim（`sub: repo:Conan-Shao/IntelliPandora:environment:pypi` 等）就是 GitHub 带过去的身份。补好后在 Actions 里 Re-run failed jobs 即可，不用重新打标签：`build` 产出的包会直接上传。v1.11.0 第一次发布就遇到过这一次。
 
 - **安全扫描**
 > `.github/workflows/security.yml` 在每个 PR、每次合入 main、每天定时各跑一次：依赖漏洞（pip-audit，逐个锁文件）、自身代码（bandit）、许可证、组件登记、例外到期。规则见 [`docs/design/decisions/15`](../design/decisions/15-第三方组件安全准入与漏洞扫描.md)，对外结论见 [`docs/security/report.md`](../security/report.md)。
