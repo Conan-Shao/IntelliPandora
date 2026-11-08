@@ -182,7 +182,10 @@ class TestReceived:
         assert _got.claim == 'received on {} where A1 的支付事件 (within 15 s)'.format(_t)
         assert _got.expr.startswith('第 ')
         assert {_e['request_headers'].get(':key') for _e in by('CONSUME', case.exchanges)} >= {'A1'}
-        assert all(_e['reason'] == 'RECEIVED' and Exchange(**_e).ok for _e in by('CONSUME', case.exchanges))
+        # what was read is RECEIVED; a passing consumer error (a coordinator moving) is recorded too, as itself
+        _read = [_e for _e in by('CONSUME', case.exchanges) if _e['request_headers'].get(':key')]
+        assert _read and all(_e['reason'] == 'RECEIVED' and Exchange(**_e).ok for _e in _read)
+        assert all(_e['error'] for _e in by('CONSUME', case.exchanges) if _e not in _read)
         assert_all(_got)                                                    # it is a judgement
         _c.close()
 
