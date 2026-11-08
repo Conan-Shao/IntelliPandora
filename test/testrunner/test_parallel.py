@@ -244,23 +244,39 @@ class TestWorkersStartLikeTheMainProcess:
 
 class TestSpeed:
 
-    def test_four_workers_take_at_most_40_percent_of_serial(self, tmp_path):
+    def test_four_workers_run_cases_at_the_same_time(self, tmp_path):
         # IO-bound, as an API suite is: each case waits on a "response".
-        # Worker start-up is a fixed cost: ~0.8s here, 1.3s measured on a
-        # GitHub runner. With eight one-second cases that alone put a CI run
-        # at 40.2% -- the threshold measured start-up, not parallelism.
-        # Sixteen spread it out: ~5.3s against ~16s.
+        # What is asserted is that cases overlapped: each records when it ran,
+        # and with 4 workers at least 3 must be running at one moment. A
+        # duration ratio alone failed on a loaded runner (serial 17.4s, 4
+        # workers 11.2s: start-up and a slow machine, not a lack of
+        # parallelism); it stays as a loose bound against running serially.
+        _spans = tmp_path / 'spans'
+        _spans.mkdir()
         _target = suite(tmp_path, '''
-            import time
+            import os, time
             import pytest
             @pytest.mark.parametrize('i', range(16))
             def test_waits(i):
+                _start = time.time()
                 time.sleep(1.0)
+                with open(os.path.join({spans!r}, str(i)), 'w') as fh:
+                    fh.write('{{}} {{}}'.format(_start, time.time()))
                 assert i >= 0
-        ''')
-        _serial, _parallel = run_both(_target)
-        assert _serial.ok and _parallel.ok
-        assert _parallel.duration <= 0.4 * _serial.duration, (
+        '''.format(spans=str(_spans)))
+        _parallel = run(_target, workers=4, persist=False, quiet=True, baseline='')
+        assert _parallel.ok
+        _intervals = [tuple(float(_x) for _x in _f.read_text().split()) for _f in _spans.iterdir()]
+        assert len(_intervals) == 16
+        _most = max(sum(1 for _s, _e in _intervals if _s <= _t < _e) for _t, _ in _intervals)
+        assert _most >= 3, 'at most {} cases ran at once'.format(_most)
+        for _f in _spans.iterdir():
+            _f.unlink()
+        _serial = run(_target, persist=False, quiet=True, baseline='')
+        assert _serial.ok
+        _serial_intervals = [tuple(float(_x) for _x in _f.read_text().split()) for _f in _spans.iterdir()]
+        assert max(sum(1 for _s, _e in _serial_intervals if _s <= _t < _e) for _t, _ in _serial_intervals) == 1
+        assert _parallel.duration <= 0.75 * _serial.duration, (
             'serial {:.2f}s, 4 workers {:.2f}s'.format(_serial.duration, _parallel.duration))
 
 
