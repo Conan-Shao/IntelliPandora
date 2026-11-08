@@ -44,6 +44,8 @@ class Command(CommandBase):
                 sys.exit(self._noise(options))
             if _action == 'table':
                 sys.exit(self._table(options))
+            if _action == 'figures':
+                sys.exit(self._figures(options))
             if _action == 'to-inspect':
                 sys.exit(self._to_inspect(options))
             if _action == 'selfcheck':
@@ -273,6 +275,20 @@ class Command(CommandBase):
         return 0
 
     @staticmethod
+    def _figures(options) -> int:
+        import os
+        from ipandora.core.eval import figures, tables
+        if options.k is not None and options.k < 1:
+            raise ValueError('--k is 1 or more')
+        _svgs = figures.figures(tables.read(options.records), k=options.k)
+        os.makedirs(options.out, exist_ok=True)
+        for _name, _svg in _svgs.items():
+            with open(os.path.join(options.out, _name + '.svg'), 'w', encoding='utf-8') as fh:
+                fh.write(_svg)
+        print('  {}  ->  {}'.format(', '.join(_n + '.svg' for _n in _svgs), options.out))
+        return 0
+
+    @staticmethod
     def _noise(options) -> int:
         import json
         from ipandora.core.eval import EvalRun, report, stats
@@ -472,6 +488,13 @@ class Command(CommandBase):
                             help='k for pass@k and pass^k. Default: the fewest runs of any task of a configuration')
         _table.add_argument('--json', dest='as_json', action='store_true', help='the numbers as JSON, not markdown')
         _table.add_argument('-o', '--out', default=None, help='file to write; default stdout')
+
+        _figs = _sub.add_parser('figures', help='the report\'s figures as SVG, from the records of `eval records` '
+                                                 'alone: success rate with its interval, cost against success rate, '
+                                                 'why runs failed')
+        _figs.add_argument('records', nargs='+', help='JSONL files written by `ipandora eval records`')
+        _figs.add_argument('--k', type=int, default=None, help='as for `eval table`')
+        _figs.add_argument('-o', '--out', required=True, help='directory to write success.svg, cost.svg, failures.svg')
 
         _noise = _sub.add_parser('noise', help='measure the infrastructure noise: runs of one configuration on '
                                                 'the same tasks, and how far apart they are -- the --noise to use')
