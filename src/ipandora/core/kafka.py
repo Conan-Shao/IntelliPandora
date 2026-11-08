@@ -408,7 +408,8 @@ def received(consumer: Consumer, where: Optional[Callable[[Any], Any]] = None, w
     else:
         _label = getattr(where, '__name__', '') or '条件'
         _label = '条件' if _label == '<lambda>' else _label
-    _topics = ','.join(consumer.topics) or '?'
+    # any Consumer: a plain confluent-kafka one has no `topics` and no `errors` (R4: it raised AttributeError)
+    _topics = ','.join(getattr(consumer, 'topics', None) or ()) or '?'
     _claim = 'received on {} where {} (within {:g} s)'.format(_topics, _label, within)
     _start = _clock()
     _deadline = _start + within

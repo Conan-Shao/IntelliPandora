@@ -384,3 +384,121 @@ def test_the_brokers_image_is_admitted():
     _root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     _registry = open(os.path.join(_root, 'docs', 'security', 'components.md'), encoding='utf-8').read()
     assert IMAGE.split('@', 1)[1] in _registry
+
+
+class TestR4:
+    """Gaps mutation testing found (R4): each of these failed to notice a change to core/kafka.py."""
+
+    def test_the_delivery_errors_text(self):
+        from confluent_kafka import KafkaError
+        _err = KafkaError(KafkaError.UNKNOWN_TOPIC_OR_PART)
+        _one = kafka.KafkaDeliveryError([(_err, 'orders', None)], 'b:9092')
+        assert str(_one) == 'b:9092 orders: UNKNOWN_TOPIC_OR_PART: {}'.format(_err.str())
+        assert _one.args[0] is _err
+        _three = kafka.KafkaDeliveryError([(_err, 'orders', None)] * 3, 'b:9092', ' (marker)')
+        assert str(_three) == 'b:9092 orders: UNKNOWN_TOPIC_OR_PART: {}（共 3 条） (marker)'.format(_err.str())
+        assert kafka.KafkaDeliveryError([], 'b:9092').args[0].name() == '_FAIL'
+        assert kafka._name(ValueError('x')) == 'ValueError' and kafka._name(None) == ''
+        assert kafka._text(None) == '' and kafka._text('plain') == 'plain'
+
+    def test_a_missing_topic_says_so_in_the_evidence(self, cluster, case):
+        _p = kafka.producer({'bootstrap.servers': cluster, 'allow.auto.create.topics': False,
+                             'message.timeout.ms': 500, **QUIET})
+        _p.produce(topic('missing'), value='x')
+        with pytest.raises(kafka.KafkaDeliveryError) as _e:
+            _p.flush(30)
+        assert case.exchanges[0]['error'] == 'UNKNOWN_TOPIC_OR_PART: {}（消息等到了超时；broker 在线，答复的是这个）'.format(
+            _e.value.errors[0].str())
+
+    def test_what_received_says(self, cluster, case):
+        _t = topic('said')
+        _c = kafka.consumer({'bootstrap.servers': cluster, **QUIET}, topics=[_t])
+        _p = kafka.producer({'bootstrap.servers': cluster, **QUIET})
+        _p.produce(_t, value='first')
+        _p.produce(_t, key='A1', value='second')
+        _p.flush(10)
+        _got = kafka.received(_c, lambda m: m.key() == b'A1', within=15)
+        assert _got.expr.startswith('第 2 条消息成立，用时 ') and _got.expr.endswith('（上限 15 s）；之前 1 条不符合')
+        _none = kafka.received(_c, lambda m: False, within=0)
+        assert _none.expr == '0 s 内一条消息也没有收到'
+        _c.close()
+
+    def test_none_matching_lists_the_first_ones(self, cluster):
+        _t = topic('listed')
+        _c = kafka.consumer({'bootstrap.servers': cluster, 'enable.partition.eof': True, **QUIET}, topics=[_t])
+        _p = kafka.producer({'bootstrap.servers': cluster, **QUIET})
+        for _i in range(4):
+            _p.produce(_t, key='B{}'.format(_i), value='other', partition=0)
+        _p.produce(_t, value='no key', partition=0)
+        _p.flush(10)
+        _got = kafka.received(_c, lambda m: False, within=8)
+        assert _got.expr == "8 s 内收到 5 条消息，都不符合；前几条：key=B0 'other' | key=B1 'other' | key=B2 'other'"
+        assert '_PARTITION_EOF' not in _got.expr                      # the end of a partition is not an error
+        _c.close()
+
+    def test_what_a_predicate_raised_is_in_the_evidence(self, cluster):
+        _t = topic('raised')
+        _c = kafka.consumer({'bootstrap.servers': cluster, **QUIET}, topics=[_t])
+        _p = kafka.producer({'bootstrap.servers': cluster, **QUIET})
+        _p.produce(_t, value='not json')
+        _p.flush(10)
+        _got = kafka.received(_c, lambda m: json.loads(m.value()), within=6)
+        assert _got.expr.endswith("前几条：JSONDecodeError: 'Expecting value: line 1 column 1 (char 0)' | 'not json'")
+        _c.close()
+
+    def test_names_in_the_claim(self, cluster):
+        _c = kafka.consumer({'bootstrap.servers': cluster, **QUIET})          # no topics: assigned by hand
+        assert kafka.received(_c, within=0).claim == 'received on ? where 任意一条消息 (within 0 s)'
+
+        class _Matches:
+            def __call__(self, message):
+                return True
+        assert kafka.received(_c, _Matches(), within=0).claim.endswith('where 条件 (within 0 s)')
+        with pytest.raises(ValueError, match=r'within must be >= 0 and every > 0'):
+            kafka.received(_c, within=-1)
+        _c.close()
+
+    def test_waiting_ends_at_the_deadline(self, cluster):
+        import time
+        _c = kafka.consumer({'bootstrap.servers': cluster, **QUIET}, topics=[topic('quiet')])
+        _start = time.monotonic()
+        kafka.received(_c, within=0.3, every=0.1)
+        assert time.monotonic() - _start < 1.5                            # not a whole extra second of polling
+        assert _c.poll(timeout=0.1) is None                              # the keyword reaches confluent-kafka
+        _c.close()
+
+    def test_a_plain_confluent_consumer(self, cluster):
+        _t = topic('plain')
+        _p = kafka.producer({'bootstrap.servers': cluster, **QUIET})
+        _p.produce(_t, value='v')
+        _p.flush(10)
+        _c = confluent_kafka.Consumer({'bootstrap.servers': cluster, 'group.id': kafka.group_id(),
+                                       'auto.offset.reset': 'earliest', **QUIET})
+        _c.subscribe([_t])
+        assert kafka.received(_c, within=15).ok                          # no `errors`, no `topics`: still works
+        _c.close()
+
+    def test_the_fault_in_effect_while_waiting(self, monkeypatch, tmp_path):
+        class _Nothing(faults.Backend):
+            name = 'nothing'
+
+            def where(self):
+                return 'in-process'
+
+            def apply(self, fault):
+                pass
+
+            def undo(self, fault):
+                pass
+
+            def clean(self):
+                return []
+        monkeypatch.setattr(faults, '_BACKENDS', dict(faults._BACKENDS))
+        faults.register('nothing', _Nothing)
+        monkeypatch.setattr(faults, '_settings', lambda: {'allowed': True, 'backends': ['nothing']})
+        monkeypatch.setenv('IPANDORA_LOCK_DIR', str(tmp_path / 'locks'))
+        _c = kafka.consumer({'bootstrap.servers': dead(), **QUIET}, topics=['paid'])
+        with faults.injected(faults.Fault('kafka', 'partition', {}, backend='nothing')):
+            _got = kafka.received(_c, within=2)
+        assert faults.INJECTED_MARKER + ': partition(kafka)' in _got.expr
+        _c.close()
