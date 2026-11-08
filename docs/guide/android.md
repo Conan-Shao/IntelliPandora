@@ -67,7 +67,7 @@ def test_login(android):
 
 ## 和 Appium 比
 
-同一台模拟器上的实测（[决策 14](../design/decisions/14-技术方案与实施计划.md) 末尾）：单次操作两者在同一量级，查找、读文字、截图 Appium 略快，建会话和取控件树 uiautomator2 快。选 uiautomator2 的理由不是速度，而是 Python 直接调用、不用起 Node 服务端、依赖少得多。要上云真机或和 iOS 共用写法，用 Appium。
+同一台模拟器上的实测（[决策 14](../design/decisions/14-技术方案与实施计划.md) 末尾）：单次操作两者在同一量级，查找、读文字、截图 Appium 略快，建会话和取控件树 uiautomator2 快。选 uiautomator2 的理由不是速度，而是 Python 直接调用、不用起 Node 服务端、依赖少得多。要上云真机，或者想和 iOS 共用一套写法，可以用 Appium 自己写 pytest 用例：框架没有集成 Appium，但判定（`that()`、判定清单、报告）照样能用。
 
 ## 在 CI 上跑
 

@@ -2,7 +2,7 @@
 
 截图和基准图比对。
 
-## 图像判定
+## 用法
 
 ```shell
 pip install intellipandora[visual]

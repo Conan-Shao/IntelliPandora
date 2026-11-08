@@ -5,12 +5,13 @@
 ## 1. 安装
 
 ```shell
-pip install intellipandora                 # 内核：HTTP、判定、报告
+pip install intellipandora                 # 核心：HTTP、判定、报告
 pip install "intellipandora[parallel]"     # 可选：并行执行、单条用例超时
 pip install "intellipandora[web]"          # 可选：Web 自动化，之后 python -m playwright install chromium
-pip install "intellipandora[visual]"       # 可选：图像判定
 pip install "intellipandora[mcp]"          # 可选：给 agent 用的 MCP 入口
 ```
+
+需要 Python 3.10 或更高版本。全部可选组（`android`、`grpc`、`kafka`、`visual` 等）见 [README 的安装一节](../../README.md#安装)。
 
 ## 2. 生成项目
 

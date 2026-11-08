@@ -35,7 +35,7 @@ Assertion failed (2/2 checks failed)
 
 下面是各种写法的细节。
 
-> 断言是"判定对错"的地方。**每个 HTTP 测试都应该有 `status_ok`** —— 没有它，接口返回 500 测试照样 PASS。
+> **每个 HTTP 用例都要判定状态码**（`status_ok` 或 `status_is`）。不判定的话，接口返回 500 时，只要其他判定碰巧成立，用例照样通过。
 
 ```python
 from ipandora.core.assertion import assert_all, status_ok, json_equals
