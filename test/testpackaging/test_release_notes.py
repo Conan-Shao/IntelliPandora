@@ -213,3 +213,10 @@ def test_a_first_heading_that_is_not_a_version_says_so(tmp_path):
     (tmp_path / 'CHANGELOG').write_text('v2.0.0-beta\n===\n* x\n', encoding='utf-8')
     with pytest.raises(Exception, match='CHANGELOG Format Error'):
         version.get_latest_version(str(tmp_path))
+
+
+def test_a_version_heading_without_its_v(tmp_path):
+    # R6: only a leading 'v' is removed; a heading that has none keeps every character
+    from ipandora import version
+    (tmp_path / 'CHANGELOG').write_text('1.2.3\n=====\n* x\n', encoding='utf-8')
+    assert version.get_latest_version(str(tmp_path)) == '1.2.3'

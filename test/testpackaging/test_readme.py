@@ -60,3 +60,16 @@ def test_code_blocks_are_shown_as_written():
     for _pinned in ('a', 'd', 'g'):
         assert '[{0}]({1}docs/{0}.md)'.format(_pinned, _blob) in _out
     assert _out.count('\n') == _text.count('\n')
+
+
+def test_root_relative_paths_anchors_and_another_repository():
+    # R6: a leading '/', the anchor, and the repository argument were not exercised
+    assert _readme.absolute('/docs/a.md#part-2', 'v1.0.0') == \
+        'https://github.com/Conan-Shao/IntelliPandora/blob/v1.0.0/docs/a.md#part-2'
+    assert _readme.absolute('docs/static/x.png', 'v1.0.0', 'o/r') == \
+        'https://raw.githubusercontent.com/o/r/v1.0.0/docs/static/x.png'
+    # an image with an anchor is still an image: the anchor is split off before the suffix is read
+    assert _readme.absolute('docs/x.svg#frag', 'v1.0.0') == \
+        'https://raw.githubusercontent.com/Conan-Shao/IntelliPandora/v1.0.0/docs/x.svg#frag'
+    assert _readme.absolute('docs/dir/', 'v1.0.0') == 'https://github.com/Conan-Shao/IntelliPandora/blob/v1.0.0/docs/dir/'
+    assert _readme.for_pypi('[a](docs/a.md)', '2.0.0', repository='o/r') == '[a](https://github.com/o/r/blob/v2.0.0/docs/a.md)'
