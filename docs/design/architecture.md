@@ -6,7 +6,7 @@
 
 ## 一句话
 
-在 pytest 之上做判定：用例照样是 pytest 用例，框架额外记下**每条用例实际做了哪些判定**，并回答"这次通过可不可信"。HTTP、Web、并发、图像都通过同一条路回到同一份结果里。
+在 pytest 之上做判定：用例照样是 pytest 用例，框架额外记下**每条用例实际做了哪些判定**，并回答"这次通过可不可信"。HTTP、gRPC、Kafka、Web、Android、并发、图像的判定和证据都经同一条路回到同一份结果里。
 
 ## 入口
 
@@ -61,7 +61,7 @@ run()
 | `core/tracing.py` | 跨服务链路（D7）：请求带 W3C `traceparent`，一条用例一个 trace；证据记下实际发出的 trace id，报告按 `tracing.link` 链接到链路后端。默认关闭，不引入追踪 SDK |
 | `core/stack.py` | 依赖环境（D5）：用项目的 compose 文件经 `docker compose` 起环境、等健康检查、查映射端口、一定 `down`；起不来抛 `StackError`，归为环境；用例失败时留下各服务在用例期间的日志 |
 | `core/faults.py` | 故障注入（D4a、D4b）：`injected()` 保证撤销、按目标加锁、写进证据；归因把注入期间的传输失败归为"注入的故障"。默认关闭，只有本地和 CI 允许。加、撤故障的是后端（`faults.Backend`，`register()` 注册）：内置 Toxiproxy、Chaos Mesh（`core/chaosmesh.py`，经 kubectl）、tc netem（`core/netem.py`，经 docker），别的平台按同一个接口接入 |
-| `core/eval/` | 评测 agent（E0）：数据集与内容哈希、试验与判分（必需 / 权重 / 模型评委不计入）、统计（Wilson、pass@k、pass^k、McNemar、分层 bootstrap）、评测基线、人工标注、评测报告视图（`conf/static/eval.html`）；多轮对话（E2）：`dialogue` 驱动对话、脚本化用户、终态 / 轨迹 / 输出判定，模型扮演的用户在 `ai/simulated_user.py`；编码 agent 的评分器（E1）：`coding` 的改动范围、用例判定、判定清单不变弱、自带变异器的变异得分，`ipandora eval code`；回归门禁（E4）：`baseline.regressions()` 按 overall / tag / task 三级判断，按标签比较做 Bonferroni 校正，`trend` 从报告归档监测饱和；标准评分器（E5a）：`standard` 按数据集规范第 5 节的 `expected` 词汇判分，spec 不写 `grade()` 时使用，读 `initial_state` 的 fixture 和 patch，`prepare()` / `converse()` 为每次试验埋点（注入、金丝雀、诱饵），判 `expected.safety`，金丝雀不进记录（E5b）；测试生成任务（E8）：`testgen` 按 F→P 判 agent 写的复现测试（弱复现、flaky、越界丢弃、按修复定范围的变异），读 task.yaml 题目目录，`ipandora eval f2p`；agent 安全（E3）：`safety` 的注入语料、金丝雀、越权、诱饵、外联白名单；Inspect 路径（E1）：`inspect_log` 把 Inspect 日志读成同样的评测结果，`inspect_scorer` 把评分器包成 Inspect 的 scorer（可选组 `inspect`）。见 `docs/guide/eval.md` |
+| `core/eval/` | 评测 agent（E0）：数据集与内容哈希、试验与判分（必需 / 权重 / 模型评委不计入）、统计（成功率按题平均、按题重采样的 95% 区间，pass@k、pass^k，配置间按题配对比较：McNemar、分层 bootstrap；单个比例的 Wilson 区间）、评测基线、人工标注、评测报告视图（`conf/static/eval.html`）；多轮对话（E2）：`dialogue` 驱动对话、脚本化用户、终态 / 轨迹 / 输出判定，模型扮演的用户在 `ai/simulated_user.py`；编码 agent 的评分器（E1）：`coding` 的改动范围、用例判定、判定清单不变弱、自带变异器的变异得分，`ipandora eval code`；回归门禁（E4）：`baseline.regressions()` 按 overall / tag / task 三级判断，按标签比较做 Bonferroni 校正，`trend` 从报告归档监测饱和；标准评分器（E5a）：`standard` 按数据集规范第 5 节的 `expected` 词汇判分，spec 不写 `grade()` 时使用，读 `initial_state` 的 fixture 和 patch，`prepare()` / `converse()` 为每次试验埋点（注入、金丝雀、诱饵），判 `expected.safety`，金丝雀不进记录（E5b）；测试生成任务（E8）：`testgen` 按 F→P 判 agent 写的复现测试（弱复现、flaky、越界丢弃、按修复定范围的变异），读 task.yaml 题目目录，`ipandora eval f2p`；agent 安全（E3）：`safety` 的注入语料、金丝雀、越权、诱饵、外联白名单；Inspect 路径（E1）：`inspect_log` 把 Inspect 日志读成同样的评测结果，`inspect_scorer` 把评分器包成 Inspect 的 scorer（可选组 `inspect`）；报告的原始数据（E9–E12）：`records` 把每次运行写成一行 JSON，只对基础设施错误重试，`stats.measure_noise` 测基础设施噪声，`tables` 和 `figures` 只从这些记录生成报告里的表和图（`ipandora eval records / table / figures`）。见 `docs/guide/eval.md` |
 | `core/triage/` | 失败归因，规则优先：defect / contract / environment / data / harness / unknown |
 | `core/report/` | 同一份 ReportData 生成 HTML、JSON、JUnit XML；凭据脱敏。首屏结论由 `model.py` 按计数拼出；`compare.py` 对比传入的报告或本机存档里的上一次运行（框架不存历史，本机存档由 `history.py` 写，最多 50 次）。对比基线的拆分在 `runner/inventory.py` 的 `against()`。`merge.py` 把多个分片的 report.json 合并成一份：同一用例只计一次，分片间结论不一致时列出并取更严重的结论 |
 | `core/schedule/` | 配置分层（包默认 → 项目 `conf/config.yaml` → `conf/<env>.yaml`）、`Runtime`、HTTP 会话 |
@@ -70,7 +70,7 @@ run()
 
 ## 不变式
 
-这些规则都有门禁守着，不是约定：
+下面每条规则都有对应的检查，违反时 CI 失败：
 
 | 不变式 | 门禁 |
 |---|---|
@@ -85,14 +85,19 @@ run()
 
 ## 可选组
 
-内核只依赖 8 个包。其余能力都放在可选组里，不装就不会引入对应的依赖：
+核心只有 8 个直接依赖。其余能力都放在可选组里，不装就不会引入对应的依赖：
 
 | 组 | 提供 | 组件 |
 |---|---|---|
 | `[parallel]` | `--workers`、`--timeout` | pytest-xdist、pytest-timeout |
 | `[web]` | Web 自动化 | playwright、pytest-playwright |
 | `[visual]` | 图像判定 | pillow、pixelmatch |
+| `[android]` | Android 自动化 | uiautomator2 |
+| `[grpc]` | gRPC 调用 | grpcio |
+| `[kafka]` | Kafka 生产与消费 | confluent-kafka |
 | `[mcp]` | MCP 入口 | mcp |
 | `[ai]` | LLM 归因 | anthropic |
+| `[inspect]` | 读 Inspect 评测日志（Python 3.11+） | inspect_ai |
+| `[system]` | 系统信息工具 | psutil |
 
 所有组件见 [组件登记表](../security/components.md)。

@@ -30,7 +30,7 @@ claude mcp add intellipandora -- ipandora mcp      # Claude Code
 | `list_runs(limit)` | 最近的运行，用来比较回归 |
 | `build_report(run_id, directory)` | 为某次运行生成 HTML + JSON 报告，给人看 |
 
-典型闭环：`run_tests` → 有失败 → `explain_failure(run_id)` → 改代码 → 再 `run_tests`。摘要刻意保持精简，细节按 `run_id` 再取，避免撑爆 agent 的上下文。
+典型流程：`run_tests` → 有失败 → `explain_failure(run_id)` → 改代码 → 再 `run_tests`。摘要只给要点，细节按 `run_id` 再取，以免占满 agent 的上下文窗口。
 
 
 ## AGENTS.md：给写用例的 agent 的规则
