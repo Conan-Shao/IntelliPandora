@@ -13,7 +13,13 @@ A tag is published only if:
 The notes are docs/releases/vX.Y.Z.md when that file exists -- written for
 people, as v1.11.0's were -- or else the version's section of the CHANGELOG.
 
+With --next it answers .github/workflows/tag.yml instead: which tag a push to
+main should create. The CHANGELOG's first version, when no tag has it yet and
+it is newer than every version tag; nothing when it is already tagged; an
+error when it is older than the newest tag (a version that went backwards).
+
 Usage: release_notes.py v1.2.3 [--out notes.md]
+       git tag --list 'v*' | release_notes.py --next
 """
 import argparse
 import os
@@ -25,11 +31,13 @@ CHANGELOG = os.path.join(REPO, 'src', 'ipandora', 'CHANGELOG')
 NOTES_DIR = os.path.join(REPO, 'docs', 'releases')
 
 _TAG = re.compile(r'^v(\d+)\.(\d+)\.(\d+)$')
-_HEADING = re.compile(r'^v\d+\.\d+\.\d+\s*$')
+# Any line underlined by '=' is a version heading, as src/ipandora/version.py
+# reads it: a malformed first heading is then caught, not skipped over.
+_HEADING = re.compile(r'^\S.*$')
 
 
 def sections(text: str) -> list:
-    """[(version, body)] of a CHANGELOG, newest first: a heading line `vX.Y.Z` underlined by `=`."""
+    """[(version, body)] of a CHANGELOG, newest first: each heading is a line underlined by `=`."""
     _lines = text.splitlines()
     _out, _version, _body = [], None, []
     _i = 0
@@ -69,14 +77,44 @@ def notes(tag: str, changelog: str, notes_dir: str = NOTES_DIR) -> str:
     return _body + '\n'
 
 
+def _parsed(tag: str) -> tuple:
+    return tuple(int(_n) for _n in _TAG.match(tag).groups())
+
+
+def next_tag(changelog: str, tags) -> str:
+    """The tag to create for the CHANGELOG's first version, or '' when it exists; ValueError when it must not."""
+    _sections = sections(changelog)
+    if not _sections:
+        raise ValueError('the CHANGELOG has no version')
+    _latest = _sections[0][0]
+    if not _TAG.match(_latest):
+        raise ValueError('the CHANGELOG\'s first version {!r} is not vX.Y.Z'.format(_latest))
+    _tags = {_t.strip() for _t in tags if _TAG.match(_t.strip())}
+    if _latest in _tags:
+        return ''
+    _newest = max(_tags, key=_parsed, default=None)
+    if _newest and _parsed(_latest) < _parsed(_newest):
+        raise ValueError('the CHANGELOG\'s first version {} is older than the tag {}'.format(_latest, _newest))
+    return _latest
+
+
 def main(argv=None) -> int:
     _parser = argparse.ArgumentParser(description=__doc__.split('\n\n')[0].strip())
-    _parser.add_argument('tag', help='the version tag, vX.Y.Z')
+    _parser.add_argument('tag', nargs='?', help='the version tag, vX.Y.Z')
     _parser.add_argument('--out', help='write the notes here (default: standard output)')
+    _parser.add_argument('--next', action='store_true',
+                         help='print the tag to create, reading existing tags from standard input')
     _args = _parser.parse_args(argv)
+    if bool(_args.next) == bool(_args.tag):
+        _parser.error('give either a tag or --next')
     with open(CHANGELOG, encoding='utf-8') as f:
         _changelog = f.read()
     try:
+        if _args.next:
+            _tag = next_tag(_changelog, sys.stdin.read().split())
+            if _tag:
+                print(_tag)
+            return 0
         _notes = notes(_args.tag, _changelog)
     except ValueError as exc:
         print('error: {}'.format(exc), file=sys.stderr)

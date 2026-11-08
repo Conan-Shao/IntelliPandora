@@ -1,0 +1,46 @@
+name: Tag
+
+# A merged version bump releases itself. When a push to main changes the
+# CHANGELOG and its first version (vX.Y.Z, the version the build takes) has no
+# tag yet, this tags that commit and starts release.yml on the tag. Everything
+# release.yml checks, and the reviewer who approves the `pypi` environment,
+# still stand between the tag and PyPI.
+#
+# The tag is made with GITHUB_TOKEN, and GitHub starts no workflow for what
+# that token pushes -- hence the explicit dispatch, which it does allow.
+on:
+  push:
+    branches: [main]
+    paths: ['src/ipandora/CHANGELOG']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tag
+  cancel-in-progress: false
+
+jobs:
+  tag:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write                 # create the tag
+      actions: write                  # start release.yml on it
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0              # every tag, to know which versions exist
+
+      - name: Tag the new version and release it
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag=$(git tag --list 'v*' | python3 scripts/release_notes.py --next)
+          if [ -z "$tag" ]; then
+            echo "The CHANGELOG's first version is already tagged: nothing to release."
+            exit 0
+          fi
+          gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$tag" -f sha="$GITHUB_SHA" > /dev/null
+          gh workflow run release.yml --repo "$GITHUB_REPOSITORY" --ref "$tag"
+          echo "Tagged $GITHUB_SHA as $tag and started release.yml on it." | tee -a "$GITHUB_STEP_SUMMARY"

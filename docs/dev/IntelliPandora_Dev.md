@@ -16,7 +16,7 @@
   > 加依赖或改版本范围：先按 [`docs/design/decisions/15`](../design/decisions/15-第三方组件安全准入与漏洞扫描.md) §3 做准入审查，在 [`docs/security/components.md`](../security/components.md) 登记，再 `make locks` 重新生成锁文件。锁文件只接受发布满 14 天的版本。没登记，CI 的 `Components are registered` 会失败；没重新生成锁文件，CI 装不上新依赖。
 
 - **编译发布**
-> **只通过 CI 发布**：向 main 上的提交推送版本标签 `vX.Y.Z`（与 `CHANGELOG` 第一行一致），`.github/workflows/release.yml` 会依次检查标签（格式、与 `CHANGELOG` 一致、提交在 main 上）、安全扫描、构建、版本与 wheel 内容检查、生成 SBOM，经维护者审批后发布到 PyPI（附来源证明），最后创建 GitHub release 并挂上 SBOM。本地没有、也不应该有 PyPI 凭据。
+> **只通过 CI 发布**：版本号只写在 `src/ipandora/CHANGELOG` 的第一行（`version.py` 从这里读）。把它改成新版本的 PR 合入 main 后，`.github/workflows/tag.yml` 给这个提交打上标签 `vX.Y.Z` 并启动 `.github/workflows/release.yml`；手动推送版本标签也会启动它。`release.yml` 会依次检查标签（格式、与 `CHANGELOG` 一致、提交在 main 上）、安全扫描、构建、版本与 wheel 内容检查、生成 SBOM，经维护者审批后发布到 PyPI（附来源证明），最后创建 GitHub release 并挂上 SBOM。本地没有、也不应该有 PyPI 凭据。
 
   本地只构建、不上传：
 
@@ -37,10 +37,14 @@
 
   **每次发布：**
 
-  1. 合入一个 PR，把 `CHANGELOG` 第一行改成新版本 `vX.Y.Z`；需要写给人看的发布说明时，同时加上 `docs/releases/vX.Y.Z.md`，没有这个文件就用 `CHANGELOG` 里这个版本的条目。
-  2. 在 main 上打标签并推送：`git fetch origin main && git tag vX.Y.Z origin/main && git push origin vX.Y.Z`。也可以在 GitHub 的 Releases 页面新建 release 时创建标签，效果相同：工作流发现 release 已存在，只补上 SBOM。
-  3. 工作流跑完 `build` 后停在 `publish` → Actions 里打开这次运行，Review deployments → 勾选 `pypi` → Approve and deploy。
+  1. 合入一个 PR，在 `CHANGELOG` 最上面加一个新版本 `vX.Y.Z`。需要写给人看的发布说明时，在同一个 PR 里加上 `docs/releases/vX.Y.Z.md`；没有这个文件，就用 `CHANGELOG` 里这个版本的条目。
+  2. 合入后 `tag.yml` 自动给这个提交打标签 `vX.Y.Z`，并在标签上启动 `release.yml`。不用手动打标签。
+  3. `release.yml` 跑完 `build` 后停在 `publish` → Actions 里打开这次运行，Review deployments → 勾选 `pypi` → Approve and deploy。不批准就不会发布。
   4. `release` 创建 GitHub release、挂上 SBOM。发完用 `pip install intellipandora==X.Y.Z` 在干净的虚拟环境里装一次确认。
+
+  `tag.yml` 只在 `CHANGELOG` 有改动时运行。第一个版本已经有标签（只是在已发布的版本下补了条目），什么都不做；第一个版本比已有的最新版本标签还旧，运行失败，不打标签。它用 `GITHUB_TOKEN` 打标签，GitHub 不会因为这个标签再触发工作流，所以它显式启动 `release.yml`（`workflow_dispatch`，只在标签上运行，在分支上运行会被第一步拒绝）。
+
+  也可以手动发布：推送标签（`git fetch origin main && git tag vX.Y.Z origin/main && git push origin vX.Y.Z`），或在 GitHub 的 Releases 页面新建 release 时创建标签，都会启动 `release.yml`；手动建了 release 的，工作流发现 release 已存在，只补上 SBOM。
 
   标签不对（不是 `vX.Y.Z`、和 `CHANGELOG` 第一行不一致、提交不在 main 上）时，`build` 的第一步就失败，什么都不会发布。删掉标签（`git push origin :refs/tags/vX.Y.Z`）、改正后重新推送即可。
 

@@ -1,13 +1,16 @@
 name: Release
 
-# Pushing a version tag vX.Y.Z publishes to PyPI and then makes the GitHub
-# release. Nothing else does: there is no API token anywhere -- PyPI trusts
-# this workflow through OIDC (Trusted Publishing), and only from the `pypi`
-# environment, where a required reviewer approves every publish. Setup and
-# steps: docs/dev/IntelliPandora_Dev.md.
+# A version tag vX.Y.Z publishes to PyPI and then makes the GitHub release.
+# The tag is usually made by tag.yml when a version bump reaches main, which
+# then starts this workflow on it (workflow_dispatch); a tag pushed by hand
+# starts it too. Nothing else publishes: there is no API token anywhere --
+# PyPI trusts this workflow through OIDC (Trusted Publishing), and only from
+# the `pypi` environment, where a required reviewer approves every publish.
+# Setup and steps: docs/dev/IntelliPandora_Dev.md.
 on:
   push:
     tags: ['v*']
+  workflow_dispatch:                  # by tag.yml, on the tag; refused on a branch
 
 permissions:
   contents: read
@@ -28,6 +31,8 @@ jobs:
       # would publish code no PR's checks passed.
       - name: The tag can be published
         run: |
+          [ "$GITHUB_REF_TYPE" = tag ] \
+            || { echo "::error::run on $GITHUB_REF_NAME, a $GITHUB_REF_TYPE: releases run on a version tag"; exit 1; }
           git merge-base --is-ancestor "$GITHUB_SHA" origin/main \
             || { echo "::error::$GITHUB_REF_NAME ($GITHUB_SHA) is not on main"; exit 1; }
           mkdir -p notes
