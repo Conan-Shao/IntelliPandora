@@ -32,7 +32,7 @@ CI 上的全部作业都要通过，包括删掉 `src/ipandora/ai` 后的那一�
 | 新能力要有测试，测试要能在实现被改坏时失败 | 评审；`scripts/mutation.py` 做变异测试 |
 | 并行时结论必须和串行一致：在用例进程里记录的东西，经报告的 `user_properties` 回传，不在主进程里直接读用例 | `test/testrunner/test_parallel.py` 逐字节比对判定清单 |
 | 文档、代码注释、提交信息里不写真实的凭据、内网地址、真实邮箱 | `check_secrets.py` |
-| 改了行为，在 `src/ipandora/CHANGELOG` 最上面那个版本下记一条 | 评审 |
+| 改了行为，在 `src/ipandora/CHANGELOG` 最上面的 `Unreleased` 下记一条（没有就加上这个标题）；不要自己加版本号，把 `Unreleased` 改成 `vX.Y.Z` 就是发布 | 评审；`tag.yml` 只在第一个标题是未打标签的版本号时发布 |
 
 ## 文档放在哪
 
