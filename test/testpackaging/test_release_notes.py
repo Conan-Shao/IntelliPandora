@@ -63,17 +63,30 @@ def test_a_version_with_no_entry_and_no_notes_file(tmp_path):
         rn.notes('v2.0.0', 'nothing here\n', str(tmp_path))
 
 
-def test_the_repositorys_own_version_can_be_released(tmp_path):
-    with open(rn.CHANGELOG, encoding='utf-8') as f:
-        _latest = rn.sections(f.read())[0][0]
+SCRIPT = os.path.join(REPO, 'scripts', 'release_notes.py')
+
+
+def _script(*args, changelog=None, tags=None):
+    _args = [sys.executable, SCRIPT] + list(args) + (['--changelog', str(changelog)] if changelog else [])
+    return subprocess.run(_args, input='\n'.join(tags or []), capture_output=True, text=True)
+
+
+def test_the_command_writes_the_notes_or_refuses(tmp_path):
+    _changelog = tmp_path / 'CHANGELOG'
+    _changelog.write_text(CHANGELOG, encoding='utf-8')
     _out = tmp_path / 'notes.md'
-    _done = subprocess.run([sys.executable, os.path.join(REPO, 'scripts', 'release_notes.py'), _latest,
-                            '--out', str(_out)], capture_output=True, text=True)
+    _done = _script('v1.2.3', '--out', str(_out), changelog=_changelog)
     assert _done.returncode == 0, _done.stderr
-    assert _out.read_text(encoding='utf-8').strip()
-    _wrong = subprocess.run([sys.executable, os.path.join(REPO, 'scripts', 'release_notes.py'), 'v0.0.1'],
-                            capture_output=True, text=True)
+    assert _out.read_text(encoding='utf-8') == '* fix (a): one\n* add (b): two\n'
+    _wrong = _script('v0.0.1', changelog=_changelog)
     assert _wrong.returncode == 1 and "not the CHANGELOG's first version" in _wrong.stderr
+
+
+def test_the_repositorys_changelog_is_one_the_release_understands():
+    with open(rn.CHANGELOG, encoding='utf-8') as f:
+        _first = rn.sections(f.read())[0][0]
+    assert _first == rn.UNRELEASED or rn._TAG.match(_first), _first
+    assert _script('--next', tags=['v0.0.1']).returncode == 0
 
 
 def test_the_workflow_publishes_on_a_tag_and_keeps_the_approval():
@@ -111,17 +124,39 @@ def test_a_changelog_whose_first_version_is_not_a_tag():
         rn.next_tag('1.2.3\n=====\n* x\n', [])
 
 
-def test_next_on_the_command_line():
-    _script = os.path.join(REPO, 'scripts', 'release_notes.py')
-    with open(rn.CHANGELOG, encoding='utf-8') as f:
-        _latest = rn.sections(f.read())[0][0]
-    _run = lambda tags: subprocess.run([sys.executable, _script, '--next'], input='\n'.join(tags),
-                                       capture_output=True, text=True)
-    assert _run(['v0.0.1']).stdout.strip() == _latest
-    assert _run(['v0.0.1', _latest]).stdout == ''
-    _back = _run(['v999.0.0'])
+def test_next_on_the_command_line(tmp_path):
+    _changelog = tmp_path / 'CHANGELOG'
+    _changelog.write_text(CHANGELOG, encoding='utf-8')
+    assert _script('--next', changelog=_changelog, tags=['v0.0.1']).stdout.strip() == 'v1.2.3'
+    assert _script('--next', changelog=_changelog, tags=['v0.0.1', 'v1.2.3']).stdout == ''
+    _back = _script('--next', changelog=_changelog, tags=['v999.0.0'])
     assert _back.returncode == 1 and 'older than the tag v999.0.0' in _back.stderr
-    assert subprocess.run([sys.executable, _script], capture_output=True, text=True).returncode == 2
+    assert _script().returncode == 2 and _script('v1.2.3', '--next').returncode == 2
+
+
+UNRELEASED = 'Unreleased\n==========\n* fix (d): four\n\n' + CHANGELOG
+
+
+def test_nothing_is_released_while_the_first_heading_is_unreleased(tmp_path):
+    # every PR logs its change under Unreleased; only renaming the heading releases
+    assert rn.next_tag(UNRELEASED, ['v1.2.2']) == ''
+    assert rn.next_tag(UNRELEASED, []) == ''
+    with pytest.raises(ValueError, match='starts with Unreleased: rename it to v1.2.3'):
+        rn.notes('v1.2.3', UNRELEASED, str(tmp_path))
+    _changelog = tmp_path / 'CHANGELOG'
+    _changelog.write_text(UNRELEASED, encoding='utf-8')
+    assert _script('--next', changelog=_changelog, tags=['v1.2.2']).stdout == ''
+
+
+def test_the_build_takes_the_first_version_under_unreleased(tmp_path):
+    from ipandora import version
+    (tmp_path / 'CHANGELOG').write_text(UNRELEASED, encoding='utf-8')
+    assert version.get_latest_version(str(tmp_path)) == '1.2.3'
+    (tmp_path / 'CHANGELOG').write_text(CHANGELOG, encoding='utf-8')
+    assert version.get_latest_version(str(tmp_path)) == '1.2.3'
+    (tmp_path / 'CHANGELOG').write_text('Unreleased\n=====\n* only this\n', encoding='utf-8')
+    with pytest.raises(Exception, match='CHANGELOG Format Error'):
+        version.get_latest_version(str(tmp_path))
 
 
 def test_the_tag_workflow_tags_and_dispatches_and_release_refuses_a_branch():
