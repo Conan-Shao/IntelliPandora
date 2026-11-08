@@ -2,61 +2,59 @@
 
 调用接口、读取响应、超时与重试。
 
-## Http
-> 列举常见的http接口的调用实现
-* **一般接口**
+## 定义接口
+
+一个接口是一个方法：装饰器写明 HTTP 方法和路径，方法返回这次请求的参数（`json`、`params`、`data`、`files`、`headers`、`timeout` 等，含义同 requests）。`api.mark(module=...)` 写明它属于哪个模块，框架按模块名取这个模块的地址（见[配置：接口地址](config.md#接口地址端点)），没有对应模块时用 `default`。
+
+**一般接口**
 
 ```python
 from ipandora.core import api
 
 
-class EventTrackService(object):
+class EventTrackService:
 
     @api.mark(module='eventPlatform')
-    @api.http.post(path="api/event/track/queryCheckResult")
-    def get_event_track_result(self, device_id, id_count_map, start_time, end_time):
-        _data = {"deviceId": device_id, "startTime": start_time, "endTime": end_time,
-                 "idCountMap": id_count_map}
-        return dict(json=_data)
-
+    @api.http.post(path='api/event/track/queryCheckResult')
+    def query_check_result(self, device_id, id_count_map, start_time, end_time):
+        return dict(json={'deviceId': device_id, 'startTime': start_time, 'endTime': end_time,
+                          'idCountMap': id_count_map})
 ```
 
-* **URI带参数**
+**路径里带参数**：路径写成 `{名字}`，值放在 `other_params` 里：
 
 ```python
 from ipandora.core import api
 
 
-class Hit(object):
+class HitService:
 
     @api.mark(module='hit')
-    @api.http.post(path="v1/hits/{hitId}")
-    def get_hit_detail(self, hitId, _json = None, _params = None):
-        return dict(json=_json, params=_params,
-                    other_params={"hitId": hitId})
-
+    @api.http.post(path='v1/hits/{hitId}')
+    def get_hit_detail(self, hit_id, body=None, params=None):
+        return dict(json=body, params=params, other_params={'hitId': hit_id})
 ```
 
-
-* **文件上传**
+**上传文件**：`files` 同 requests，传打开的文件对象；用例负责在请求结束后关闭：
 
 ```python
 from ipandora.core import api
 
 
-class ReportService(object):
+class ReportService:
 
     @api.mark(module='eventPlatform')
     @api.http.post(path='api/event/file/upload')
-    def upload_point_log(self, _params, _file_items = {}):
-        _file_params = {}
-        if _file_items:
-            for _k, _v in _file_items.items():
-                _file_params[_k] = open(_v, 'rb')
-        return dict(params=_params, files=_file_params)
+    def upload_log(self, params, files):
+        return dict(params=params, files=files)
+
+
+def test_upload(tmp_path):
+    log = tmp_path / 'point.log'
+    log.write_text('...')
+    with open(log, 'rb') as fh:
+        resp = ReportService().upload_log({'type': 'point'}, {'file': fh})
 ```
-
-
 
 ## 响应数据
 
@@ -101,7 +99,7 @@ resp.filter(lambda x: 0 <= x['fee'] <= 100, type='A')   # 两种可以一起用
 | 超时 | 连接 10s / 读取 30s | 每个请求都有界，不会挂死套件 |
 | TLS 校验 | **开启** | 关掉就发现不了证书过期 |
 | 重试 | 2 次，指数退避 | **仅幂等方法**，仅 429/502/503/504 |
-| 连接池 | 10 | |
+| 连接池 | 每个主机 10 个连接 | |
 
 改默认值在 `conf/config.yaml` 的 `http:` 段。单次调用要覆盖就直接传：
 
