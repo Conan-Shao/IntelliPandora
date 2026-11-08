@@ -502,3 +502,56 @@ class TestR4:
             _got = kafka.received(_c, within=2)
         assert faults.INJECTED_MARKER + ': partition(kafka)' in _got.expr
         _c.close()
+
+
+class TestR4Producing:
+    """More R4 gaps: what the producer records and raises, exactly."""
+
+    def test_callbacks_by_either_name_and_the_evidence(self, cluster, case):
+        _seen = []
+        _p = kafka.producer({'bootstrap.servers': cluster, **QUIET})
+        _p.produce(topic('cb'), value='v', callback=lambda e, m: _seen.append(e))
+        _p.produce(topic('cb'), value='w', headers=[('x', b'a'), ('x', b'b')])
+        _p.flush(10)
+        assert _seen == [None] and [_e['reason'] for _e in case.exchanges] == ['DELIVERED', 'DELIVERED']
+        assert case.exchanges[1]['request_headers'] == {'x': 'a, b'}
+
+    def test_a_failed_delivery_exactly(self, case):
+        _servers = dead()
+        _seen = []
+        _p = kafka.producer({'bootstrap.servers': _servers, 'message.timeout.ms': 500, **QUIET})
+        _p.produce('orders', value='lost', on_delivery=lambda e, m: _seen.append(e.name()))
+        with pytest.raises(kafka.KafkaUnavailableError) as _e:
+            _p.flush(30)
+        assert _seen == ['_MSG_TIMED_OUT']                                   # the test's callback got the error
+        assert str(_e.value) == '{} orders: _MSG_TIMED_OUT: Local: Message timed out'.format(_servers)
+        assert case.exchanges[0]['error'] == '_MSG_TIMED_OUT: Local: Message timed out'
+
+    def test_how_many_were_still_queued(self, case):
+        _servers = dead()
+        _p = kafka.producer({'bootstrap.servers': _servers, **QUIET})
+        for _ in range(3):
+            _p.produce('orders', value='waiting')
+        with pytest.raises(kafka.KafkaTimeoutError) as _e:
+            _p.flush(0.3)
+        assert _e.value.left == 3 and str(_e.value) == '{}: 3 条消息在 flush() 返回时仍未送达'.format(_servers)
+
+    def test_refused_before_it_is_sent_exactly(self, cluster, case):
+        _p = kafka.producer({'bootstrap.servers': cluster, 'message.max.bytes': 1000, **QUIET})
+        with pytest.raises(confluent_kafka.KafkaException):
+            _p.produce(topic('big'), value=b'x' * 5000)
+        assert case.exchanges[0]['error'].startswith('MSG_SIZE_TOO_LARGE: ')
+
+    def test_what_a_consumed_message_records(self, cluster, case):
+        _t = topic('where')
+        _p = kafka.producer({'bootstrap.servers': cluster, **QUIET})
+        _p.produce(_t, value='v')
+        _p.flush(10)
+        _c = kafka.consumer({'bootstrap.servers': cluster, **QUIET}, topics=[_t])
+        assert kafka.received(_c, within=15).ok
+        [_read] = [_e for _e in by('CONSUME', case.exchanges) if _e['reason'] == 'RECEIVED']
+        assert _read['url'] == 'kafka://{}/{}'.format(cluster, _t)
+        assert sorted(_read['response_headers']) == ['offset', 'partition'] and _read['response_body'] == 'v'
+        _c.close()
+        _prefix, _pid, _hex = kafka.group_id().split('-')
+        assert _prefix == 'ipandora' and _pid.isdigit() and len(_hex) == 8
