@@ -14,7 +14,9 @@ version's page shows what that version shipped:
   which serves SVG as image/svg+xml, as PyPI's image proxy requires;
 - anything else -> its page on github.com.
 
-Anchors (#...), absolute URLs and mailto: are left as they are.
+Anchors (#...), absolute URLs and mailto: are left as they are, and so is
+everything inside a fenced code block: a code sample showing a Markdown link
+is shown as written (CR24).
 
 setup.py loads this file by path (no package import at build time), so it
 uses the standard library only.
@@ -26,6 +28,7 @@ IMAGES = ('.svg', '.png', '.jpg', '.jpeg', '.gif', '.webp')
 
 _TARGET = re.compile(r'\]\((?P<target>[^)\s]+)(?P<title>\s+"[^"]*")?\)')
 _ABSOLUTE = re.compile(r'^(?:[a-z][a-z0-9+.-]*:|#|//)', re.IGNORECASE)
+_FENCE = re.compile(r'^ {0,3}(`{3,}|~{3,})')
 
 
 def absolute(target: str, ref: str, repository: str = REPOSITORY) -> str:
@@ -42,7 +45,20 @@ def absolute(target: str, ref: str, repository: str = REPOSITORY) -> str:
 
 
 def for_pypi(text: str, version: str, repository: str = REPOSITORY) -> str:
-    """README.md with every relative link and image pinned to the tag v<version>."""
+    """README.md with every relative link and image pinned to the tag v<version>, outside code blocks."""
     _ref = 'v' + version
-    return _TARGET.sub(lambda m: '](' + absolute(m.group('target'), _ref, repository) + (m.group('title') or '') + ')',
-                       text)
+
+    def _pinned(line: str) -> str:
+        return _TARGET.sub(lambda m: '](' + absolute(m.group('target'), _ref, repository)
+                           + (m.group('title') or '') + ')', line)
+    _out, _fence = [], ''
+    for _line in text.splitlines(keepends=True):
+        _m = _FENCE.match(_line)
+        if _m and not _fence:
+            _fence = _m.group(1)[0] * len(_m.group(1))     # closed by the same character, at least as long
+        elif _m and _fence and _m.group(1).startswith(_fence) and not _line.strip()[len(_m.group(1)):]:
+            _fence = ''
+        elif not _fence:
+            _line = _pinned(_line)
+        _out.append(_line)
+    return ''.join(_out)

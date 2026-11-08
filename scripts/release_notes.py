@@ -40,6 +40,7 @@ UNRELEASED = 'Unreleased'           # as src/ipandora/version.py
 # Any line underlined by '=' is a version heading, as src/ipandora/version.py
 # reads it: a malformed first heading is then caught, not skipped over.
 _HEADING = re.compile(r'^\S.*$')
+_UNDERLINE = re.compile(r'^=+\s*$')
 
 
 def sections(text: str) -> list:
@@ -49,7 +50,8 @@ def sections(text: str) -> list:
     _i = 0
     while _i < len(_lines):
         _line = _lines[_i]
-        if _HEADING.match(_line) and _i + 1 < len(_lines) and _lines[_i + 1].startswith('==='):
+        # underlined by '=' alone, of any length: version.py takes '=' as the underline (CR24)
+        if _HEADING.match(_line) and _i + 1 < len(_lines) and _UNDERLINE.match(_lines[_i + 1]):
             if _version:
                 _out.append((_version, '\n'.join(_body).strip()))
             _version, _body = _line.strip(), []

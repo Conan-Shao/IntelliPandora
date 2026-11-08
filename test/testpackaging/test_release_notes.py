@@ -7,6 +7,7 @@ scripts/release_notes.py: which tags release.yml publishes, and the notes of
 the GitHub release it makes.
 """
 import os
+import re
 import subprocess
 import sys
 
@@ -86,6 +87,9 @@ def test_the_repositorys_changelog_is_one_the_release_understands():
     with open(rn.CHANGELOG, encoding='utf-8') as f:
         _first = rn.sections(f.read())[0][0]
     assert _first == rn.UNRELEASED or rn._TAG.match(_first), _first
+    # and the build can read a version from it (CR24: an entry mentioning '=' became the version)
+    from ipandora import version
+    assert re.match(r'^\d+\.\d+\.\d+$', version.get_latest_version())
     assert _script('--next', tags=['v0.0.1']).returncode == 0
 
 
@@ -178,3 +182,34 @@ def test_a_malformed_first_heading_is_not_skipped(tmp_path):
     with pytest.raises(ValueError, match="is not the CHANGELOG's first version, 1.2.4"):
         rn.notes('v1.2.3', _text, str(tmp_path))
     assert rn.sections(_text)[0] == ('1.2.4', '* y')
+
+
+def test_any_run_of_equals_signs_underlines_a_heading_as_version_py_reads_it(tmp_path):
+    # CR24: '=' or '==' was not a heading here but is one for version.py, which builds the wheel:
+    # tag.yml then saw the previous, tagged version and released nothing
+    _text = 'v1.2.4\n=\n* y\n\n' + CHANGELOG
+    assert rn.sections(_text)[0] == ('v1.2.4', '* y')
+    assert rn.next_tag(_text, ['v1.2.3']) == 'v1.2.4'
+    assert rn.sections('v1.0.0\n==== \n* x\n= not an underline\n')[0] == ('v1.0.0', '* x\n= not an underline')
+
+
+def test_an_entry_mentioning_equals_signs_is_not_a_version(tmp_path):
+    # CR24: version.py took any text followed by '=' as a heading -- an entry saying "a line of '='"
+    # became the version, every 'v' in it was dropped, and setup.py failed with InvalidVersion
+    from ipandora import version
+    _text = ("Unreleased\n==========\n* fix (x): any line of '=' is an underline; a == b; k=v\n\n"
+             "v1.2.3\n======\n* ok\n")
+    (tmp_path / 'CHANGELOG').write_text(_text, encoding='utf-8')
+    assert version.get_versions(str(tmp_path)) == ['Unreleased', 'v1.2.3']
+    assert version.get_latest_version(str(tmp_path)) == '1.2.3'
+    assert rn.sections(_text)[0][0] == 'Unreleased' and rn.next_tag(_text, []) == ''
+
+
+def test_a_first_heading_that_is_not_a_version_says_so(tmp_path):
+    from ipandora import version
+    (tmp_path / 'CHANGELOG').write_text('Next version\n===\n* x\n', encoding='utf-8')
+    with pytest.raises(Exception, match="first version heading is 'Next version'"):
+        version.get_latest_version(str(tmp_path))
+    (tmp_path / 'CHANGELOG').write_text('v2.0.0-beta\n===\n* x\n', encoding='utf-8')
+    with pytest.raises(Exception, match='CHANGELOG Format Error'):
+        version.get_latest_version(str(tmp_path))
