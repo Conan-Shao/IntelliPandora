@@ -53,7 +53,7 @@
   <!-- ============ RIGHT: with MCP ============ -->
   <rect x="620" y="100" width="550" height="440" rx="14" fill="#f2f7ff" stroke="#bcd3f5"/>
   <text x="646" y="134" font-size="19" font-weight="700" fill="#1d2330">用 MCP：给 AI agent 调</text>
-  <text x="646" y="158" font-size="13.5" fill="#5b6472">框架自己就是 MCP server，agent 是 client，不用另装</text>
+  <text x="646" y="158" font-size="13.5" fill="#5b6472">框架自带 MCP server，agent 作为 client 调用</text>
 
   <!-- agent -->
   <rect x="646" y="178" width="230" height="64" rx="10" fill="#ffffff" stroke="#2f6fd6"/>
