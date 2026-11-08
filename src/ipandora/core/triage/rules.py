@@ -25,6 +25,7 @@ CHECK_LINE = re.compile(r'\[FAIL\][ \t]*(?P<name>.*?)[ \t]*\((?P<src>\w+)\)(?:[ 
                         re.MULTILINE)
 
 TRANSPORT_MARKERS = ('HttpTimeoutError', 'HttpConnectionError', 'TransportError',
+                     'RpcUnavailableError', 'RpcTimeoutError',
                      'ConnectionError', 'ReadTimeout', 'ConnectTimeout',
                      'could not connect', 'timed out')
 
@@ -33,13 +34,15 @@ TRANSPORT_MARKERS = ('HttpTimeoutError', 'HttpConnectionError', 'TransportError'
 # a judgement or a response body.
 RAISED_TRANSPORT = re.compile(
     r'^(?:E\s+)?(?:[\w.]+\.)?(HttpTimeoutError|HttpConnectionError|TransportError|'
+    r'RpcUnavailableError|RpcTimeoutError|'
     r'ConnectionError|ReadTimeout|ConnectTimeout)\b', re.MULTILINE)
 
 # The same exception types named anywhere -- inside an eventually() expr
 # that recorded what each read raised. Not the bare phrases: "timed out" in
 # a judgement is usually a response body quoting its own upstream.
 TRANSPORT_TYPE = re.compile(
-    r'\b(HttpTimeoutError|HttpConnectionError|TransportError|ConnectionError|ReadTimeout|'
+    r'\b(HttpTimeoutError|HttpConnectionError|TransportError|RpcUnavailableError|RpcTimeoutError|'
+    r'ConnectionError|ReadTimeout|'
     r'ConnectTimeout)\b')
 
 # A case that ran out of time, or waited too long for a shared resource, says

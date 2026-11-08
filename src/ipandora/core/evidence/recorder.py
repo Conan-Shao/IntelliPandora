@@ -87,9 +87,14 @@ class Exchange:
     fresh login. '' otherwise."""
     trace_id: str = ''
     """The W3C trace id the request went out with (core/tracing.py); '' without a traceparent."""
+    protocol: str = ''
+    """'grpc' for a gRPC call (core/rpc.py): `reason` is then its status code
+    name and `status` is unused. '' for HTTP."""
 
     @property
     def ok(self) -> bool:
+        if self.protocol == 'grpc':
+            return not self.error and self.reason == 'OK'
         return not self.error and 200 <= self.status < 400
 
     def to_dict(self) -> Dict[str, Any]:
@@ -285,10 +290,16 @@ class Recorder:
             if entry not in _current.artifacts:
                 _current.artifacts.append(dict(entry))
 
-    def add_exchange(self, exchange: Exchange) -> None:
-        _current = getattr(self._local, 'current', None)
+    def add_exchange(self, exchange: Exchange, evidence: Optional[CaseEvidence] = None) -> Optional[Dict[str, Any]]:
+        """
+        Record `exchange` in the current case's evidence, or in `evidence`:
+        a call that completes on another thread (a gRPC future's callback)
+        passes the evidence it took when it started. Returns the entry
+        recorded, for update_exchange(); None outside a case.
+        """
+        _current = evidence if evidence is not None else getattr(self._local, 'current', None)
         if _current is None:
-            return
+            return None
         if not exchange.trace_id:
             # read from what went out, so a traceparent the case or an
             # instrumentation wrote is the one the report links to
@@ -299,6 +310,20 @@ class Recorder:
         _entry = exchange.to_dict()
         with self._write:
             _current.exchanges.append(_entry)
+        return _entry
+
+    def update_exchange(self, entry: Optional[Dict[str, Any]], **fields) -> None:
+        """
+        Change an entry add_exchange() returned: a gRPC call is recorded when
+        it starts and completed as its messages pass and when it ends (core/rpc.py).
+        """
+        if entry is None:
+            return
+        for _side in ('request_body', 'response_body'):
+            if _side in fields:
+                fields[_side] = _clip(_readable(fields[_side]))
+        with self._write:
+            entry.update(fields)
 
 
 recorder = Recorder()
