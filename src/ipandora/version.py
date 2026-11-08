@@ -16,8 +16,17 @@ def get_versions(base_path):
     return result
 
 
+UNRELEASED = 'Unreleased'
+"""The heading the CHANGELOG collects changes under until a release names them."""
+
+
 def get_latest_version(base_path=''):
-    versions = get_versions(base_path)
-    if versions == [] or versions is None:
+    """
+    The version the build takes: the CHANGELOG's first heading, skipping an
+    `Unreleased` one -- the changes merged since the last release. Renaming
+    that heading to vX.Y.Z is what releases them (.github/workflows/tag.yml).
+    """
+    versions = [_v for _v in (get_versions(base_path) or []) if _v.strip() != UNRELEASED]
+    if not versions:
         raise Exception("CHANGELOG Format Error~")
     return str(versions[0]).replace('v', '')
