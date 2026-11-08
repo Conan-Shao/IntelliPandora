@@ -2,7 +2,13 @@
 
 依赖变慢、断开、连接被重置的时候，被测系统还守得住不变量吗？在一条用例里注入故障，用完一定撤销，注入了什么写进证据，失败归因能分清"用例自己注入的故障"和"环境真的出了问题"。设计依据见 [决策记录 18](../design/decisions/18-一致性检查与故障注入.md)。
 
-内置的后端是 [Toxiproxy](https://github.com/Shopify/toxiproxy)（别的平台怎么接，见[接入别的故障注入平台](#接入别的故障注入平台)）：被测服务通过 Toxiproxy 的代理端口访问它的依赖，框架通过 Toxiproxy 的 HTTP 接口在代理上加、删故障。Python 侧不需要装任何东西，Toxiproxy 本身是环境里单独运行的服务（容器或二进制）。
+内置三个后端，写法相同，按被测系统所在的位置选：
+
+- [Toxiproxy](https://github.com/Shopify/toxiproxy)（默认，本页先讲它）：被测服务通过 Toxiproxy 的代理端口访问它的依赖，框架通过 Toxiproxy 的 HTTP 接口在代理上加、删故障。Toxiproxy 本身是环境里单独运行的服务（容器或二进制）。
+- [Chaos Mesh](#在-k8s-上chaos-mesh)：对 K8s 集群里的 Pod 注入网络故障或让 Pod 失效。
+- [tc netem](#在容器上tc-netem)：对 Docker 容器（比如 docker compose 起的服务）注入延迟、丢包等。
+
+Python 侧都不需要额外安装。别的平台怎么接，见[接入别的故障注入平台](#接入别的故障注入平台)。
 
 ## 打开
 
@@ -130,7 +136,7 @@ faults:
 
 ## 接入别的故障注入平台
 
-Toxiproxy 是内置的后端。公司自己的故障平台、云厂商的故障服务、K8s 上的 Chaos Mesh，都可以作为另一个后端接进来：写一个 `faults.Backend` 的子类，注册一个名字，故障写明用哪个后端。
+除了内置的 Toxiproxy、Chaos Mesh、netem，公司自己的故障平台、云厂商的故障服务都可以作为另一个后端接进来：写一个 `faults.Backend` 的子类，注册一个名字，故障写明用哪个后端。
 
 ```python
 from ipandora.core import faults
