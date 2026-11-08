@@ -98,6 +98,16 @@ the F→P grader on known answers in a workspace at the base commit: oracle x3, 
 | `--oracle-runs` `ORACLE_RUNS` | `3` | times the reference tests are graded |
 | `--timeout` `TIMEOUT` | `600` |  |
 
+### `ipandora eval figures`
+
+the report's figures as SVG, from the records of `eval records` alone: success rate with its interval, cost against success rate, why runs failed
+
+| 参数 | 默认值 | 说明 |
+|---|---|---|
+| `records` |  | JSONL files written by `ipandora eval records` |
+| `--k` `K` |  | as for `eval table` |
+| `-o`, `--out` `OUT` |  | directory to write success.svg, cost.svg, failures.svg |
+
 ### `ipandora eval inspect`
 
 read Inspect logs as an evaluation run: report, baseline, gate (needs the inspect extra)
