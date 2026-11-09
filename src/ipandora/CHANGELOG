@@ -1,6 +1,6 @@
-Unreleased
+v1.12.1
 ==============
-* change (packaging): the package's author is SHAO, as on PyPI and in the source file headers; utils/pathutils.py loses a leftover `__main__` block that pointed at a developer's home directory
+* change (packaging): the package's author is SHAO, with no e-mail address, on PyPI and in the source file headers; utils/pathutils.py loses a leftover `__main__` block that pointed at a developer's home directory
 
 v1.12.0
 ==============
