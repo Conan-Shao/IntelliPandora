@@ -3,7 +3,7 @@
 """
 Regenerate the hash-pinned lock files under requirements/.
 
-Usage: update_locks.py [--cutoff YYYY-MM-DD]
+Usage: update_locks.py [--cutoff YYYY-MM-DD] [--upgrade | --upgrade-package NAME ...]
 
 What CI installs is resolved here, once, with three properties a plain
 `pip install -e .[ai,mcp]` does not have:
@@ -17,6 +17,13 @@ What CI installs is resolved here, once, with three properties a plain
   admission rule in docs/design/decisions/15 is enforced by the resolver, not by memory;
 - one file covers Python 3.10-3.12 and every platform (`--universal`), so the
   CI matrix and a developer laptop install the same versions.
+
+A version already in a lock stays as long as it satisfies the inputs: uv
+keeps what the output file pins. Newer versions -- within the cooldown --
+come in only with --upgrade (everything) or --upgrade-package NAME (that
+package, in every lock that has it). Dependabot proposes such updates, but
+edits one lock file at a time; take the package names from its PRs, run
+this with --upgrade-package, and close them (docs/dev/IntelliPandora_Dev.md).
 
 Needs uv, from requirements/tools.txt. A security fix newer than the cutoff
 is taken with --cutoff and recorded as an exception (docs/security/).
@@ -122,13 +129,17 @@ def normalised_cutoff(value: str) -> str:
     return _value
 
 
-def command(uv: str, inputs, extras, output, until: str):
+def command(uv: str, inputs, extras, output, until: str, upgrade: bool = False, packages=()):
     _cmd = [uv, 'pip', 'compile', *inputs, '--universal', '--python-version', PYTHON_FLOOR,
             '--generate-hashes', '--exclude-newer', until, '--quiet',
             '--custom-compile-command', 'python scripts/update_locks.py',
             '-o', os.path.join('requirements', output)]
     for _extra in extras:
         _cmd += ['--extra', _extra]
+    if upgrade:
+        _cmd.append('--upgrade')
+    for _package in packages:
+        _cmd += ['--upgrade-package', _package]
     return _cmd
 
 
@@ -143,12 +154,17 @@ def main(argv) -> int:
     _args.add_argument('--only', action='append', default=None,
                        choices=sorted(LOCKS) + list(NPM_PROJECTS),
                        help='regenerate just this lock (repeatable); default: all of them')
+    _upgrade = _args.add_mutually_exclusive_group()
+    _upgrade.add_argument('--upgrade', action='store_true',
+                          help='take the newest version of every package the cooldown allows')
+    _upgrade.add_argument('--upgrade-package', action='append', default=[], metavar='NAME',
+                          help='take the newest version of this package the cooldown allows (repeatable)')
     _opts = _args.parse_args(argv)
     _until = normalised_cutoff(_opts.cutoff) if _opts.cutoff else cutoff()
     for _output, (_inputs, _extras) in LOCKS.items():
         if _opts.only and _output not in _opts.only:
             continue
-        _cmd = command(_opts.uv, _inputs, _extras, _output, _until)
+        _cmd = command(_opts.uv, _inputs, _extras, _output, _until, _opts.upgrade, _opts.upgrade_package)
         print('$', ' '.join(_cmd))
         subprocess.run(_cmd, cwd=REPO, check=True)
     for _project in NPM_PROJECTS:
