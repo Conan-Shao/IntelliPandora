@@ -64,6 +64,8 @@
   * **报告由谁更新**：每天的定时任务在结论变化时自动开一个更新报告的 PR。需要在 Settings → Actions → General 打开 "Allow GitHub Actions to create and approve pull requests"，否则只会推送 `security-report/update` 分支，需手动开 PR。这类 PR 由 GitHub 自动令牌创建，不会自动触发检查，关闭再重新打开一次即可。
   * **Dependabot**：在 Settings → Code security 打开 Dependabot alerts 与 security updates。版本更新 PR 按 `.github/dependabot.yml` 每周提一次，同样有 14 天冷静期。更新 PR 改了版本范围或动作 SHA 时，`Components are registered` 会失败，这是有意的：审查者按准入规则检查后，在同一个 PR 里更新登记表。
 
+    Python 依赖的版本更新 PR **不直接合入**：dependabot 一次只改一个锁文件（`requirements/ci.txt`），不管同一个包在其他锁文件里的版本，也不管别的包对它的版本约束（例如 `aiobotocore` 限定了 `botocore` 的范围，`s3fs` 限定了 `fsspec` 的版本），合入后几个锁文件就对不上，甚至装不上。把它们当作提醒：取 PR 里的包名，运行 `python scripts/update_locks.py --upgrade-package 包名 …`（可重复；需要连带升级约束它的包时一起列上），在所有锁文件里一致地升级、仍然只取发布满 14 天的版本；在新 PR 里合入，再关掉 dependabot 的 PR。锁文件里已有的版本不会自己变：不加 `--upgrade` / `--upgrade-package` 时，脚本只在输入变了的地方重新解析。
+
 ## 2.代码在哪、规则是什么
 
 - **代码结构和每个模块的职责**：[`docs/design/architecture.md`](../design/architecture.md)。这是当前架构唯一的一份描述，随代码更新；这里不再重复一份目录树。
