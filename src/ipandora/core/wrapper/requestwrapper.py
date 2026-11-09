@@ -66,19 +66,10 @@ class RequestWrapper(object):
         self.request_proxy = RequestApiProxy(mark=self.mark, path=self.path)
         self.method = method
 
-    # self.encrypt_proxy = EncryptApiProxy(request_proxy=self.request_proxy,
-    #                                      mark_data=mark, params=params)
-
     def build(self):
         # default use session request
         _o = HttpOption().set_mark(mark=self.mark).set_origin_params(params=self.params)
         _model = HttpSessionModel(http_option=_o)
-
-        # if self.mark.encrypt:
-        #     _re = EncryptApi(self.encrypt_proxy,
-        #                      params_data_key=self.mark.encrypt_data).encrypt
-        #     # self.params.update({self.mark.encrypt_data: _re})
-        #     self.params.update(_re)
 
         _policy = TransportPolicy.from_runtime()
 

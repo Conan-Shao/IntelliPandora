@@ -62,63 +62,29 @@
   * **报告由谁更新**：每天的定时任务在结论变化时自动开一个更新报告的 PR。需要在 Settings → Actions → General 打开 "Allow GitHub Actions to create and approve pull requests"，否则只会推送 `security-report/update` 分支，需手动开 PR。这类 PR 由 GitHub 自动令牌创建，不会自动触发检查，关闭再重新打开一次即可。
   * **Dependabot**：在 Settings → Code security 打开 Dependabot alerts 与 security updates。版本更新 PR 按 `.github/dependabot.yml` 每周提一次，同样有 14 天冷静期。更新 PR 改了版本范围或动作 SHA 时，`Components are registered` 会失败，这是有意的：审查者按准入规则检查后，在同一个 PR 里更新登记表。
 
-## 2.开发规范
+## 2.代码在哪、规则是什么
 
-###  **目录结构**
-```shell
-.
-├── src
-│   └── ipandora                # 包名是 ipandora，发行名才是 intellipandora
-│       ├── CHANGELOG
-│       ├── ai/                 # 可选 LLM 支持，可整包删除
-│       ├── common/
-│       ├── conf/               # 框架默认 config.yaml 与报告模板（用例项目的配置放它自己的 ./conf）
-│       ├── core/
-│       ├── run/                # 命令行
-│       ├── utils/
-│       └── version.py
-├── scripts                     # 门禁：smoke_import / layering / secrets / packaging / mutation / components / security_report
-├── requirements                # *.in 为声明，*.txt 为带哈希的锁文件（scripts/update_locks.py 生成）
-├── docs
-│   ├── design/                 # 设计与返工记录
-│   ├── dev/
-│   ├── security/               # 组件登记表、漏洞例外、安全报告
-│   └── usr/
-└── test
-```
-
-###  **说明**
-代码都在 **`src/ipandora`**（注意：包名 `ipandora`，发行名 `intellipandora`）。
-
-  * **core**: 核心能力
-    * **protocol**: 协议层。目前只有 `http/`——传输策略、响应解析。UI（Web / App）规划中
-    * **assertion**: 断言层。`Check` / `assert_all` / `require` / `gap`
-    * **runner**: 库可调用的执行入口；CLI 与 MCP 都是它的薄壳。`inventory.py` 是判定清单与基线比对
-    * **report**: ReportData → HTML / JSON / JUnit XML + 历史归档
-    * **triage**: 失败归因，规则优先，LLM 可选
-    * **evidence**: 请求响应证据采集
-    * **mcp**: agent 入口
-    * **plugin** / **schedule**: 插件注册、Runtime 配置。配置分层（包默认 → 项目 `conf/config.yaml` → `conf/<env>.yaml`）与深合并在 `schedule/config.py`；环境叠加只作用于一次 `run()`，结束即恢复
-    * **engine/crypto**: 配置加密；密钥存放在 `~/.ipandora/crypto`，不在包内
-  * **common** / **utils**: 工具
-  * **run**: 命令行
-  * **conf**: 配置与报告模板
-
-### 框架设计
-
-* 架构（入口 / 执行 / 资产 / 评测四层）
+- **代码结构和每个模块的职责**：[`docs/design/architecture.md`](../design/architecture.md)。这是当前架构唯一的一份描述，随代码更新；这里不再重复一份目录树。
+- **开发规则**：[`AGENTS.md`](../../AGENTS.md)。每条规则都写明了由哪个检查（脚本或 CI 作业）来守，例如 `core/` 不得依赖 `ai/`、新组件先准入再登记、改了行为在 `CHANGELOG` 的 `Unreleased` 下记一条。
+- **代码风格**：遵循 PEP 8；没有单独的格式化门禁。命名上，模块和函数用小写加下划线，类用驼峰。
+- **为什么这样设计**：[`docs/design/decisions/`](../design/decisions/README.md)。已有的决策记录不改写，只在末尾追加修正。
 
 ![架构](./static/architecture.svg)
 
-* 日常工作流
+## 3.测试与门禁
 
-![工作流](./static/workflow.svg)
+```shell
+pytest test/                                   # 全量测试，不联网
+pytest test/testhttp -q                        # 只跑一个目录
+python scripts/smoke_import.py                 # 每个模块都能导入
+python scripts/check_layering.py               # core/ 不依赖 ai/
+python scripts/check_components.py             # 依赖与登记表一致
+python scripts/check_docs.py                   # 文档链接有效，参考文档与代码一致
+python scripts/check_packaging.py              # 必需的数据文件进了 wheel
+python scripts/mutation.py core/report/junit.py --tests test/testreport/test_junit.py   # 变异测试
+```
 
-> 旧的 `framework_architecture.jpg` 与 `business_flow.png` 已删除：它们画的是还有平台数据上报、还有 pandora runner、还有代码自动生成的时代，那三样都已归档。
-
-### **开发手册**
-  * [IntelliPandora开发手册(完善中)](./Python_Dev_Standard.md)
-
-## 3.单元测试
-> test目录下编写单元测试用例
-> 参考 test/testhttp/test_http_get.py
+- 测试放在 `test/` 下按模块分的目录里（`testhttp/`、`testeval/`……）。新能力要有测试，而且测试要能在实现被改坏时失败：用 `scripts/mutation.py` 检查，结果和补测记在决策 14 的进展里。
+- 需要真实服务的验收测试（Kafka、netem、Chaos Mesh、Android 模拟器）在 CI 的独立作业里跑；本地没有对应环境时会跳过，不算失败。
+- `test/integration/` 访问公开网站，默认跳过；设置 `IPANDORA_INTEGRATION=1` 才运行：`IPANDORA_INTEGRATION=1 pytest test/integration -v`。
+- CI 上的全部作业都要通过，包括删掉 `src/ipandora/ai` 之后的那一遍（`test-without-ai`）。

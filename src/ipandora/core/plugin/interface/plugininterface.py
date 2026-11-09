@@ -7,10 +7,8 @@
 from abc import ABCMeta
 
 from ipandora.core.base.data.markdata import MarkData
-from ipandora.core.protocol.http.model.data.requestobject import (RequestObject,
-                                                                  SocketRequestObject)
-from ipandora.core.protocol.http.model.data.responseobject import (ResponseObject,
-                                                                   SocketResponseObject)
+from ipandora.core.protocol.http.model.data.requestobject import RequestObject
+from ipandora.core.protocol.http.model.data.responseobject import ResponseObject
 
 
 class PluginInterface(metaclass=ABCMeta):
@@ -20,7 +18,3 @@ class PluginInterface(metaclass=ABCMeta):
     def request(self, request: RequestObject): pass
 
     def response(self, response: ResponseObject): pass
-
-    def socketRequest(self, request: SocketRequestObject): pass
-
-    def socketResponse(self, response: SocketResponseObject): pass
