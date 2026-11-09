@@ -2,7 +2,7 @@
 # -*- coding: UTF-8 -*-
 
 """
-@Author  :  shaofeng
+@Author  :  SHAO
 @Time    :  2020/1/7
 @File    ： setup.py 
 """
@@ -54,7 +54,7 @@ LONG_DESCRIPTION = _readme['for_pypi'](LONG_DESCRIPTION, version)
 setup(
     name="intellipandora",
     version=version,
-    author="Shao Feng",
+    author="SHAO",
     author_email="just.shao.007@gmail.com",
     description=DESCRIPTION,
     long_description=LONG_DESCRIPTION,

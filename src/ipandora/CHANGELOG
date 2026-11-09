@@ -1,3 +1,7 @@
+Unreleased
+==============
+* change (packaging): the package's author is SHAO, as on PyPI and in the source file headers; utils/pathutils.py loses a leftover `__main__` block that pointed at a developer's home directory
+
 v1.12.0
 ==============
 * fix (CR25, docs/design/reviews/25-CR25.md): the request log puts no credential in a log -- it printed every header, cookie, parameter and response body as sent, so a project with pytest's log_level=INFO had its Authorization headers in the failure output of its CI logs. It is now one INFO line per call on the `ipandora.http` logger, redacted like the report's evidence, without ANSI colour codes

@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-@Author: Shao Feng
+@Author: SHAO
 @File  : pathutils.py
 @Time  : 2024-04-24
 """
@@ -120,14 +120,3 @@ class PathUtils(object):
         # 拼接路径
         return os.path.join(base_path, relative_path)
 
-
-if __name__ == '__main__':
-    # print(PathUtils().pandora_path)
-    # print(PathUtils().home_path)
-    # PathUtils().create_directory('~/robot_copilot')
-    a = PathUtils().file_path('/ipandora/common/log/output.xml')
-    print(os.path.dirname(a))
-    res = PathUtils().filter_files_in_directory(
-        '/Users/shaofeng/Repos/ipandora/src/ipandora/conf/crypto',
-        extension_pattern='pem')
-    print(res)
