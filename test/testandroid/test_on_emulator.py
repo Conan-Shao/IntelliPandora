@@ -41,6 +41,22 @@ def _on_screen(android):
     return ET.fromstring(android.dump_hierarchy())
 
 
+def _a_name_only_as_text(android):
+    # a widget name shown as text and as no content-desc. Settings is up as soon as its window is,
+    # before its list is laid out: a tree taken then had no such name, next() raised StopIteration
+    # and the case failed before reaching its selector (CI on main, 2026-11-08/09)
+    _deadline = time.monotonic() + 30
+    while True:
+        _root = _on_screen(android)
+        _descs = {_n.get('content-desc') for _n in _root.iter('node')}
+        _names = [_n.get('text') for _n in _root.iter('node') if _n.get('package') == SETTINGS
+                  and (_n.get('text') or '').strip() and _n.get('text') not in _descs]
+        if _names:
+            return _names[0]
+        assert time.monotonic() < _deadline, 'Settings showed no text-only widget in 30s'
+        time.sleep(1)
+
+
 def test_settings_opens(android):
     _on_screen(android)
     assert android.app_current()['package'] == SETTINGS
@@ -48,11 +64,7 @@ def test_settings_opens(android):
 
 def test_a_stale_selector(android):
     # a name on the screen, looked for through the wrong attribute: no widget matches, one has that name
-    _root = _on_screen(android)
-    _descs = {_n.get('content-desc') for _n in _root.iter('node')}
-    _name = next(_n.get('text') for _n in _root.iter('node')
-                 if _n.get('package') == SETTINGS and (_n.get('text') or '').strip() and _n.get('text') not in _descs)
-    android(description=_name).click(timeout=3)
+    android(description=_a_name_only_as_text(android)).click(timeout=3)
 
 
 def test_a_widget_gone(android):
@@ -62,10 +74,7 @@ def test_a_widget_gone(android):
 
 def test_an_assert_on_a_stale_selector(android):
     # CR19: the same mistake through `assert ... .exists` -- it was judged a plain assert, a product defect
-    _root = _on_screen(android)
-    _descs = {_n.get('content-desc') for _n in _root.iter('node')}
-    _name = next(_n.get('text') for _n in _root.iter('node')
-                 if _n.get('package') == SETTINGS and (_n.get('text') or '').strip() and _n.get('text') not in _descs)
+    _name = _a_name_only_as_text(android)
     assert android(description=_name).exists
 
 
@@ -109,17 +118,21 @@ def test_a_run_on_the_device(tmp_path, monkeypatch):
     _by = {_c.nodeid.split('::')[-1]: _c for _c in _result.cases}
     assert _by['test_settings_opens'].outcome == 'passed', _by['test_settings_opens'].message
     _verdicts = {_f.nodeid.split('::')[-1]: _f for _f in triage(_result).findings}
+
+    def _why(_name):
+        # the verdict's reason and the case's own failure: "unknown" alone said nothing of what failed
+        return '{}\n--- {} failed with:\n{}'.format(_verdicts[_name].reason, _name, _by[_name].message)
     assert set(_verdicts) == {'test_a_stale_selector', 'test_a_widget_gone', 'test_the_app_crashed',
                               'test_an_assert_on_a_stale_selector'}, {
         _k: _v.reason for _k, _v in _verdicts.items()}
     assert (_verdicts['test_a_stale_selector'].category, _verdicts['test_a_stale_selector'].confidence) == (
-        'harness', 'medium'), _verdicts['test_a_stale_selector'].reason
-    assert _verdicts['test_a_widget_gone'].category == 'unknown', _verdicts['test_a_widget_gone'].reason
+        'harness', 'medium'), _why('test_a_stale_selector')
+    assert _verdicts['test_a_widget_gone'].category == 'unknown', _why('test_a_widget_gone')
     assert (_verdicts['test_an_assert_on_a_stale_selector'].category,
             _verdicts['test_an_assert_on_a_stale_selector'].confidence) == ('harness', 'medium'), \
-        _verdicts['test_an_assert_on_a_stale_selector'].reason
+        _why('test_an_assert_on_a_stale_selector')
     assert (_verdicts['test_the_app_crashed'].category, _verdicts['test_the_app_crashed'].confidence) == (
-        'defect', 'high'), _verdicts['test_the_app_crashed'].reason
+        'defect', 'high'), _why('test_the_app_crashed')
     assert _by['test_the_app_crashed'].app_events[0]['kind'] == 'crash'
     assert _by['test_the_app_crashed'].app_events[0]['package'] == SETTINGS
     for _name in ('test_a_widget_gone', 'test_the_app_crashed'):
