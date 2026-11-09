@@ -16,7 +16,7 @@
   > 加依赖或改版本范围：先按 [`docs/design/decisions/15`](../design/decisions/15-第三方组件安全准入与漏洞扫描.md) §3 做准入审查，在 [`docs/security/components.md`](../security/components.md) 登记，再 `make locks` 重新生成锁文件。锁文件只接受发布满 14 天的版本。没登记，CI 的 `Components are registered` 会失败；没重新生成锁文件，CI 装不上新依赖。
 
 - **编译发布**
-> **只通过 CI 发布**：版本号只写在 `src/ipandora/CHANGELOG` 里（`version.py` 读第一个不是 `Unreleased` 的标题）。平时的改动都记在最上面的 `Unreleased` 下；把它改名为新版本号的 PR 合入 main 后，`.github/workflows/tag.yml` 给这个提交打上标签 `vX.Y.Z` 并启动 `.github/workflows/release.yml`；手动推送版本标签也会启动它。`release.yml` 会依次检查标签（格式、与 `CHANGELOG` 一致、提交在 main 上）、安全扫描、构建、版本与 wheel 内容检查、生成 SBOM，经维护者审批后发布到 PyPI（附来源证明），最后创建 GitHub release 并挂上 SBOM。本地没有、也不应该有 PyPI 凭据。
+> **只通过 CI 发布**：版本号只写在 `src/ipandora/CHANGELOG` 里（`version.py` 读第一个不是 `Unreleased` 的标题）。平时的改动都记在最上面的 `Unreleased` 下；每个 PR 都跑完整的 CI，其中 `version` 作业从 `CHANGELOG` 判断这次改动是否带来新版本，并在 PR 的检查结果里写明"合入后发布 vX.Y.Z"或"不发布"。把 `Unreleased` 改名为新版本号的 PR 合入 main、main 上这个提交的 CI 全部通过后，CI 的最后一个作业 `tag` 给这个提交打上标签 `vX.Y.Z` 并启动 `.github/workflows/release.yml`；手动推送版本标签也会启动它。`release.yml` 会依次检查这个提交在 main 上的 CI 已通过、标签（格式、与 `CHANGELOG` 一致、提交在 main 上）、安全扫描、构建、版本与 wheel 内容检查、生成 SBOM，经维护者审批后发布到 PyPI（附来源证明），最后创建 GitHub release 并挂上 SBOM。本地没有、也不应该有 PyPI 凭据。
 
   本地只构建、不上传：
 
@@ -38,13 +38,15 @@
   **每次发布：**
 
   1. 开一个发布 PR：把 `CHANGELOG` 最上面的 `Unreleased` 改名为新版本 `vX.Y.Z`。需要写给人看的发布说明时，在同一个 PR 里加上 `docs/releases/vX.Y.Z.md`；没有这个文件，就用 `CHANGELOG` 里这个版本的条目。之后的改动再记到新加的 `Unreleased` 下。
-  2. 合入后 `tag.yml` 自动给这个提交打标签 `vX.Y.Z`，并在标签上启动 `release.yml`。不用手动打标签。
+  2. PR 上 CI 的 `version` 作业会写出"Merging this releases vX.Y.Z"和发布说明；版本号比已有标签旧、标题不是 `vX.Y.Z` 时它就失败，合入前就能发现。合入后，main 上这个提交的 CI 全部通过（约 15 分钟），`tag` 作业自动打标签 `vX.Y.Z`，并在标签上启动 `release.yml`。不用手动打标签。CI 有作业失败就不会打标签：重跑（Re-run failed jobs）通过后，`tag` 作业随之运行。
   3. `release.yml` 跑完 `build` 后停在 `publish` → Actions 里打开这次运行，Review deployments → 勾选 `pypi` → Approve and deploy。不批准就不会发布。
   4. `release` 创建 GitHub release、挂上 SBOM。发完用 `pip install intellipandora==X.Y.Z` 在干净的虚拟环境里装一次确认。
 
-  `tag.yml` 只在 `CHANGELOG` 有改动时运行。第一个标题是 `Unreleased`（平时的 PR 都是这样），或者第一个版本已经有标签，什么都不做；第一个版本比已有的最新版本标签还旧，运行失败，不打标签。它用 `GITHUB_TOKEN` 打标签，GitHub 不会因为这个标签再触发工作流，所以它显式启动 `release.yml`（`workflow_dispatch`，只在标签上运行，在分支上运行会被第一步拒绝）。
+  `version` 作业在每个 PR 和每次合入时都运行，只读、不需要写权限。第一个标题是 `Unreleased`（平时的 PR 都是这样），或者第一个版本已经有标签，结论是不发布，`tag` 作业跳过；第一个版本比已有的最新版本标签还旧，`version` 失败。`tag` 作业只在 main 上运行，要等 CI 的其他作业全部通过；它是 CI 里唯一有写权限的作业，不检出代码、不运行仓库里的脚本。它用 `GITHUB_TOKEN` 打标签，GitHub 不会因为这个标签再触发工作流，所以它显式启动 `release.yml`（`workflow_dispatch`，只在标签上运行，在分支上运行会被第一步拒绝）。
 
-  也可以手动发布：推送标签（`git fetch origin main && git tag vX.Y.Z origin/main && git push origin vX.Y.Z`），或在 GitHub 的 Releases 页面新建 release 时创建标签，都会启动 `release.yml`；手动建了 release 的，工作流发现 release 已存在，只补上 SBOM。
+  也可以手动发布：推送标签（`git fetch origin main && git tag vX.Y.Z origin/main && git push origin vX.Y.Z`），或在 GitHub 的 Releases 页面新建 release 时创建标签，都会启动 `release.yml`；手动建了 release 的，工作流发现 release 已存在，只补上 SBOM。`release.yml` 的第一个作业 `ci-passed` 确认这个提交在 main 上的 CI 已经通过：还在跑就等，失败就拒绝。手动打的标签也一样。同一个标签同时只有一次 `release.yml` 在跑。
+
+  Actions 页面上，一次合入会出现 CI、Security 两个运行（PR 上各跑过一次，合入后在 main 的提交上再跑一次：main 上的这次才是发布的依据，Security 的这次还会更新安全报告），发布时再加一个 `Release vX.Y.Z`（由 github-actions[bot] 手动启动，即 CI 的 `tag` 作业的那次 dispatch）。同一个 PR 推送了新的提交，前一次还没跑完的 CI 会被取消。
 
   标签不对（不是 `vX.Y.Z`、和 `CHANGELOG` 的第一个标题不一致——包括第一个标题还是 `Unreleased`、提交不在 main 上）时，`build` 的第一步就失败，什么都不会发布。删掉标签（`git push origin :refs/tags/vX.Y.Z`）、改正后重新推送即可。
 

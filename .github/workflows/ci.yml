@@ -10,6 +10,13 @@ on:
 permissions:
   contents: read
 
+# A new push to a PR replaces the run on the push before it: that run checked
+# code nobody will merge. Runs on main are grouped by commit, so none is ever
+# cancelled -- the `tag` job at the end releases a commit only from its own run.
+concurrency:
+  group: ci-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 # Actions are pinned to a commit SHA, never a tag: a tag can be moved to point
 # at different code, a SHA cannot. The comment names the version for humans
 # and for scripts/check_components.py, which checks the pin against
@@ -315,3 +322,60 @@ jobs:
       # same way release.yml builds what goes to PyPI.
       - name: Required data files must reach the wheel
         run: python scripts/check_packaging.py --no-isolation
+
+  # Whether this change releases a version, decided from the CHANGELOG: its
+  # first heading is a version (vX.Y.Z) with no tag yet. Every PR runs it, so
+  # the PR's checks say whether merging it publishes, and a bad version bump
+  # (older than the latest tag, a heading that is not vX.Y.Z, no notes) fails
+  # here, before merge. Read-only: it runs the repository's script.
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.next.outputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0              # every tag, to know which versions exist
+
+      - name: Does this release a version
+        id: next
+        run: |
+          tag=$(git tag --list 'v*' | python3 scripts/release_notes.py --next)
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          if [ -z "$tag" ]; then
+            echo "No release: the CHANGELOG's first heading is Unreleased or a version already tagged." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          python3 scripts/release_notes.py "$tag" --out "$RUNNER_TEMP/notes.md"
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            echo "Merging this releases $tag: once CI passes on main, it is tagged and published after the pypi approval." | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            echo "Releases $tag once every job here has passed." | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
+          { echo; echo "Release notes:"; echo; cat "$RUNNER_TEMP/notes.md"; } >> "$GITHUB_STEP_SUMMARY"
+
+  # A merged version bump releases itself: on main only, only when `version`
+  # found a version to release, and only after every other job passed on this
+  # commit. It tags the commit and starts release.yml on the tag, where the
+  # reviewer of the `pypi` environment still approves the publish. It checks
+  # nothing out and runs no repository code: the only job here that can write.
+  #
+  # The tag is made with GITHUB_TOKEN, and GitHub starts no workflow for what
+  # that token pushes -- hence the explicit dispatch, which it does allow.
+  tag:
+    needs: [version, test, android, chaos-mesh, netem, kafka, test-without-ai, layering, packaging]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.version.outputs.tag != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write                 # create the tag
+      actions: write                  # start release.yml on it
+    steps:
+      - name: Tag the new version and release it
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.version.outputs.tag }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$TAG" -f sha="$GITHUB_SHA" > /dev/null
+          gh workflow run release.yml --repo "$GITHUB_REPOSITORY" --ref "$TAG"
+          echo "Tagged $GITHUB_SHA as $TAG and started release.yml on it." | tee -a "$GITHUB_STEP_SUMMARY"
