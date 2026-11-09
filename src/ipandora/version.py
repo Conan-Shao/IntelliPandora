@@ -30,7 +30,7 @@ def get_latest_version(base_path=''):
     """
     The version the build takes: the CHANGELOG's first heading, skipping an
     `Unreleased` one -- the changes merged since the last release. Renaming
-    that heading to vX.Y.Z is what releases them (.github/workflows/tag.yml).
+    that heading to vX.Y.Z is what releases them (the `version` and `tag` jobs of .github/workflows/ci.yml).
     """
     versions = [_v for _v in (get_versions(base_path) or []) if _v != UNRELEASED]
     if not versions:
