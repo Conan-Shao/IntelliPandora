@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-@Author: Shao Feng
+@Author: SHAO
 @File  : inventory.py
 @Time  : 2026-11-05
 

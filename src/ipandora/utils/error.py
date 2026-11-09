@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# @Author: Shao Feng
+# @Author: SHAO
 # @File  : error.py
 # @Time  : 2024-04-17
 from requests import exceptions as _requests_exceptions

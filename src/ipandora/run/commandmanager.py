@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# @Author: Shao Feng
+# @Author: SHAO
 # @File  : commandmanager.py
 # @Time  : 2024-04-17
 from argparse import ArgumentParser
