@@ -66,7 +66,8 @@ consistency:
 ai:
   enabled: false        # nothing calls an LLM unless this is true
   provider: mock        # mock | anthropic
-  api_key:              # put it in conf/<env>.yaml that is not committed, never here
+  api_key:              # empty: ANTHROPIC_API_KEY from the environment. Plain text, never encrypted;
+                        # if set, in a conf/<env>.yaml that is not committed, never here
   model: claude-sonnet-5
   base_url:             # a gateway in front of the provider, if any
   timeout: 30           # seconds per call

@@ -94,9 +94,6 @@ setup(
         # at import. The development environment happened to carry 2.3.0, which
         # hid it; installing from the hash-pinned lock is what exposed it.
         'mcp': ['mcp>=2.0,<3'],
-        # SystemInfo's memory/network/process helpers. Nothing in the
-        # framework calls them, so psutil is not installed by default.
-        'system': ['psutil>=5.9,<8'],
         # protobuf: tests of core/rpc.py render real messages. The framework
         # itself does not need it -- a test's generated stubs bring their own.
         'test': ['httpretty>=1.1,<2', 'protobuf>=7.36.2,<8'],

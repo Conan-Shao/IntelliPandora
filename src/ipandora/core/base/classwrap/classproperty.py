@@ -16,12 +16,9 @@ class ClassPropertyMeta(type):
             return obj.__set__(cls, value)
         return super(ClassPropertyMeta, cls).__setattr__(key, value)
 
-    def __getattr__(cls, item):
-        return cls.get_meta_data(option=item)
-
-    @classmethod
-    def get_meta_data(mcs, option=None, default=None):
-        return default
+    # No __getattr__: it answered None for any name, so a misspelt setting
+    # (Runtime.Http.read_timeot) read as "not configured" and hasattr() was
+    # always true. A missing name raises AttributeError (CR25 B4).
 
 
 class ClassProperty:

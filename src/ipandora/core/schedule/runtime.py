@@ -4,13 +4,12 @@
 @File  : runtime.py
 @Time  : 2024-04-19
 """
+import os
 import threading
 from typing import Union, List
 from ipandora.common.dictutils import DictUtils
-from ipandora.common.stringaction import StringAction
 from ipandora.core.base.classwrap.classproperty import (ClassProperty, ClassPropertyMeta,
                                                         classproperty)
-from ipandora.core.engine.crypto.crypto import CryptoFactory
 from ipandora.core.schedule import config as _config
 
 
@@ -257,9 +256,12 @@ class Runtime(object):
         @classproperty
         def api_key(self):
             if not self._api_key:
-                self._api_key = DictUtils.safe_get(Runtime.settings, 'ai', 'api_key')
-                if self._api_key and StringAction.is_base64_encoded(self._api_key):
-                    self._api_key = CryptoFactory().aes.decrypt(self._api_key)
+                # ai.api_key as written, else ANTHROPIC_API_KEY. Never decrypted:
+                # a key that happened to be valid base64 used to be "decrypted"
+                # with a freshly generated AES key, and a 32-character hex key
+                # raised ValueError (CR25)
+                self._api_key = (DictUtils.safe_get(Runtime.settings, 'ai', 'api_key')
+                                 or os.environ.get('ANTHROPIC_API_KEY') or None)
             return self._api_key
 
         @api_key.set
