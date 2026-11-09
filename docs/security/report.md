@@ -5,19 +5,19 @@
 >
 > 组件如何准入见 [`docs/design/decisions/15`](../design/decisions/15-第三方组件安全准入与漏洞扫描.md)，已准入的组件见 [组件登记表](components.md)，已登记的漏洞例外见 [例外登记](exceptions.md)。
 
-状态日期：2026-11-08
+状态日期：2026-11-09
 
 ## 结论
 
 | 检查 | 范围 | 结果 |
 |---|---|---|
-| 依赖漏洞 | `requirements/ci.txt`：框架 + 可选组 ai、android、grpc、inspect、kafka、mcp、parallel、system、test、visual、web | 通过：122 个包，0 个已知漏洞 |
+| 依赖漏洞 | `requirements/ci.txt`：框架 + 可选组 ai、android、grpc、inspect、kafka、mcp、parallel、test、visual、web | 通过：122 个包，0 个已知漏洞 |
 | 依赖漏洞 | `requirements/ci-noai.txt`：框架 + 可选组 android、grpc、kafka、mcp、parallel、test、visual、web，不含 AI 组 | 通过：63 个包，0 个已知漏洞 |
 | 依赖漏洞 | `requirements/tools.txt`：构建与工具链（不安装到用户环境） | 通过：69 个包，0 个已知漏洞 |
-| 依赖漏洞 | `requirements/bench.txt`：Android 对比作业专用：框架的 android 组 + Appium 客户端（不安装到用户环境） | 通过：43 个包，0 个已知漏洞 |
+| 依赖漏洞 | `requirements/bench.txt`：Android 对比作业专用：框架的 android 组 + Appium 客户端（不安装到用户环境） | 通过：40 个包，0 个已知漏洞 |
 | 依赖漏洞 | `bench/android/package-lock.json`：Android 对比作业专用：Appium 服务端与 UiAutomator2 驱动（npm，不安装到用户环境） | 通过：286 个包，2 个已知漏洞（均已登记例外） |
 | 自身代码 | `src/`，bandit 静态扫描 | 通过：0 个未处理问题，32 处经评估标注（理由见下） |
-| 许可证 | 运行环境 124 个分发包、工具链与对比作业 116 个（含间接依赖） | 通过：其余在白名单内，text-unidecode 经人工审查（见下） |
+| 许可证 | 运行环境 123 个分发包、工具链与对比作业 110 个（含间接依赖） | 通过：其余在白名单内，text-unidecode 经人工审查（见下） |
 | npm 锁文件 | 286 个包（含间接依赖）：哈希、来源、许可证 | 通过：全部来自 npm 官方仓库、带 sha512；许可证在白名单内，BlueOak-1.0.0、CC-BY-3.0、MIT or GPL-2.0、WTFPL 经人工审查（见下） |
 | 组件登记 | 38 个直接依赖与 CI 动作 | 通过：与代码声明一致 |
 | 漏洞例外 | 例外登记表 | 通过：2 条 |
@@ -72,7 +72,7 @@ bandit 报出、经评估不构成问题的地方，在源码里标注 `# nosec`
 
 白名单为宽松许可证（MIT、BSD、Apache、ISC、MPL-2.0、PSF 等），不接受 GPL 系、SSPL、BUSL 等，理由见 [`docs/design/decisions/15`](../design/decisions/15-第三方组件安全准入与漏洞扫描.md) §3。
 
-<details><summary>运行环境（框架 + 全部可选组，即用户可能装上的全部）：124 个</summary>
+<details><summary>运行环境（框架 + 全部可选组，即用户可能装上的全部）：123 个</summary>
 
 | 分发包 | 版本 | 许可证 | 结果 |
 |---|---|---|---|
@@ -117,7 +117,7 @@ bandit 报出、经评估不构成问题的地方，在源码里标注 `# nosec`
 | ijson | 3.6.0 | BSD-3-Clause AND ISC | 通过 |
 | iniconfig | 2.3.1 | MIT | 通过 |
 | inspect-ai | 0.3.283 | MIT License | 通过 |
-| intellipandora | 1.11.0 | Apache-2.0 | 通过 |
+| intellipandora | 1.12.0 | Apache-2.0 | 通过 |
 | jinja2 | 3.1.6 | BSD License | 通过 |
 | jiter | 0.17.0 | MIT | 通过 |
 | jmespath | 1.1.0 | MIT License | 通过 |
@@ -139,7 +139,7 @@ bandit 报出、经评估不构成问题的地方，在源码里标注 `# nosec`
 | mmh3 | 5.3.1 | MIT License | 通过 |
 | multidict | 6.9.1 | Apache License 2.0 | 通过 |
 | nest-asyncio2 | 1.7.4 | BSD License | 通过 |
-| numpy | 2.4.6 | BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0 | 通过 |
+| numpy | 2.5.4 | BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0 | 通过 |
 | opentelemetry-api | 1.45.1 | Apache-2.0 | 通过 |
 | packaging | 26.3 | Apache-2.0 OR BSD-2-Clause | 通过 |
 | pathlib-abc | 0.5.2 | Python Software Foundation License | 通过 |
@@ -154,7 +154,7 @@ bandit 报出、经评估不构成问题的地方，在源码里标注 `# nosec`
 | pycparser | 3.11 | BSD-3-Clause | 通过 |
 | pydantic | 2.14.1 | MIT | 通过 |
 | pydantic-core | 2.50.1 | MIT | 通过 |
-| pyee | 13.0.1 | MIT License | 通过 |
+| pyee | 14.0.0 | MIT License | 通过 |
 | pygments | 2.21.0 | BSD-2-Clause | 通过 |
 | pyjwt | 2.15.1 | MIT | 通过 |
 | pytest | 9.1.1 | MIT | 通过 |
@@ -186,7 +186,6 @@ bandit 报出、经评估不构成问题的地方，在源码里标注 `# nosec`
 | text-unidecode | 1.3 | Artistic-1.0 OR GPL-2.0-or-later (used under Artistic-1.0) | 通过（人工审查：only with the optional [web] group, via pytest-playwright -&gt; python-slugify, which uses it to transliterate test ids into artifact folder names. Dual licensed; we take the Artistic License, not the GPL. Reviewed 2026-11-05） |
 | textual | 8.2.8 | MIT License | 通过 |
 | tiktoken | 0.14.0 | MIT License | 通过 |
-| tomli | 2.5.0 | MIT | 通过 |
 | truststore | 0.10.5 | MIT | 通过 |
 | typing-extensions | 4.16.0 | PSF-2.0 | 通过 |
 | typing-inspection | 0.4.4 | MIT | 通过 |
@@ -203,7 +202,7 @@ bandit 报出、经评估不构成问题的地方，在源码里标注 `# nosec`
 
 </details>
 
-<details><summary>构建与工具链：72 个</summary>
+<details><summary>构建与工具链：69 个</summary>
 
 | 分发包 | 版本 | 许可证 | 结果 |
 |---|---|---|---|
@@ -224,9 +223,7 @@ bandit 报出、经评估不构成问题的地方，在源码里标注 `# nosec`
 | filelock | 4.2.4 | MIT | 通过 |
 | fqdn | 1.6.0 | MPL-2.0 | 通过 |
 | idna | 3.20 | BSD-3-Clause | 通过 |
-| importlib-metadata | 10.1.0 | Apache-2.0 | 通过 |
 | iniconfig | 2.3.1 | MIT | 通过 |
-| intellipandora | 1.11.0 | Apache-2.0 | 通过 |
 | isoduration | 20.11.0 | ISC License (ISCL) | 通过 |
 | jsonpointer | 3.4 | BSD License | 通过 |
 | jsonschema | 4.26.0 | MIT | 通过 |
@@ -254,7 +251,7 @@ bandit 报出、经评估不构成问题的地方，在源码里标注 `# nosec`
 | pyparsing | 3.3.3 | MIT | 通过 |
 | pyproject-hooks | 1.3.3 | MIT | 通过 |
 | pytest | 9.1.1 | MIT | 通过 |
-| python-dateutil | 2.9.0.post0 | BSD License / Apache Software License | 通过 |
+| python-dateutil | 3.0.0 | BSD License / Apache Software License | 通过 |
 | pyyaml | 6.0.3 | MIT License | 通过 |
 | referencing | 0.37.0 | MIT | 通过 |
 | requests | 2.34.2 | Apache Software License | 通过 |
@@ -278,11 +275,10 @@ bandit 报出、经评估不构成问题的地方，在源码里标注 `# nosec`
 | uv | 0.13.4 | MIT OR Apache-2.0 | 通过 |
 | webcolors | 25.10.0 | BSD License | 通过 |
 | wheel | 0.48.0 | MIT | 通过 |
-| zipp | 4.1.2 | MIT | 通过 |
 
 </details>
 
-<details><summary>Android 对比作业专用（Python）：44 个</summary>
+<details><summary>Android 对比作业专用（Python）：41 个</summary>
 
 | 分发包 | 版本 | 许可证 | 结果 |
 |---|---|---|---|
@@ -290,16 +286,14 @@ bandit 报出、经评估不构成问题的地方，在源码里标注 `# nosec`
 | appium-python-client | 6.0.8 | Apache-2.0 | 通过 |
 | attrs | 26.1.0 | MIT | 通过 |
 | certifi | 2026.10.23 | Mozilla Public License 2.0 (MPL 2.0) | 通过 |
-| cffi | 2.1.1 | MIT-0 | 通过 |
 | charset-normalizer | 3.5.2 | MIT | 通过 |
 | click | 8.5.0 | BSD-3-Clause | 通过 |
-| cryptography | 50.0.2 | Apache-2.0 OR BSD-3-Clause | 通过 |
 | decorator | 5.3.1 | BSD-2-Clause | 通过 |
 | deprecation | 2.1.0 | Apache Software License | 通过 |
 | h11 | 0.16.0 | MIT License | 通过 |
 | idna | 3.20 | BSD-3-Clause | 通过 |
 | iniconfig | 2.3.1 | MIT | 通过 |
-| intellipandora | 1.11.0 | Apache-2.0 | 通过 |
+| intellipandora | 1.12.0 | Apache-2.0 | 通过 |
 | jinja2 | 3.1.6 | BSD License | 通过 |
 | jsonschema | 4.26.0 | MIT | 通过 |
 | jsonschema-specifications | 2025.9.1 | MIT | 通过 |
@@ -309,7 +303,6 @@ bandit 报出、经评估不构成问题的地方，在源码里标注 `# nosec`
 | packaging | 26.3 | Apache-2.0 OR BSD-2-Clause | 通过 |
 | pillow | 13.0.0 | MIT-CMU | 通过 |
 | pluggy | 1.7.0 | MIT License | 通过 |
-| pycparser | 3.12 | BSD-3-Clause | 通过 |
 | pygments | 2.21.0 | BSD-2-Clause | 通过 |
 | pysocks | 1.7.1 | BSD | 通过 |
 | pytest | 9.1.1 | MIT | 通过 |
