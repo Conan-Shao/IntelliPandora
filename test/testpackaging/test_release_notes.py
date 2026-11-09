@@ -105,7 +105,7 @@ def test_the_workflow_publishes_on_a_tag_and_keeps_the_approval():
     assert 'needs: publish' in _flow.split('\n  release:\n')[1]
 
 
-# -- tag.yml: a merged version bump releases itself ---------------------------
+# -- ci.yml's version and tag jobs: a merged version bump releases itself -----
 
 def test_next_tag_is_the_changelogs_first_version_when_untagged():
     assert rn.next_tag(CHANGELOG, ['v1.2.2', 'v1.1.0']) == 'v1.2.3'
@@ -163,15 +163,13 @@ def test_the_build_takes_the_first_version_under_unreleased(tmp_path):
         version.get_latest_version(str(tmp_path))
 
 
-def test_the_tag_workflow_tags_and_dispatches_and_release_refuses_a_branch():
-    with open(os.path.join(REPO, '.github', 'workflows', 'tag.yml'), encoding='utf-8') as f:
-        _tag = f.read()
-    assert "branches: [main]" in _tag and "paths: ['src/ipandora/CHANGELOG']" in _tag
-    assert "release_notes.py --next" in _tag
-    assert 'git/refs" -f ref="refs/tags/$tag" -f sha="$GITHUB_SHA"' in _tag
-    assert 'gh workflow run release.yml --repo "$GITHUB_REPOSITORY" --ref "$tag"' in _tag
-    with open(os.path.join(REPO, '.github', 'workflows', 'release.yml'), encoding='utf-8') as f:
-        _release = f.read()
+def test_ci_tags_and_dispatches_and_release_refuses_a_branch():
+    _tag = _job('ci.yml', 'tag')
+    assert _tag['permissions'] == {'contents': 'write', 'actions': 'write'}
+    _run = _tag['steps'][0]['run']
+    assert 'git/refs" -f ref="refs/tags/$TAG" -f sha="$GITHUB_SHA"' in _run
+    assert 'gh workflow run release.yml --repo "$GITHUB_REPOSITORY" --ref "$TAG"' in _run
+    _release = _flow('release.yml')
     assert 'workflow_dispatch:' in _release
     assert '[ "$GITHUB_REF_TYPE" = tag ]' in _release.split('The tag can be published')[1].split('git merge-base')[0]
 
@@ -186,7 +184,7 @@ def test_a_malformed_first_heading_is_not_skipped(tmp_path):
 
 def test_any_run_of_equals_signs_underlines_a_heading_as_version_py_reads_it(tmp_path):
     # CR24: '=' or '==' was not a heading here but is one for version.py, which builds the wheel:
-    # tag.yml then saw the previous, tagged version and released nothing
+    # CI then saw the previous, tagged version and released nothing
     _text = 'v1.2.4\n=\n* y\n\n' + CHANGELOG
     assert rn.sections(_text)[0] == ('v1.2.4', '* y')
     assert rn.next_tag(_text, ['v1.2.3']) == 'v1.2.4'
@@ -220,3 +218,82 @@ def test_a_version_heading_without_its_v(tmp_path):
     from ipandora import version
     (tmp_path / 'CHANGELOG').write_text('1.2.3\n=====\n* x\n', encoding='utf-8')
     assert version.get_latest_version(str(tmp_path)) == '1.2.3'
+
+
+def _flow(name):
+    with open(os.path.join(REPO, '.github', 'workflows', name), encoding='utf-8') as f:
+        return f.read()
+
+
+def _job(name, job):
+    import yaml
+    return yaml.safe_load(_flow(name))['jobs'][job]
+
+
+def test_every_pr_says_whether_it_releases():
+    # the user's rule: every PR runs CI; whether PyPI gets a release is decided from the version
+    import yaml
+    _ci = yaml.safe_load(_flow('ci.yml'))
+    assert 'pull_request' in _ci[True] and _ci[True]['push'] == {'branches': ['main']}
+    _version = _ci['jobs']['version']
+    assert 'if' not in _version and 'permissions' not in _version      # every event, read-only
+    _run = _version['steps'][1]['run']
+    assert "git tag --list 'v*' | python3 scripts/release_notes.py --next" in _run
+    assert 'release_notes.py "$tag" --out' in _run                      # the notes exist, before merge
+    assert 'Merging this releases $tag' in _run and 'No release' in _run
+    assert _version['outputs'] == {'tag': '${{ steps.next.outputs.tag }}'}
+
+
+def test_a_release_waits_for_every_ci_job_on_main():
+    # tag.yml ran on the push, beside main's CI: a release was built and waiting for approval
+    # before anyone knew whether the merged commit passed (main's CI has been red after a green PR)
+    assert not os.path.exists(os.path.join(REPO, '.github', 'workflows', 'tag.yml'))
+    import yaml
+    _jobs = yaml.safe_load(_flow('ci.yml'))['jobs']
+    _tag = _jobs['tag']
+    # every other job, so a job added to CI later cannot be skipped by a release
+    assert set(_tag['needs']) == set(_jobs) - {'tag'}
+    assert _tag['if'] == ("github.event_name == 'push' && github.ref == 'refs/heads/main' "
+                          "&& needs.version.outputs.tag != ''")
+    # the one job that can write checks nothing out and runs no repository code
+    assert all('uses' not in _step for _step in _tag['steps'])
+    assert all(_name == 'tag' or 'permissions' not in _job for _name, _job in _jobs.items())
+    _release = yaml.safe_load(_flow('release.yml'))['jobs']
+    assert _release['build']['needs'] == 'ci-passed'
+    assert _release['ci-passed']['permissions'] == {'actions': 'read'}
+
+
+CI_RUNS = 'repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$GITHUB_SHA&event=push'
+
+
+@pytest.mark.parametrize('answers, code, polls', [
+    (['completed/success'], 0, 1),
+    (['in_progress/', 'in_progress/', 'completed/success'], 0, 3),   # dispatched from inside the run
+    (['completed/failure completed/success'], 0, 1),                  # a re-run passed
+    (['completed/failure'], 1, 1),
+    (['', ], 1, 1),                                                    # no CI on main at all
+    (['queued/', 'completed/cancelled'], 1, 2),
+])
+def test_release_waits_for_ci_and_refuses_a_red_one(tmp_path, answers, code, polls):
+    _step = _job('release.yml', 'ci-passed')['steps'][0]['run']
+    assert CI_RUNS in _step
+    _bin = tmp_path / 'bin'
+    _bin.mkdir()
+    (tmp_path / 'answers').write_text('\n'.join(answers) + '\n', encoding='utf-8')
+    (_bin / 'gh').write_text('#!/bin/bash\nn=$(cat "$T/n" 2>/dev/null || echo 0); n=$((n+1)); echo $n > "$T/n"\n'
+                             'sed -n "${n}p" "$T/answers"\n', encoding='utf-8')
+    (_bin / 'sleep').write_text('#!/bin/bash\n', encoding='utf-8')
+    for _f in _bin.iterdir():
+        _f.chmod(0o755)
+    _env = {**os.environ, 'PATH': '{}:{}'.format(_bin, os.environ['PATH']), 'T': str(tmp_path),
+            'GITHUB_REPOSITORY': 'o/r', 'GITHUB_SHA': 'abc'}
+    _done = subprocess.run(['bash', '-e', '-c', _step], env=_env, capture_output=True, text=True, timeout=30)
+    assert _done.returncode == code, _done.stdout + _done.stderr
+    assert (tmp_path / 'n').read_text().strip() == str(polls)
+def test_runs_on_main_are_never_cancelled_and_a_release_runs_once_per_tag():
+    _ci = _flow('ci.yml')
+    assert "group: ci-${{ github.event_name == 'pull_request' && github.ref || github.sha }}" in _ci
+    assert "cancel-in-progress: ${{ github.event_name == 'pull_request' }}" in _ci
+    _release = _flow('release.yml')
+    assert 'group: release-${{ github.ref }}\n  cancel-in-progress: false' in _release
+    assert 'run-name: Release ${{ github.ref_name }}' in _release

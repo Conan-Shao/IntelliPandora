@@ -1,24 +1,59 @@
 name: Release
+# A dispatched run has no commit message to show: name it after the tag.
+run-name: Release ${{ github.ref_name }}
 
 # A version tag vX.Y.Z publishes to PyPI and then makes the GitHub release.
-# The tag is usually made by tag.yml when a version bump reaches main, which
-# then starts this workflow on it (workflow_dispatch); a tag pushed by hand
-# starts it too. Nothing else publishes: there is no API token anywhere --
+# The tag is usually made by the `tag` job of ci.yml when a version bump has
+# passed CI on main, which then starts this workflow on it (workflow_dispatch);
+# a tag pushed by hand starts it too. Nothing else publishes: there is no API token anywhere --
 # PyPI trusts this workflow through OIDC (Trusted Publishing), and only from
 # the `pypi` environment, where a required reviewer approves every publish.
 # Setup and steps: docs/dev/IntelliPandora_Dev.md.
 on:
   push:
     tags: ['v*']
-  workflow_dispatch:                  # by tag.yml, on the tag; refused on a branch
+  workflow_dispatch:                  # by ci.yml's `tag` job, on the tag; refused on a branch
 
 permissions:
   contents: read
 
+# One run per tag at a time: a second (a hand-started run beside CI's)
+# waits, then finds the files on PyPI and fails instead of racing the first.
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
+  # The tagged commit passed CI on main. CI's `tag` job starts this run from
+  # inside that CI run, after every other job passed, so the run may still be
+  # finishing: wait for it. A tag pushed by hand can name a commit whose CI is
+  # red or still running: a red one is refused, a running one waited for.
+  # Reads run statuses through the API; checks nothing out, runs no repo code.
+  ci-passed:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions:
+      actions: read
+    steps:
+      - name: CI passed on the tagged commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          while :; do
+            runs=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?head_sha=$GITHUB_SHA&event=push" \
+                     -q '[.workflow_runs[] | .status + "/" + (.conclusion // "")] | join(" ")')
+            echo "CI on $GITHUB_SHA: ${runs:-no run}"
+            case " $runs " in *" completed/success "*) exit 0 ;; esac
+            case "$runs" in
+              *queued*|*in_progress*|*waiting*|*pending*|*requested*) sleep 30 ;;
+              *) echo "::error::CI has not passed on $GITHUB_SHA as pushed to main: re-run it, then re-run this workflow"; exit 1 ;;
+            esac
+          done
+
   # Builds and checks with no credentials at all. The build runs setup.py;
   # whatever it does, it never holds the publishing token.
   build:
+    needs: ci-passed
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

@@ -17,8 +17,8 @@ Changes are logged under an `Unreleased` heading at the top of the CHANGELOG
 until a release PR renames it to vX.Y.Z. While it is there, nothing is
 released: a tag must equal the first heading, and `Unreleased` is not one.
 
-With --next it answers .github/workflows/tag.yml instead: which tag a push to
-main should create. The CHANGELOG's first version, when no tag has it yet and
+With --next it answers the `version` job of .github/workflows/ci.yml instead:
+which tag this commit releases, if any. The CHANGELOG's first version, when no tag has it yet and
 it is newer than every version tag; nothing when it is already tagged or the
 first heading is `Unreleased`; an error when it is older than the newest tag
 (a version that went backwards).
