@@ -84,8 +84,8 @@ LLM access is OFF by default and stays that way unless explicitly enabled. It is
 |---|---|---|
 | `ai.enabled` | `false` | nothing calls an LLM unless this is true |
 | `ai.provider` | `mock` | mock \| anthropic |
-| `ai.api_key` | `null` | put it in conf/<env>.yaml that is not committed, never here |
-| `ai.model` | `claude-sonnet-5` |  |
+| `ai.api_key` | `null` | empty: ANTHROPIC_API_KEY from the environment. Plain text, never encrypted; |
+| `ai.model` | `claude-sonnet-5` | if set, in a conf/<env>.yaml that is not committed, never here |
 | `ai.base_url` | `null` | a gateway in front of the provider, if any |
 | `ai.timeout` | `30` | seconds per call |
 | `ai.max_tokens` | `1024` | per call |

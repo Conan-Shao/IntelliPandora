@@ -41,7 +41,7 @@ IntelliPandora 把每一次判定都记录下来，与仓库中提交的基线�
 需要 Python 3.10 或更高版本。
 
 ```shell
-pip install intellipandora                # 核心，8 个直接依赖
+pip install intellipandora                # 核心，7 个直接依赖
 pip install "intellipandora[web]"         # 按需安装可选组件，可以组合：[web,parallel]
 ```
 
@@ -56,7 +56,6 @@ pip install "intellipandora[web]"         # 按需安装可选组件，可以组
 | `mcp` | 以 MCP server 的方式供 AI agent 调用 |
 | `ai` | 用 LLM 辅助失败归因和报告摘要，默认关闭 |
 | `inspect` | 读取 Inspect 评测日志（需要 Python 3.11+） |
-| `system` | 系统信息工具（psutil） |
 
 新建一个用例项目，包含配置、可以离线运行的示例、给 agent 看的 AGENTS.md 和带门禁的 CI 配置样例：
 

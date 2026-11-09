@@ -38,13 +38,13 @@ PYTHON_FLOOR = '3.10'
 LOCKS = {
     # `test` is httpretty, which test/testhttp imports. CI installed .[ai,mcp]
     # without it from 1.11.0 on and every run failed at collection.
-    # `system` too: every extra a user can install is audited, used by tests or not.
+    # Every extra a user can install is here, so it is audited, used by tests or not.
     # `parallel` in both, so the parallel tests run in every CI job, with and
     # without ai/.
     # `inspect` only in ci.txt: ci-noai checks that nothing needs ai/, and
     # the Inspect path is tested where every extra is installed.
     'ci.txt': (['setup.py', 'requirements/build.in'],
-               ['ai', 'android', 'grpc', 'inspect', 'kafka', 'mcp', 'parallel', 'system', 'test', 'visual', 'web']),
+               ['ai', 'android', 'grpc', 'inspect', 'kafka', 'mcp', 'parallel', 'test', 'visual', 'web']),
     'ci-noai.txt': (['setup.py', 'requirements/build.in'],
                     ['android', 'grpc', 'kafka', 'mcp', 'parallel', 'test', 'visual', 'web']),
     'tools.txt': (['requirements/tools.in'], []),

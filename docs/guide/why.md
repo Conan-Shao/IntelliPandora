@@ -100,7 +100,7 @@ pytest 只是运行器，接口、Web、App 自动化都要自己组装：reques
 
 - **驱动 API 原样暴露**：页面就是 Playwright 的 `page`，设备就是 uiautomator2 的 `device`。agent 最会写的就是这些公开 API；一层自造的封装只会让它写得更差，还会永远落后于上游。
 - **框架负责驱动不管的部分**：fixture 与生命周期、`conf/<env>.yaml` 配置、失败时自动采集截图 / trace / logcat、同一套判定（`field` / `that` / 判定清单 / 基线门禁）、UI 专属归因（元素找不到时先确定性地区分：选择器过时算用例问题，元素真的没了可能是产品缺陷，标为"待确认"）。
-- **按需安装**：`[web]` `[android]` `[visual]` `[grpc]` `[kafka]` 等可选组，内核仍是 8 个直接依赖。
+- **按需安装**：`[web]` `[android]` `[visual]` `[grpc]` `[kafka]` 等可选组，内核仍是 7 个直接依赖。
 
 每一端用的都是同一套判定、判定清单和基线门禁，所以 Web、Android、接口、消息的通过结果可以用同一个标准来看。路线和取舍见 [`docs/design/decisions/12-定位与路线.md`](../design/decisions/12-定位与路线.md)。
 

@@ -11,7 +11,7 @@ from ipandora.ai.providerabc import AIProviderABC
 
 class AIProviderFactory:
     """
-    Factory class for creating AI providers, mirroring CryptoFactory's shape.
+    Factory class for creating AI providers.
     Switching backend only requires changing `ai.provider` in config.yaml.
     """
 

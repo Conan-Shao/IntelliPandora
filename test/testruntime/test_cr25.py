@@ -5,6 +5,7 @@
 
 CR25 (docs/design/reviews/25-CR25.md): code the first version left behind.
 """
+import os
 import subprocess
 import sys
 import textwrap
@@ -57,3 +58,59 @@ def test_the_socket_hooks_are_gone():
     from ipandora.core.plugin.interface.plugininterface import PluginInterface
     assert not hasattr(PluginInterface, 'socketRequest') and not hasattr(PluginInterface, 'socketResponse')
     assert {'endpoints', 'request', 'response'} <= set(vars(PluginInterface))
+
+
+_API_KEY = textwrap.dedent('''
+    import os, sys
+    from ipandora.core.schedule.runtime import Runtime
+    if sys.argv[1]:
+        Runtime.settings = {**Runtime.settings, 'ai': {**(Runtime.settings.get('ai') or {}), 'api_key': sys.argv[1]}}
+    Runtime.reset('Ai')
+    print(repr(Runtime.Ai.api_key))
+''')
+
+
+def _api_key(tmp_path, configured, env=None):
+    _env = {k: v for k, v in os.environ.items() if k != 'ANTHROPIC_API_KEY'}
+    _env.update(HOME=str(tmp_path), USERPROFILE=str(tmp_path), **(env or {}))
+    _done = subprocess.run([sys.executable, '-c', _API_KEY, configured], capture_output=True, text=True,
+                           env=_env, cwd=str(tmp_path))
+    assert _done.returncode == 0, _done.stderr
+    return _done.stdout.strip()
+
+
+@pytest.mark.parametrize('key', [
+    '0123456789abcdef0123456789abcdef',  # 32 hex: valid base64, was "decrypted" and raised ValueError
+    'abcdABCD0123abcdABCD0123abcdABCD0123abcd',  # 40 alphanumerics: valid base64 too
+    'sk-test-not-base64',
+])
+def test_a_configured_api_key_is_used_as_written(tmp_path, key):
+    # B1: a key that looked like base64 went through AES with a key generated on the spot
+    assert _api_key(tmp_path, key) == repr(key)
+    # and nothing is written: no key store appears in the home directory
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_the_api_key_comes_from_the_environment_when_not_configured(tmp_path):
+    assert _api_key(tmp_path, '', {'ANTHROPIC_API_KEY': 'from-env'}) == "'from-env'"
+    assert _api_key(tmp_path, 'from-config', {'ANTHROPIC_API_KEY': 'from-env'}) == "'from-config'"
+    assert _api_key(tmp_path, '') == 'None'
+
+
+def test_the_crypto_helpers_are_gone():
+    # B1-B3: nothing is left that encrypts configuration or reads system information
+    import importlib.util
+    for _gone in ('ipandora.core.engine', 'ipandora.common.stringaction', 'ipandora.common.systeminfo'):
+        assert importlib.util.find_spec(_gone) is None, _gone
+
+
+def test_a_misspelt_runtime_setting_raises():
+    # B4: ClassPropertyMeta answered None for any missing name, so a typo read as "not configured"
+    from ipandora.core.schedule.runtime import Runtime
+    with pytest.raises(AttributeError, match='read_timeot'):
+        Runtime.Http.read_timeot
+    assert not hasattr(Runtime.Option, 'project_id')
+    assert not hasattr(Runtime, 'Ui')
+    # what exists still reads, and getattr with a default still works
+    assert Runtime.Http.read_timeout > 0
+    assert getattr(Runtime.Option, 'no_such_option', 'default') == 'default'
