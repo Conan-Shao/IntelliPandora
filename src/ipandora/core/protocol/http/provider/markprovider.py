@@ -4,6 +4,8 @@
 @File  : markprovider.py
 @Time  : 2024-04-19
 """
+import warnings
+
 from ipandora.core.base.data.markdata import MarkData
 
 
@@ -12,30 +14,23 @@ class Mark(object):
 
     mark_not_null_keys = ['module']
 
-    def __init__(self, module: str = '', encrypt: str = '',
-                 no_log: bool = False, catch_response: bool = False,
-                 proto_handle=None, **kwargs):
+    # Taken by the first version of the framework and read by nothing since:
+    # request encryption and Locust's catch_response went with it (CR25).
+    # Still accepted, with a warning, so a suite that passes them keeps running.
+    DEPRECATED = ('encrypt', 'catch_response', 'proto_handle')
+
+    def __init__(self, module: str = '', no_log: bool = False, **kwargs):
         """
-        mark api
-        :param module: point out which host this api need to use in variable file endpoints
-        :param encrypt: the encrypt type of current api, such as aks etc.
-        :param no_log: log this api info or not
-        :param catch_response: catch virtual user http response, just valid in locust test
-        :param kwargs:
+        :param module: which entry of the endpoints this API's address comes from
+        :param no_log: leave this API's calls out of the request log
         """
+        _ignored = sorted(_k for _k in self.DEPRECATED if kwargs.pop(_k, None) not in (None, '', False))
+        if _ignored:
+            warnings.warn('api.mark({}) does nothing and will be removed in the next minor version'.format(
+                ', '.join('{}=...'.format(_k) for _k in _ignored)), DeprecationWarning, stacklevel=2)
         self._func = ''
-        self._encrypt = encrypt
         self._module = module
-        self._keyword = {
-            **kwargs,
-            **{
-                'encrypt': encrypt,
-                'module': module,
-                'no_log': no_log,
-                'proto_handle': proto_handle,
-                'catch_response': catch_response
-            }
-        }
+        self._keyword = {**kwargs, 'module': module, 'no_log': no_log}
 
     @property
     def keyword(self):

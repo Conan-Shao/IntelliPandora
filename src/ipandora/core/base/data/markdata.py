@@ -29,18 +29,6 @@ class MarkData(object):
         return self.keyword.get('no_log', False)
 
     @property
-    def catch_response(self):
-        return self.keyword.get('catch_response', False)
-
-    @property
-    def encrypt(self):
-        return self.keyword.get('encrypt')
-
-    @property
-    def encrypt_data(self):
-        return self.keyword.get('encrypt_data')
-
-    @property
     def module(self):
         return self.keyword.get('module')
 

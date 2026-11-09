@@ -86,21 +86,18 @@ class EndPointPlugin(EndPointsInterface):
 - `-e` 只接受名字，不接受路径
 - 旧位置（装好的包目录里的 `conf/<env>.yaml`）仍然能读到，但会提示迁到项目目录
 
-## 测试执行参数全局管理 Runtime
+## 在代码里读配置：Runtime
+
+`Runtime` 按段给出合并后的配置（包默认值 → `conf/config.yaml` → `conf/<env>.yaml`），段名对应配置文件里的顶层键：
 
 ```python
-import pytest
-import os
 from ipandora.core.schedule.runtime import Runtime
 
-# 写入
-# config 为pytest的配置对象，其他框架可以同理自定义
-Runtime.settings = config.option.__dict__
-Runtime.Option.project_path = os.path.dirname(os.path.abspath(__file__))
-
-# 获取
-_project_path = Runtime.Option.project_path
-_os = Runtime.Ui.os
+Runtime.Http.read_timeout      # http.read_timeout
+Runtime.Web.base_url           # web.base_url
+Runtime.Ai.enabled             # ai.enabled
+Runtime.Option.env             # 这次运行的 -e 环境名，没有时为空字符串
+Runtime.settings               # 合并后的完整配置（dict），读别的键用它
 ```
 
 **配置是进程级懒缓存的** —— 首次读取后就记住了。测试里改过配置要还原，用 `reset`：
