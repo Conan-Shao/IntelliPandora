@@ -640,3 +640,17 @@ def test_the_bench_environment_is_license_checked_when_given(monkeypatch):
     assert '<summary>Android 对比作业专用（Python）' in sr.render(
         sr.assess('python', TODAY, bench_python='b'), TODAY.isoformat())
     assert 'Android 对比作业专用（Python）' not in sr.render(sr.assess('python', TODAY), TODAY.isoformat())
+
+
+def test_lock_upgrades_go_through_the_cooldown_in_every_lock():
+    # uv keeps what a lock already pins: without these flags nothing is ever upgraded, and
+    # dependabot -- the only other way -- edits ci.txt alone, against other packages' bounds
+    import update_locks
+    _base = update_locks.command('uv', ['setup.py'], ['ai'], 'ci.txt', '2026-10-26T00:00:00Z')
+    assert '--upgrade' not in _base and '--upgrade-package' not in _base
+    _all = update_locks.command('uv', ['setup.py'], ['ai'], 'ci.txt', '2026-10-26T00:00:00Z', upgrade=True)
+    assert _all[-1] == '--upgrade' and '--exclude-newer' in _all
+    _some = update_locks.command('uv', ['setup.py'], [], 'ci.txt', 'x', packages=['boto3', 'botocore'])
+    assert _some[-4:] == ['--upgrade-package', 'boto3', '--upgrade-package', 'botocore']
+    with pytest.raises(SystemExit):
+        update_locks.main(['--upgrade', '--upgrade-package', 'boto3'])
