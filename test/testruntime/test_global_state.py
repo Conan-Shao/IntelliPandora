@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-@Author: Shao Feng
+@Author: SHAO
 @File  : test_global_state.py
 @Time  : 2026-08-01
 """

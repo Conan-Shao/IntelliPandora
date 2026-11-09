@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-@Author: Shao Feng
+@Author: SHAO
 @File  : httpmodel.py
 @Time  : 2024-04-19
 """

@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-# @Author: Shao Feng
+# @Author: SHAO
 # @File  : cmd.py
 # @Time  : 2024-04-17
 import glob
