@@ -6,16 +6,15 @@ Block hardcoded credentials from being committed.
 Motivation: a username/password pair sat in core/schedule/runtime.py from the
 first public commit, and therefore shipped in every tagged release and every
 PyPI wheel -- 1.0.6 through 1.1.0 still carry it, and the repo is public, so
-neither deleting the lines nor rewriting history takes it back. Config-driven
-secrets (conf/config.yaml + AES via CryptoFactory) were already supported --
-they just were not used there.
+neither deleting the lines nor rewriting history takes it back. Reading
+secrets from the environment was already possible -- it just was not used there.
 
 What the 2026-11 audit found this check could not see:
 
   * the username. The field `user_name`, holding `ficus-ci`, leaked alongside
     the password and matched no pattern here, because only `password`-ish
     names were listed.
-  * key *files*. The framework generates its own AES key under a `BEGIN aes
+  * key *files*. The framework generated its own AES key (until CR25) under a `BEGIN aes
     KEY` header, and its own Fernet key as raw bytes with
     no header at all. The old private-key pattern required the literal words
     `PRIVATE KEY`, so both walked straight past -- as they did past
@@ -121,10 +120,9 @@ def main(argv: list) -> int:
                   file=sys.stderr)
             failed = True
     if failed:
-        print('\nPut secrets in conf/config.yaml (AES-encrypted, see CryptoFactory) '
-              'or an environment variable, then read them via Runtime.\n'
-              'A key file does not belong in the repo at all -- the framework '
-              'keeps its own under ~/.ipandora/crypto.\n'
+        print('\nRead secrets from an environment variable (or a conf/<env>.yaml that '
+              'is not committed), never from a file in the repo.\n'
+              'A key file does not belong in the repo at all.\n'
               'If the value is a deliberate test fixture, say so on the line: '
               '# pragma: allowlist secret', file=sys.stderr)
     return 1 if failed else 0
