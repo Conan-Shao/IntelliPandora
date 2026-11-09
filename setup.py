@@ -55,7 +55,6 @@ setup(
     name="intellipandora",
     version=version,
     author="SHAO",
-    author_email="just.shao.007@gmail.com",
     description=DESCRIPTION,
     long_description=LONG_DESCRIPTION,
     long_description_content_type="text/markdown",
