@@ -53,6 +53,26 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
 
+      # The system image, installed here with retries rather than by the
+      # emulator action: a download from Google's SDK repository sometimes
+      # arrives broken ("Error on ZipFile unknown archive"), sdkmanager only
+      # warns, and the emulator then fails to start -- a red run that says
+      # nothing about the code. The action finds the image installed and
+      # skips it. Same package, same repository, through the same sdkmanager.
+      - name: Install the emulator's system image
+        run: |
+          sdk="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          image="$ANDROID_HOME/system-images/android-34/google_apis/x86_64"
+          yes | "$sdk" --licenses > /dev/null || true
+          for attempt in 1 2 3; do
+            "$sdk" --install 'system-images;android-34;google_apis;x86_64' --channel=0 > /dev/null || true
+            [ -s "$image/system.img" ] && exit 0
+            echo "::warning::system image incomplete after attempt $attempt; retrying"
+            rm -rf "$image"
+            sleep 10
+          done
+          echo "::error::could not install the system image"; exit 1
+
       - name: Measure on an emulator
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
