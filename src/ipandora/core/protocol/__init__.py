@@ -15,6 +15,5 @@ PluginManager.init()
 class Api(object):
     http = Http()
     mark = Mark
-    # socket = Socket()
     # data object
     response = None  # type:HttpResponseInterface

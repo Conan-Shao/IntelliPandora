@@ -4,22 +4,18 @@
 @File  : runtime.py
 @Time  : 2024-04-19
 """
-import socket
 import threading
 from typing import Union, List
 from ipandora.common.dictutils import DictUtils
 from ipandora.common.stringaction import StringAction
-from ipandora.common.systeminfo import SystemInfo
 from ipandora.core.base.classwrap.classproperty import (ClassProperty, ClassPropertyMeta,
                                                         classproperty)
 from ipandora.core.engine.crypto.crypto import CryptoFactory
 from ipandora.core.schedule import config as _config
-from ipandora.utils.pathutils import PathUtils
 
 
 class Runtime(object):
     exc_info = ''
-    product = ''
     # package conf/config.yaml, then the project's -- see core/schedule/config.py
     settings = _config.load_base()  # type:dict
 
@@ -55,19 +51,6 @@ class Runtime(object):
                 # public name to its property setter instead of the memo slot
                 type.__setattr__(_section, _attr,
                                  list(_value) if isinstance(_value, list) else _value)
-
-    class User(metaclass=ClassPropertyMeta):
-        _user = ''
-
-        @classproperty
-        def user(self):
-            if not self._user:
-                self._user = SystemInfo().user
-            return self._user
-
-        @user.set
-        def user(self, value):
-            self._user = value
 
     class Http(metaclass=ClassPropertyMeta):
         """
@@ -358,23 +341,6 @@ class Runtime(object):
         def transport(self, value):
             self._transport = value
 
-    class Path(metaclass=ClassPropertyMeta):
-        _pandora_path = ''
-
-        @classproperty
-        def pandora_path(self):
-            if not self._pandora_path:
-                self._pandora_path = PathUtils().pandora_path
-            return self._pandora_path
-
-        @pandora_path.set
-        def pandora_path(self, value):
-            self._pandora_path = value
-
-    class Device(metaclass=ClassPropertyMeta):
-
-        ip = socket.gethostbyname(socket.gethostname())
-
     class Case(metaclass=ClassPropertyMeta):
         """
         Per-case step recording.
@@ -455,67 +421,21 @@ class Runtime(object):
             cls._local.case_list = []
 
     class Option(metaclass=ClassPropertyMeta):
-
-        _project_name = None
-
-        @classproperty
-        def project_name(self):
-            return self._project_name
-
-        @project_name.set
-        def project_name(self, v):
-            self._project_name = v
+        """
+        Per-run options. `env` is set by `ipandora run -e` / run(env=); the
+        rest are read from the settings. The old reporting platform's fields
+        (project_id, task_id, ros, upload_tag, tester...) went with it (CR25).
+        """
+        env = ''
 
         @classmethod
         def getMetaData(cls, option=None, default: Union[bool, str] = False):
             if option is None:
                 return default
             try:
-                # The Robot branch that used to come first read the option out
-                # of suite_config.metadata. It went with the Robot adapter.
-                if Runtime.Frame.is_pytest:
-                    return Runtime.settings.get(option, default)
-                else:
-                    return Runtime.settings.get(option, default)
+                return Runtime.settings.get(option, default)
             except (KeyError, TypeError, AttributeError):
-                pass
-            return default
-
-        @classproperty
-        def project_id(self):
-            return self.getMetaData(option='project_id') or self.getMetaData(option='pid')
-
-        @classproperty
-        def task_id(self):
-            return self.getMetaData(option='task_id') or self.getMetaData(option='tid')
-
-        @classproperty
-        def test_type(self):
-            return self.getMetaData(option='test_type') or self.getMetaData(option='tp')
-
-        @classproperty
-        def job_name(self):
-            return self.getMetaData(option='job_name')
-
-        @classproperty
-        def ros(self):
-            return self.getMetaData(option='ros')
-
-        @classproperty
-        def model(self):
-            return self.getMetaData(option='model')
-
-        @classproperty
-        def upload_tag(self):
-            return self.getMetaData(option='upload_tag')
-
-        @classproperty
-        def tester(self):
-            return self.getMetaData(option='tester')
-
-        @classproperty
-        def case_release(self):
-            return self.getMetaData(option='case_release')
+                return default
 
         @classproperty
         def no_log(self):
@@ -525,70 +445,6 @@ class Runtime(object):
         def report_detail(cls):
             return cls.getMetaData(option='upload_detail')
 
-        @classmethod
-        def browser(cls):
-            return str(cls.getMetaData(option='browser', default='chrome')) \
-                .capitalize()
-
-        @classmethod
-        def browser_executable_path(cls, default=''):
-            return str(cls.getMetaData(option='browser_executable_path', default=''))
-
-        @classmethod
-        def remote(cls):
-            return cls.getMetaData(option='remote', default='')
-
-
-    class Frame(metaclass=ClassPropertyMeta):
-
-        _is_pytest = False
-
-        _is_locust = False
-
-
-
-        @classproperty
-        def is_pytest(self):
-            return self._is_pytest
-
-        @is_pytest.set
-        def is_pytest(self, v):
-            self._is_pytest = v
-
-        @classproperty
-        def is_locust(self):
-            return self._is_locust
-
-        @is_locust.set
-        def is_locust(self, v):
-            self._is_locust = v
-
-    class Ui(metaclass=ClassPropertyMeta):
-        _platform = 'web'
-
-        @classproperty
-        def is_web(self):
-            return True
-
-        @classproperty
-        def is_android(self):
-            return False
-
-        @classproperty
-        def is_ios(self):
-            return False
-
-        @classproperty
-        def is_mobile(self):
-            return self.is_ios or self.is_android
-
-        @classproperty
-        def platform(self):
-            return self._platform or 'ui'
-
-        @platform.set
-        def platform(self, v: str):
-            self._platform = v.lower()
 
 def _snapshot_config_defaults():
     """

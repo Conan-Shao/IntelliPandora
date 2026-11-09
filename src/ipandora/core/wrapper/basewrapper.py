@@ -5,7 +5,6 @@
 @Time  : 2024-04-19
 """
 from ipandora.core.base.data.markdata import MarkData
-# from pandora.core.initial.encrypt.EncryptManager import EncryptManager
 from ipandora.core.plugin import PluginManager
 
 
@@ -55,15 +54,6 @@ class EndPointApiProxy(object):
                         _endpoint = _e_ep
                         break
 
-        # encrypt endpoints
-        # if _endpoint:
-        #     _e = EncryptManager.encrypt(variable_name='ENDPOINTS',
-        #                                 variable_value=_endpoint)
-        #
-        #     _endpoint = _e if _e else _endpoint
-
-        # if not _endpoint:
-        #     raise ValueError('can not get endpoint config in variables file')
         if _endpoint is None:
             _endpoint = {}
         return _endpoint

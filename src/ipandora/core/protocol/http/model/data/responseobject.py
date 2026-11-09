@@ -4,19 +4,19 @@
 @File  : responseobject.py
 @Time  : 2024-04-19
 """
+import logging
 import time
 from abc import ABCMeta, abstractmethod
-from copy import deepcopy
-from socket import socket as sc
 from typing import Union, Optional
 from requests import Response
 
 from ipandora.core.base.data.markdata import MarkData
-from ipandora.core.base.loglib.log import Log
 from ipandora.core.protocol.http.model.data.requestobject import RequestObject
 from ipandora.core.protocol.http.model.handler.responsehandler import ResponseHandler
 from ipandora.core.protocol.http.transport import translate_error
 from ipandora.core.schedule.runtime import Runtime
+
+_logger = logging.getLogger('ipandora.http')
 
 R = Union[Response, bytes]
 
@@ -35,7 +35,7 @@ def _as_text(body):
 
 class PandoraRequest(metaclass=ABCMeta):
     AUTHENTICATED = False
-    """Whether identities apply (HTTP). A socket has no headers to carry a credential."""
+    """Whether identities apply to this kind of request."""
 
     def __init__(self, request_object: RequestObject = None):
         self._request_object = request_object
@@ -182,23 +182,17 @@ class NiceRequest(PandoraRequest):
     AUTHENTICATED = True
 
     def log(self):
-        _m = 'red' if self.response.status_code < 200 or \
-                      self.response.status_code > 400 else 'normal'
-        _msg = "\n[{}]\t\t===>\t\t[{}]\n".format(self.response.status_code,
-                                                 self.request_object.url)
-        _msg += "[method]\t===>\t\t{}\n".format(self.request_object.method)
-
-        _log_params = {**self.request_object.kwargs,
-                       **{'headers': deepcopy(self.response.request.headers)}}
-        for k, v in _log_params.items():
-            if len(k) > 5:
-                _msg += "[{}]\t===>\t\t{}\n".format(k, v)
-            else:
-                _msg += "[{}]\t\t===>\t\t{}\n".format(k, v)
-
-        _msg += "[response]\t===>\t\t{}\n".format(self.response.text)
-        # print(_msg)
-        getattr(Log, _m)(msg=_msg)
+        """
+        One INFO line per call, redacted like the report's evidence (CR25):
+        it printed every header, cookie and token as sent, so a project with
+        pytest's log_level=INFO put them in the failure output of its CI
+        logs. No colour codes either -- they are noise in a CI log.
+        """
+        from ipandora.core.report.redact import redact, redact_text
+        _params = {**self.request_object.kwargs, 'headers': dict(self.response.request.headers)}
+        _logger.info('%s %s -> %s %s | response %s', self.request_object.method.upper(),
+                     redact_text(str(self.request_object.url)), self.response.status_code,
+                     redact(_params), redact_text(self.response.text[:2000]))
 
     def set_step(self):
         if Runtime.Option.report_detail():
@@ -259,44 +253,6 @@ class NiceRequest(PandoraRequest):
         return ResponseHandler().inject(response=self.response, content=self.handle())
 
 
-class SocketRequest(PandoraRequest):
-
-    def set_step(self):
-        pass
-
-    def build(self):
-        return self.handle()
-        # return self.response
-
-    def handle(self):
-        _response = SocketResponseObject(
-            sock=self.request_object.option.obj,
-            mark=self.request_object.mark
-        )
-
-        from ipandora.core.plugin.pluginmanager import PluginManager
-        PluginManager.run('socketResponse', response=_response)
-        return _response.content or self.response
-
-    def log(self):
-        pass
-
-    def handle_response(self):
-        _socket_obj = self.request_object.option.obj
-        _request_handle = getattr(_socket_obj, self.request_object.method)
-
-        # todo there aren't valid way to handler response message
-        # _response_handle = getattr(_socket_obj, 'recv')
-
-        self.response = _request_handle(
-            *self.request_object.args, **self.request_object.kwargs)
-
-        self.set_step()
-
-        # make sure need to print request log
-        self.do_log()
-
-
 class ResponseObject(object):
 
     def __init__(self, response: R = None, mark: MarkData = None, content=None,
@@ -326,27 +282,3 @@ class ResponseObject(object):
     @property
     def request(self):
         return self._request
-
-
-class SocketResponseObject(object):
-
-    def __init__(self, sock: sc = None, mark: MarkData = None):
-        self._socket = sock
-        self._mark = mark
-        self._content = None
-
-    @property
-    def socket(self):
-        return self._socket
-
-    @property
-    def mark(self):
-        return self._mark
-
-    @property
-    def content(self):
-        return self._content
-
-    @content.setter
-    def content(self, content):
-        self._content = content
