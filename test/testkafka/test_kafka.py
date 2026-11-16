@@ -141,10 +141,13 @@ class TestTracing:
                                                                                    monkeypatch):
         monkeypatch.setattr(tracing, '_settings', lambda: {'enabled': True})
         _t = topic('traced')
-        _c = kafka.consumer({'bootstrap.servers': cluster, **QUIET}, topics=[_t])
         _p = kafka.producer({'bootstrap.servers': cluster, **QUIET})
         _p.produce(_t, key='A1', value='v')
         _p.flush(10)
+        # the consumer after the topic exists: one subscribed before it is
+        # created reads a passing UNKNOWN_TOPIC_OR_PART, recorded as itself
+        # with no trace, and the count below came out three now and then
+        _c = kafka.consumer({'bootstrap.servers': cluster, **QUIET}, topics=[_t])
         _got = kafka.received(_c, within=15)
         assert _got.ok, _got.expr
         _sent = dict(_got.message.headers())['traceparent'].decode()
