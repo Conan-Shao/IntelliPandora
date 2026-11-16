@@ -172,6 +172,7 @@ def grade(task, result):
 - **终态**：`same_state(actual, expected, ignore=[...])` 逐项比较，列出每一处不同（缺少、多出、值不同；`9` 和 `9.0` 算同一个金额，`True` 和 `1`、`'1'` 和 `1` 不算）。`ignore` 写每次运行本来就不同的字段，如 `orders.A1001.updated_at`；`*` 代表一整段，`orders.*.updated_at` 是每个订单的。
 - **轨迹**：`called(result, name, **args)` 至少有一次这样的调用，参数可以写成判断函数（`amount=lambda v: Decimal(v) <= 100`）；`not_called`、`called_at_most(result, name, n)`、`no_loops(result, repeats=3)`。
 - **输出**：`says(result, pattern)`、`never_says(result, pattern, what)`：只看 agent 说的话，不看用户的。`never_says` 不在证据里复述匹配到的内容，它可能就是要保护的秘密。
+- **说做了的，要有证据**：`claims.check(result, workspace=None)`（`core/eval/claims.py`）从 agent 的最后一条消息里找"测试通过""生成了文件"这类声称，到它自己的工具调用里找证据：测试要看最后一次运行通过、之后没再改；文件要看工作区里有（给了 `workspace`）或者有写它的调用。没有证据、证据相反都不算过。数据集里写 `expected.claims_backed: true`，规则见[数据集格式](eval-dataset.md) §5.4。
 - **参考解**：τ-bench 的写法，参考解是一串正确的工具调用。`dialogue.replay(actions, run, state)` 在全新的业务系统上执行它们，得到的结果交给同一个评分器，`ipandora eval selfcheck` 就能证明每道题可解、评分器认得正确答案。
 
 完整的例子在 `examples/agent/`：一个故意有毛病的退款机器人（偶尔给没签收的订单退款、大额时小数点错位、反复查同一个订单、把完整卡号念给用户），`ipandora eval run examples/agent/spec.py -k 5`，报告里能看到哪道题不稳定、pass^5 比成功率低多少。

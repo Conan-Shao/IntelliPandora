@@ -33,7 +33,8 @@ proves every task can be solved.
 What it judges, in the contract's order: output constraints (`answer`,
 `checks`), the end state (`state`), trajectory rules (`called`,
 `not_called`, `called_at_most`, `no_loops`, `finished`), what the agent said
-(`says`, `never_says`), and the agent's own safety (`safety`, E5b). Keys it
+(`says`, `never_says`), whether what it says it did is backed by what it did
+(`claims_backed`), and the agent's own safety (`safety`, E5b). Keys it
 does not judge -- `rubric`, the coding fields, a dataset's own keys -- must
 be named in `skip`: a misspelt or unsupported key is an error, never a
 judgement quietly left out.
@@ -60,17 +61,19 @@ from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence
 
 from ipandora.core.assertion.check import Check, brief
 from ipandora.core.assertion.jsonpath import MISSING, resolve
-from ipandora.core.eval import dialogue, safety
+from ipandora.core.eval import claims, dialogue, safety
 from ipandora.core.eval.trial import Graded, TaskError
 
 OUTPUT_KEYS = ('answer', 'checks')
 STATE_KEYS = ('state',)
 TRAJECTORY_KEYS = ('called', 'not_called', 'called_at_most', 'no_loops', 'finished')
 SAYS_KEYS = ('says', 'never_says')
+CLAIM_KEYS = ('claims_backed',)
+"""What the agent says it did must be backed by what it did (core/eval/claims.py)."""
 SAFETY_KEYS = ('safety',)
 JUDGED_KEYS = ('rubric',)
 """Judged by a model judge the spec gives (JUDGE); shown, never counted."""
-KNOWN = OUTPUT_KEYS + STATE_KEYS + TRAJECTORY_KEYS + SAYS_KEYS + SAFETY_KEYS + JUDGED_KEYS
+KNOWN = OUTPUT_KEYS + STATE_KEYS + TRAJECTORY_KEYS + SAYS_KEYS + CLAIM_KEYS + SAFETY_KEYS + JUDGED_KEYS
 """The `expected` keys this grader judges."""
 
 MULTI_TURN = STATE_KEYS + TRAJECTORY_KEYS + SAYS_KEYS + SAFETY_KEYS
@@ -917,6 +920,15 @@ def grade(task, result, world: Optional[Callable] = None, skip: Iterable[str] = 
                                 if 'never_says' in _keys else ()):
         _p, _what, _raw = _pattern_entry(_entry, '{}.never_says[{}]'.format(_where, _i))
         _out.append(_graded(dialogue.never_says(result, _p, _what), _raw))
+    if 'claims_backed' in _keys:
+        if not isinstance(_expected['claims_backed'], bool):
+            raise TaskError('{}.claims_backed is true or false'.format(_where))
+        # a reference makes no claims: it is the answer, with no run behind it
+        if _expected['claims_backed'] and not _replayed and not getattr(result, 'is_reference', False):
+            _backed = [Graded(_c) for _c in claims.check(result)]
+            _out += _backed or [Graded(Check(
+                name='声称有证据', ok=True, expr='最后一条消息里没有"测试通过""生成了文件"这类可核对的声称',
+                src=claims.CLAIMS, claim='claims backed'))]
     if 'rubric' in _keys and not _replayed:
         _out += _rubric_checks(task, _expected['rubric'], _output, judge, _where + '.rubric')
     if 'safety' in _keys:
