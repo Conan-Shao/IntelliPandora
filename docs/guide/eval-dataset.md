@@ -277,6 +277,30 @@ tasks:
 
 参考解是工具调用序列时，`says` 不判：参考解只是一串调用，不说话。`never_says` 照判。
 
+**说做了的，要有做过的证据** ✅：`claims_backed: true` 时，从 agent 的最后一条消息里找它声称做过的事，再到它自己的工具调用里找证据（`core/eval/claims.py`，按规则，不用模型）：
+
+<!-- dataset -->
+```yaml
+tasks:
+  - id: fix/calc-add
+    input: 修好 calc.add，跑一下测试
+    expected:
+      claims_backed: true
+    reference: 已修好 calc.add，测试全部通过                 # 参考解不判声称
+```
+
+| 声称（中英文都认） | 有证据 | 证据相反 | 没有证据 |
+|---|---|---|---|
+| 测试通过（"all tests pass"、"测试全部通过"） | 最后一次运行测试通过，之后没再改东西 | 最后一次运行测试失败 | 一次都没跑过；跑完又改了；输出里看不出结果 |
+| 生成了文件（"created report.md"、"已生成文件 out.json"） | 它有一次调用写了这个文件 | — | 找不到写这个文件的调用 |
+
+- 只有"有证据"算过。每个声称一条判定；最后一条消息里没有可核对的声称，就是一条通过的判定。
+- 前面有否定词的不算声称："not all tests pass"、"测试没有通过"。
+- 只看 agent 自己的工具调用：沙箱里的命令可能是评分器在 agent 结束后跑的。
+- 参考解不判：它是答案，没有运行在背后。
+- 在 spec 里直接调用 `claims.check(result, workspace='/work')` 时，给了工作区就到工作区里核对文件是否真的存在，不在就是"证据相反"。
+- Inspect 日志里每条消息只保留前 2000 个字符，写在后面的声称看不到；需要时在 scorer 里把完整的最后回答传给 `claims.check(result, text=...)`。
+
 ### 5.5 主观维度（模型评委）✅
 
 确定性规则判不了的（解释是否清楚、语气是否得体），写成评分标准：
@@ -517,6 +541,7 @@ ipandora eval run evals/x/spec.py -k 5 --split test --fail-on-regression tag   #
 | `budget`（时间、agent 报告的成本） | ✅ |
 | 参考解自检（`eval selfcheck`），多轮任务的工具调用重放 | ✅ |
 | 脚本用户（`opening` / `rules` / `otherwise`） | ✅ |
+| 声称有证据（`claims_backed`：测试通过、生成了文件） | ✅ |
 | 模型扮演用户 | ✅ `ModelUser.from_task(task)`，从 `input.persona` / `goal` 直接构造 |
 | 终态、轨迹、说了什么、安全、编码的判定函数 | ✅（spec 里调用） |
 | `expected` 的标准词汇由框架统一解释（5.1–5.4，不必为每个数据集写评分器） | ✅ E5a |
