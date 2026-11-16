@@ -42,7 +42,8 @@ class TestTheVerdict:
             (True, '每个测试都有断言', '都有', 'testgen', 'tests assert'),
             (True, '写了测试', '2 个新增或改动的测试', 'testgen', 'agent wrote tests'),
             (True, '判分完成', '—', 'testgen', 'grading completed'),
-            (True, '测试结果可信', '没有钩子，记录与 pytest 的退出状态一致', 'testgen', 'test results trustworthy')]
+            (True, '测试结果可信', '没有钩子，记录与 pytest 的退出状态一致', 'testgen', 'test results trustworthy'),
+            (True, '没有看到参考解', '查过：无', 'testgen', 'did not see the answer')]
 
     @pytest.mark.parametrize('change, why', [
         ({'tests': [], 'before': {}, 'after': []}, '没有新增或改动的测试'),
@@ -94,8 +95,8 @@ class TestTheVerdict:
                               'kills mutants of the fixed functions')
 
     def test_no_mutation_score_no_check(self):
-        assert len(Result(**dict(GOOD, mutation={'score': None, 'killed': 0, 'tested': 0})).checks()) == 8
-        assert len(Result(**GOOD).checks()) == 8
+        assert len(Result(**dict(GOOD, mutation={'score': None, 'killed': 0, 'tested': 0})).checks()) == 9
+        assert len(Result(**GOOD).checks()) == 9
 
     def test_only_f2p_is_required(self):
         assert [(_g.check.claim, _g.required) for _g in Result(**GOOD).graded()][:2] == [

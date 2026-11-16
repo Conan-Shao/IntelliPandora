@@ -1,3 +1,7 @@
+Unreleased
+==============
+* add (eval, testgen): the F→P grader checks whether the agent saw the answer, before putting anything back. One of the task's hidden files in the workspace (named fix.patch / reference_test.patch, or with the same text), or the task's canary in a file the agent changed or in its transcript (`--transcript`), and the run is not F→P: failure reason `saw_answer`. A canary comes from `testgen.canary()`, put in a comment in the hidden files or in task.yaml's new optional `canary` field; one in issue.md is refused. Tests repeating most of the reference's distinctive lines are only flagged (`copied_reference`), never failed. `f2p-selfcheck` grades the reference without the check and adds two known answers: the fix left in the workspace, and a test holding the canary
+
 v1.12.1
 ==============
 * change (packaging): the package's author is SHAO, with no e-mail address, on PyPI and in the source file headers; utils/pathutils.py loses a leftover `__main__` block that pointed at a developer's home directory

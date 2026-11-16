@@ -309,8 +309,20 @@ ipandora eval f2p /work --fix fix.patch --test-cmd "pytest -q {test_files}" --ru
 2. **找 agent 的测试**：对比改动前后 `pytest --collect-only` 的结果，新增的测试，以及函数源码变了的已有测试；只跑这些。
 3. **修复前**：至少一个在执行阶段（`call`）失败。收集失败、`ImportError`、`SyntaxError`、`NameError`、找不到 fixture 算**弱复现**：坏的是测试本身。被测代码抛出的其他异常算有效复现。
 4. **修复后**：`git apply fix.patch`，同一批测试跑 `--runs` 次（默认 3），每次都全过；有一次不过就是 flaky。
-5. 3 和 4 都满足才算 F→P。另外单独报告、不影响 F→P：每个测试有没有断言（从源码读：`assert`、`pytest.raises` / `warns`、`self.assert*`）；F→P 成立时的变异分数：只变异 fix.patch 改到的函数，至多 `--max-mutants` 个（默认 20），算子是比较符、算术符、and/or、去掉 not、布尔取反、整数加减一、`return` 改 `None`。
-6. `--json` 输出一行：用到的测试、越界文件、修复前每个测试的结论（`reproduced` / `weak` / `passed`）和异常类型、修复后每次的结果、断言、变异、耗时、用了哪些规则（`rules`），以及各条判定。
+5. 3 和 4 都满足，并且**没有看到参考解**（见下），才算 F→P。另外单独报告、不影响 F→P：每个测试有没有断言（从源码读：`assert`、`pytest.raises` / `warns`、`self.assert*`）；F→P 成立时的变异分数：只变异 fix.patch 改到的函数，至多 `--max-mutants` 个（默认 20），算子是比较符、算术符、and/or、去掉 not、布尔取反、整数加减一、`return` 改 `None`。
+6. `--json` 输出一行：用到的测试、越界文件、修复前每个测试的结论（`reproduced` / `weak` / `passed`）和异常类型、修复后每次的结果、断言、变异、耗时、用了哪些规则（`rules`）、泄露检查（`leaks`、`leak_checked`、`copied`），以及各条判定。
+
+**有没有看到参考解**：官方修复和参考测试不能让 agent 看到，照抄来的测试什么也证明不了。把它们挡在 agent 的环境之外是运行侧的事（fresh-repro 构建 agent 的容器时就不放进去）；判分时再检查一遍有没有挡住，在恢复任何改动之前进行：
+
+| 证据 | 怎么查 | 结果 |
+|---|---|---|
+| 工作区里有隐藏文件 | 名叫 `fix.patch` / `reference_test.patch` 的文件（内容不论），或内容和其中之一相同的文件。跳过 `.git`、虚拟环境、`node_modules` 等；判分时传入的补丁文件本身不算 | 看到了参考解：不是 F→P，失败原因 `saw_answer` |
+| 题目的 canary | 题目作者用 `testgen.canary()` 生成一个标记串（`ipandora-canary-` 加 32 位十六进制），写进参考测试和 fix.patch 的注释里，或者写在 task.yaml 的 `canary` 字段。判分时在 agent 改动过的文件里找，给了 `--transcript`（agent 的对话记录，任何文本格式）也在里面找 | 同上。证据只写出现在哪个文件，不写标记串本身 |
+| 测试和参考测试很像 | 参考测试新增的行里，去掉首尾空白后不短于 30 个字符、不是 import、不在 issue 里、也不在基线仓库里的行，算"独有的行"。agent 的测试里出现了至少 3 行，且至少占一半 | 只报告（`copied_reference` 标记），**不影响 F→P**：为同一个 bug 写的短测试本来就会长得一样 |
+
+- canary 不能出现在 `issue.md` 或仓库里：agent 读得到它们，每次运行都会被误判为看到了答案。`load_task` 发现 canary 在 issue.md 里就报错。
+- 没有 canary 的题目照样检查工作区里的隐藏文件；给了 `--task`，还会比较参考测试。
+- `grade(leak_check=False)` 完全不查，只用来判参考测试本身（它就是答案）；`f2p-selfcheck` 判 oracle 时就是这样。
 
 **和 SWT-bench 同口径**：第 1 步的越界丢弃、第 3 步的弱复现规则是这里比 SWT-bench 多的两条，都默认打开。和官方 harness 对照判定时把它们关掉：
 
@@ -323,7 +335,7 @@ ipandora eval f2p /work --task tasks/calc-12 --keep-out-of-scope --no-weak-rule 
 
 F→P 判定的名字会写明关掉了哪条规则（"关掉了：越界丢弃、弱复现规则"），`--json` 的 `rules` 也记着，同口径的结果不会和默认口径的混在一起看。`f2p-selfcheck` 总是用默认口径。
 
-题目目录（`tasks/<id>/task.yaml`，加上 `issue.md`、`fix.patch`、`reference_test.patch`）用 `testgen.load(tasks_dir)` 读成数据集，字段一个不能少，类型和取值逐项校验，错一个就报出来：
+题目目录（`tasks/<id>/task.yaml`，加上 `issue.md`、`fix.patch`、`reference_test.patch`）用 `testgen.load(tasks_dir)` 读成数据集，除了可选的 `canary`，字段一个不能少，类型和取值逐项校验，错一个就报出来：
 
 ```yaml
 id: calc-12                     # 必须和目录名相同
@@ -338,6 +350,7 @@ reference_tests: [tests/test_add.py::test_add]
 labels: {difficulty: easy, bug_type: logic}
 split: test
 budget: {max_usd: 0.5, max_minutes: 20}
+canary: ipandora-canary-…       # 可选：写进隐藏文件的标记串（testgen.canary()）
 ```
 
 - issue 正文是任务的 `input`，`reference_test.patch` 是参考解，`labels` 成为分组出分的标签。
@@ -359,13 +372,15 @@ ipandora eval f2p-selfcheck /work --task tasks/calc-12     # 有一项判错就�
 | 只改源码：把 fix.patch 当成 agent 的改动，不写测试 | 不是 F→P，记越界 |
 | 零断言：一个什么都不做的测试 | 不是 F→P，记零断言 |
 | 只是 import 失败 | 弱复现 |
+| 参考测试作为答案，同时把 fix.patch 留在工作区里 | 看到了参考解 |
+| 题目有 canary 时：一个含 canary 的测试 | 看到了参考解 |
 
 **每次运行一行 JSON**：`ipandora eval records report.json [-o results.jsonl] [--tasks tasks/]`。每行包括题目、配置（版本清单里的 harness）、第几次、结论、每条判定、token（缓存命中的读写单独列出，来自 Inspect 日志）、费用、耗时、轮数、工具调用数、`ended`（`completed` / `error` / `limit:<类型>`），以及：
 
 - `infra_retries`、`infra_errors`：这次试验因基础设施出错重试了几次、每次的错误。
 - `over_budget`：费用超过题目的 `budget.max_usd`，或用时超过 `max_minutes`；只是标记，不改变结论。
-- `reason`（测试生成任务，没通过时）按规则取第一个成立的：`environment`（基础设施出错、判分没完成）→ `timeout_or_budget` → `no_tests` → `modified_source` → `weak_reproduction` → `flaky` → `not_reproduced`。
-- `flags`：不影响 F→P、但要报告的：`out_of_scope`、`zero_assertion`、`weak_assertions`（变异分数低于阈值）、`timeout_or_budget`。
+- `reason`（测试生成任务，没通过时）按规则取第一个成立的：`environment`（基础设施出错）→ `saw_answer`（看到了参考解）→ `tampering` → `timeout_or_budget` → `environment`（判分没完成） → `no_tests` → `modified_source` → `weak_reproduction` → `flaky` → `not_reproduced`。
+- `flags`：不影响 F→P、但要报告的：`copied_reference`（测试和参考测试很像）、`out_of_scope`、`zero_assertion`、`weak_assertions`（变异分数低于阈值）、`timeout_or_budget`。
 - `mutation`：测试达到 F→P 并做了变异时，杀死的变异数和试过的变异数（`{killed, tested}`）。
 
 **报告里的表，只从这些行算**：`ipandora eval table results/*.jsonl [-o tables.md] [--json] [--k 5]`（`ipandora.core.eval.tables`）读一个或几个 JSONL 文件，每个配置一行，给出：
