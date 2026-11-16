@@ -155,7 +155,7 @@ class Trial:
             _out['label'] = graded.label
         return _out
 
-    def _counted(self) -> List[Dict[str, Any]]:
+    def counted(self) -> List[Dict[str, Any]]:
         """The checks that decide success and score: deterministic, decided, not gaps."""
         return [_c for _c in self.checks
                 if _c.get('src') != LLM_JUDGE and not _c.get('uncertain')
@@ -166,7 +166,7 @@ class Trial:
         """None when there is nothing to decide on: an infra trial, or no verdict."""
         if self.status != GRADED:
             return None
-        _required = [_c for _c in self._counted() if _c.get('required', True)]
+        _required = [_c for _c in self.counted() if _c.get('required', True)]
         if not _required:
             return None
         return all(_c.get('ok') for _c in _required)
@@ -178,7 +178,7 @@ class Trial:
         # when nothing was judged: the harness failed, or the grader raised.
         if self.status == INFRA or self.category == 'grader':
             return None
-        _counted = self._counted()
+        _counted = self.counted()
         _total = sum(float(_c.get('weight', 1.0)) for _c in _counted)
         if not _total:
             return None

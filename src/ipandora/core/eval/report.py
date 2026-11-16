@@ -16,6 +16,7 @@ from dataclasses import replace
 from datetime import datetime
 from typing import Any, Dict, Optional
 
+from ipandora.core.eval import aspects
 from ipandora.core.eval.run import CATEGORY_LABEL, EvalRun
 from ipandora.core.eval.stats import BETTER, INDISTINGUISHABLE, WORSE
 
@@ -91,6 +92,7 @@ def context(run: EvalRun, comparison: Optional[Dict[str, Any]] = None,
         'failed_total': len(_failed), 'selfcheck': run.selfcheck, 'anchors': _anchors,
         'generated': datetime.now().strftime('%Y-%m-%d %H:%M:%S'), 'pct': _pct,
         'category_label': CATEGORY_LABEL,
+        'aspects': aspects.summary(run.trials), 'aspect_of': aspects.of, 'aspect_label': aspects.LABEL,
         'gate': (gate or {}).get('gate', ''), 'gate_reasons': (gate or {}).get('reasons') or [],
         'saturation_sentence': (gate or {}).get('saturation_sentence', ''),
     }
@@ -146,7 +148,7 @@ def to_dict(run: EvalRun, comparison: Optional[Dict[str, Any]] = None,
             gate: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """report.json for an evaluation: the run, plus the verdict, the comparison and the gate."""
     _out = redacted(run).to_dict()
-    _out.update({'view': 'eval', 'verdict': verdict(run, comparison),
+    _out.update({'view': 'eval', 'verdict': verdict(run, comparison), 'aspects': aspects.summary(run.trials),
                  'comparison': comparison or {}, 'gate': gate or {}})
     return _out
 

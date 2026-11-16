@@ -139,6 +139,26 @@
 </section>
 {%- endif %}
 
+{%- if aspects.rates %}
+<section class="card" aria-labelledby="aspects">
+  <div class="row"><h2 id="aspects">按方面</h2><span class="sub">答案：输出对不对；过程：怎么做的（调用、声称、越界、开销）；产物：留下了什么（终态、代码、用例）。只算决定成功的判定</span></div>
+  <div class="tiles" style="margin-top:12px">
+    {%- for key in ['answer', 'process', 'artifact'] if key in aspects.rates %}{% set a = aspects.rates[key] %}
+    <div class="tile"><span class="k">{{ a.label }}</span><span class="v"><b>{{ pct(a.rate) }}</b></span><span class="d">{{ a.trials }} 次试验里 {{ a.held }} 次成立</span>{% if a.interval %}<span class="s">95% 区间 {{ pct(a.interval[0]) }} – {{ pct(a.interval[1]) }}</span>{% endif %}</div>
+    {%- endfor %}
+  </div>
+  {%- for key, title in [('right_answer_bad_process', '答对但过程违规'), ('good_process_bad_artifact', '过程对但产物不可用')] if aspects[key] %}
+  <h3 style="margin-top:16px">{{ title }} <span class="sub">{{ aspects[key]|length }} 次</span></h3>
+  <div class="scroll" style="margin-top:8px">
+    <table class="t">
+      <thead><tr><th scope="col">任务</th><th scope="col">试验</th><th scope="col">不成立的判定</th></tr></thead>
+      <tbody>{% for r in aspects[key][:50] %}<tr><td><a href="#task-{{ r.task_id }}" class="mono">{{ r.task_id }}</a></td><td class="fx">第 {{ r.index + 1 }} 次</td><td>{{ r.failed|join('；') }}</td></tr>{% endfor %}</tbody>
+    </table>
+  </div>
+  {%- endfor %}
+</section>
+{%- endif %}
+
 {%- if by_category %}
 <section class="card" aria-labelledby="cats">
   <div class="row"><h2 id="cats">没有成功的试验 · 按归因</h2><span class="sub">规则能分的先分；分不了的是"待人工阅读"，附轨迹</span></div>
@@ -186,9 +206,9 @@
       {%- set jud = t.checks|selectattr('src', 'equalto', 'llm_judge')|list %}
       {%- if det %}
       <div><h3>判定</h3>
-        <table class="checks" style="margin-top:8px"><thead><tr><th scope="col">结果</th><th scope="col">判定</th><th scope="col">实际</th><th scope="col">权重</th></tr></thead><tbody>
+        <table class="checks" style="margin-top:8px"><thead><tr><th scope="col">结果</th><th scope="col">方面</th><th scope="col">判定</th><th scope="col">实际</th><th scope="col">权重</th></tr></thead><tbody>
         {%- for c in det|sort(attribute='ok') %}
-        <tr class="{{ 'ok' if c.ok else 'bad' }}"><td class="r">{{ '成立' if c.ok else '不成立' }}</td><td class="e">{{ c.name }}{% if not c.required %}<span class="sub">（非必需）</span>{% endif %}</td><td class="e">{{ c.expr or '—' }}</td><td class="s">{{ '%g'|format(c.weight) }}</td></tr>
+        <tr class="{{ 'ok' if c.ok else 'bad' }}"><td class="r">{{ '成立' if c.ok else '不成立' }}</td><td class="s">{{ aspect_label.get(aspect_of(c), '—') }}</td><td class="e">{{ c.name }}{% if not c.required %}<span class="sub">（非必需）</span>{% endif %}</td><td class="e">{{ c.expr or '—' }}</td><td class="s">{{ '%g'|format(c.weight) }}</td></tr>
         {%- endfor %}
         </tbody></table></div>
       {%- endif %}
