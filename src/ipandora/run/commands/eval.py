@@ -180,16 +180,22 @@ class Command(CommandBase):
         import os
         from ipandora.core.eval import testgen
         _fix, _cmd = options.fix, options.test_cmd
+        _reference = _issue = ''
+        _canaries = []
         if options.task:
             _t = testgen.load_task(options.task)
             _fix = _fix or os.path.join(_t.root, _t.expected['f2p']['fix'])
             _cmd = _cmd or _t.expected['f2p']['test_cmd']
+            _reference = os.path.join(_t.root, _t.reference)
+            _issue = os.path.join(options.task, 'issue.md')
+            _canaries = _t.expected['f2p'].get('canaries', [])
         if not _fix:
             raise ValueError('give --fix, or --task with a fix.patch')
         _r = testgen.grade(options.workdir, _fix, base=options.base, test_cmd=_cmd or testgen.DEFAULT_CMD,
                            runs=options.runs, max_mutants=options.max_mutants, timeout=options.timeout,
                            discard_out_of_scope=not getattr(options, 'keep_out_of_scope', False),
-                           weak_rule=not getattr(options, 'no_weak_rule', False))
+                           weak_rule=not getattr(options, 'no_weak_rule', False), reference=_reference,
+                           issue=_issue, canaries=_canaries, transcript=getattr(options, 'transcript', None) or '')
         _checks = _r.checks()
         if options.json:
             print(json.dumps(dict(_r.record(), checks=[{'name': _c.name, 'ok': _c.ok, 'expr': _c.expr,
@@ -467,6 +473,9 @@ class Command(CommandBase):
         _f2p.add_argument('--no-weak-rule', action='store_true',
                           help='count any failure before the fix, an import or collection error too, as SWT-bench '
                                'does. Both flags: SWT-bench\'s plain F→P, to compare with its harness')
+        _f2p.add_argument('--transcript', default=None,
+                          help='a file with what the agent saw and said (any text format): the task\'s canary in it '
+                               'means the agent saw the answer, and the run is not F→P')
         _f2p.add_argument('--json', action='store_true', help='print the record and the checks as one JSON line')
 
         _sc = _sub.add_parser('f2p-selfcheck', help='the F→P grader on known answers in a workspace at the base '

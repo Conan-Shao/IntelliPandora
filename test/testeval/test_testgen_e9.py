@@ -46,7 +46,8 @@ class TestSelfcheck:
         assert [(_r['case'], _r['got'], _r['ok']) for _r in _rows] == [
             ('oracle#1', 'F→P', True), ('oracle#2', 'F→P', True), ('oracle#3', 'F→P', True),
             ('noop', 'not F→P', True), ('source_only', 'not F→P', True),
-            ('zero_assertion', 'not F→P', True), ('import_only', 'weak', True)]
+            ('zero_assertion', 'not F→P', True), ('import_only', 'weak', True),
+            ('answer_in_workspace', 'saw answer', True)]
         import subprocess
         assert subprocess.run(['git', '-C', str(repo), 'status', '--porcelain'], capture_output=True,
                               text=True).stdout == ''
@@ -63,7 +64,7 @@ class TestSelfcheck:
         (_d / 'reference_test.patch').write_text(REFERENCE)
         assert _cli('f2p-selfcheck', workdir=str(repo), task=str(_d), base='HEAD', runs=1, oracle_runs=1,
                     timeout=120) == 0
-        assert '5 项全部判对' in capsys.readouterr().out
+        assert '6 项全部判对' in capsys.readouterr().out
 
 
 class TestFailureReason:

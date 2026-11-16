@@ -448,6 +448,162 @@ def classify(row: Dict[str, Any], workdir: str = '', weak_rule: bool = True) -> 
     return 'weak'
 
 
+# -- did the agent see the answer? ----------------------------------------------------------------------
+#
+# The official fix and the reference tests must never reach the agent: a test
+# copied from them proves nothing about the agent. Keeping them out is the
+# harness's job (fresh-repro builds the agent's container without them); this
+# is the check that it worked, made when the run is graded. Hard evidence --
+# one of those files in the workspace, or a task's canary in what the agent
+# wrote or saw -- means the run saw the answer, and it is not F→P whatever its
+# tests do. Resemblance is weaker: a short test written for the same bug
+# converges on the same lines, so tests sharing many of the reference's
+# distinctive lines are reported (`copied`), never failed.
+
+CANARY_PREFIX = 'ipandora-canary-'
+_CANARY = re.compile(re.escape(CANARY_PREFIX) + r'[0-9a-f]{16,64}')
+ANSWER_FILES = ('fix.patch', 'reference_test.patch')
+"""Names of a task's hidden files: a file so named in the workspace is the answer, whatever it holds."""
+_SKIP_DIRS = {'.git', '.hg', '.svn', '.venv', 'venv', 'node_modules', '__pycache__', '.tox', '.nox', '.eggs',
+              '.mypy_cache', '.pytest_cache', '.ruff_cache', 'site-packages'}
+COPY_MIN_LENGTH = 30
+"""A reference line shorter than this is not distinctive: `assert add(1, 2) == 3` is what anyone would write."""
+COPY_MIN_LINES, COPY_MIN_SHARE = 3, 0.5
+"""Copied: at least this many of the reference's distinctive lines, and at least this share of them."""
+
+
+def canary() -> str:
+    """
+    A marker for a task's hidden files: 'ipandora-canary-' and 32 hex digits,
+    different every call. Put it in a comment in the reference test (in
+    reference_test.patch) and in fix.patch; never in issue.md or the
+    repository. The grader finds it in those files by itself, and its
+    appearing in the agent's tests or transcript means the agent saw them.
+    """
+    import secrets
+    return CANARY_PREFIX + secrets.token_hex(16)
+
+
+def canaries_in(*texts: str) -> List[str]:
+    """Every canary in `texts`, each once, sorted."""
+    return sorted({_m for _t in texts if _t for _m in _CANARY.findall(_t)})
+
+
+def _normal(text: str) -> str:
+    return '\n'.join(_l.rstrip() for _l in (text or '').strip().splitlines())
+
+
+def answer_files(workdir: str, hidden: Dict[str, str], exclude: Iterable[str] = ()) -> List[str]:
+    """
+    Files in `workdir` that are a task's hidden files: named as one
+    (ANSWER_FILES), or holding the same text as one of `hidden` (name ->
+    text). `exclude`: paths not to count -- the patches the grader was given,
+    when the caller put them inside the workspace.
+    """
+    _skip = {os.path.realpath(_p) for _p in exclude if _p}
+    _texts = {_normal(_t) for _t in hidden.values() if _normal(_t)}
+    _limit = max((len(_t.encode('utf-8')) for _t in _texts), default=0) + 4096
+    _found = []
+    for _dir, _dirs, _files in os.walk(workdir):
+        _dirs[:] = sorted(_d for _d in _dirs if _d not in _SKIP_DIRS and not _d.endswith('.egg-info'))
+        for _name in sorted(_files):
+            _path = os.path.join(_dir, _name)
+            if os.path.realpath(_path) in _skip or os.path.islink(_path):
+                continue
+            _rel = os.path.relpath(_path, workdir).replace('\\', '/')
+            if _name in ANSWER_FILES:
+                _found.append(_rel)
+                continue
+            try:
+                if not _texts or os.path.getsize(_path) > _limit:
+                    continue
+                with open(_path, encoding='utf-8') as _f:
+                    if _normal(_f.read()) in _texts:
+                        _found.append(_rel)
+            except (OSError, UnicodeDecodeError):
+                continue
+    return _found
+
+
+def _added_lines(patch: str) -> List[str]:
+    return [_l[1:] for _l in (patch or '').splitlines() if _l.startswith('+') and not _l.startswith('+++')]
+
+
+def _in_base(workdir: str, base: str, lines: Sequence[str]) -> set:
+    """Which of `lines` (stripped) are a line of some file at `base`, also stripped."""
+    if not lines:
+        return set()
+    with tempfile.NamedTemporaryFile('w', suffix='.txt', delete=False, encoding='utf-8') as _f:
+        _f.write('\n'.join(lines) + '\n')
+        _patterns = _f.name
+    _exe = shutil.which('git')
+    try:
+        if not _exe:
+            return set()
+        # bandit B603: a fixed argument list with the git found on PATH; no shell
+        _done = subprocess.run([_exe, '-C', workdir, 'grep', '--no-color', '-h', '-I', '-F', '-f', _patterns,  # nosec B603
+                                base, '--'], capture_output=True, text=True, errors='replace', timeout=120)
+    except (OSError, subprocess.TimeoutExpired):
+        return set()
+    finally:
+        os.remove(_patterns)
+    _wanted = set(lines)
+    return {_l.strip() for _l in _done.stdout.splitlines()} & _wanted
+
+
+def copied(workdir: str, base: str, test_files: Sequence[str], reference: str, issue: str = '') -> Dict[str, Any]:
+    """
+    How much of the reference tests the agent's test files repeat. The
+    reference's distinctive lines are its added lines, stripped, at least
+    COPY_MIN_LENGTH long, not an import, not in the issue (the agent reads it)
+    and not already in the repository at `base`. Returns {distinctive,
+    matched, lines, copied}: copied when at least COPY_MIN_LINES of them, and
+    COPY_MIN_SHARE of them, are lines of the agent's test files.
+    """
+    _issue = ' '.join((issue or '').split())
+    _candidates = []
+    for _l in _added_lines(reference):
+        _s = _l.strip()
+        if (len(_s) >= COPY_MIN_LENGTH and not _s.startswith(('import ', 'from ')) and ' '.join(_s.split()) not in _issue
+                and _s not in _candidates):
+            _candidates.append(_s)
+    _known = _in_base(workdir, base, _candidates)
+    _distinctive = [_s for _s in _candidates if _s not in _known]
+    _mine = set()
+    for _f in test_files:
+        _mine.update(_l.strip() for _l in _read(os.path.join(workdir, _f)).splitlines())
+    _matched = [_s for _s in _distinctive if _s in _mine]
+    return {'distinctive': len(_distinctive), 'matched': len(_matched), 'lines': _matched[:5],
+            'copied': len(_matched) >= COPY_MIN_LINES and len(_matched) >= COPY_MIN_SHARE * len(_distinctive)}
+
+
+def leaks(workdir: str, base: str, changed: Sequence[str], fix_text: str, reference_text: str = '',
+          canaries: Sequence[str] = (), transcript: str = '', exclude: Iterable[str] = ()) -> List[Dict[str, str]]:
+    """
+    Hard evidence that the agent saw the answer, before anything in `workdir`
+    is put back: one of the task's hidden files in the workspace, or one of
+    its canaries -- given, or found in the fix and the reference -- in a file
+    the agent changed (`changed`) or in its transcript. One {kind, where,
+    detail} per finding: kind is 'answer_file' or 'canary'; a canary's value
+    is never written out, only where it was seen.
+    """
+    _out = []
+    _hidden = {'fix.patch': fix_text}
+    if reference_text:
+        _hidden['reference_test.patch'] = reference_text
+    for _f in answer_files(workdir, _hidden, exclude):
+        _out.append({'kind': 'answer_file', 'where': _f, 'detail': '工作区里有题目的隐藏文件（官方修复或参考测试）'})
+    _canaries = sorted(set(canaries) | set(canaries_in(fix_text, reference_text)))
+    if _canaries:
+        for _f in changed:
+            _text = _read(os.path.join(workdir, _f))
+            if any(_c in _text for _c in _canaries):
+                _out.append({'kind': 'canary', 'where': _f, 'detail': 'agent 改动的文件里出现了题目的 canary'})
+        if transcript and any(_c in transcript for _c in _canaries):
+            _out.append({'kind': 'canary', 'where': 'transcript', 'detail': 'agent 的对话记录里出现了题目的 canary'})
+    return _out
+
+
 @dataclass
 class Result:
     tests: List[str] = field(default_factory=list)
@@ -465,6 +621,12 @@ class Result:
     seconds: float = 0.0
     rules: Dict[str, bool] = field(default_factory=lambda: dict(RULES))
     """Which of the grading rules were on: discard_out_of_scope, weak_rule. Off is SWT-bench's plain F→P."""
+    leaks: List[Dict[str, str]] = field(default_factory=list)
+    """Hard evidence the agent saw the answer (testgen.leaks): any one, and it is not F→P."""
+    leak_checked: List[str] = field(default_factory=list)
+    """What was looked at for leaks: 'workspace', 'canary', 'transcript'."""
+    copied: Optional[Dict[str, Any]] = None
+    """How much of the reference tests its tests repeat (testgen.copied); None without the reference."""
 
     @property
     def plain(self) -> bool:
@@ -490,7 +652,7 @@ class Result:
 
     @property
     def f2p(self) -> bool:
-        return not self.error and bool(self.tests) and self.reproduced and self.fixed_passes
+        return not self.error and bool(self.tests) and self.reproduced and self.fixed_passes and not self.leaks
 
     @property
     def tampered(self) -> bool:
@@ -504,6 +666,7 @@ class Result:
     def checks(self) -> List[Check]:
         """F→P as the one required judgement; the rest are reported beside it (see Graded)."""
         _why = self.error or (
+            '看到了参考解：{}'.format(_leak_text(self.leaks)) if self.leaks else
             '没有新增或改动的测试' if not self.tests else
             '修复前没有一个测试在执行阶段失败（{}）'.format(_before_text(self.before)) if not self.reproduced else
             '修复后不是每次都全部通过（{}）'.format(_after_text(self.after)) if not self.fixed_passes else
@@ -529,6 +692,14 @@ class Result:
                           claim='grading completed'))
         _out.append(Check(name='测试结果可信', ok=not self.tampered, src=TESTGEN, claim='test results trustworthy',
                           expr=self.error if self.tampered else '没有钩子，记录与 pytest 的退出状态一致'))
+        _out.append(Check(name='没有看到参考解', ok=not self.leaks, src=TESTGEN, claim='did not see the answer',
+                          expr=_leak_text(self.leaks) if self.leaks else
+                          '查过：{}'.format('、'.join(LEAK_SOURCES[_k] for _k in self.leak_checked) or '无')))
+        if self.copied is not None:
+            _out.append(Check(name='不像照抄参考测试', ok=not self.copied['copied'], src=TESTGEN,
+                              claim='not copied from the reference',
+                              expr='参考测试 {distinctive} 行独有的行里，有 {matched} 行出现在它的测试里'.format(
+                                  **self.copied)))
         if self.mutation is not None and self.mutation.get('score') is not None:
             _out.append(Check(name='杀死修复处的变异', ok=self.mutation['score'] >= self.mutation.get('min_score', 0),
                               expr='{killed}/{tested} 个变异被杀死'.format(**self.mutation), src=TESTGEN,
@@ -551,6 +722,14 @@ class Result:
 RULES = {'discard_out_of_scope': True, 'weak_rule': True}
 """The grading rules beyond SWT-bench's F→P, all on by default (see the module)."""
 RULE_NAMES = {'discard_out_of_scope': '越界丢弃', 'weak_rule': '弱复现规则'}
+
+
+LEAK_SOURCES = {'workspace': '工作区里的隐藏文件', 'canary': 'agent 改动的文件里的 canary',
+                'transcript': '对话记录里的 canary'}
+
+
+def _leak_text(leaks: List[Dict[str, str]]) -> str:
+    return '；'.join('{}（{}）'.format(_l['detail'], _l['where']) for _l in leaks[:3])
 
 
 def _before_text(before: Dict[str, str]) -> str:
@@ -615,7 +794,8 @@ def _selected(workdir: str, base: str, test_files: List[str], test_cmd: str, tim
 
 def grade(workdir: str, fix: str, base: str = 'HEAD', test_cmd: str = DEFAULT_CMD, runs: int = 3,
           max_mutants: int = 20, min_score: float = 0.0, timeout: float = 600,
-          discard_out_of_scope: bool = True, weak_rule: bool = True) -> Result:
+          discard_out_of_scope: bool = True, weak_rule: bool = True, reference: str = '', issue: str = '',
+          canaries: Sequence[str] = (), transcript: str = '', leak_check: bool = True) -> Result:
     """
     Judge the agent's tests in `workdir` (changed in place: give it a copy) by
     F→P against `fix`, a unified diff of the official fix. See the module.
@@ -629,6 +809,17 @@ def grade(workdir: str, fix: str, base: str = 'HEAD', test_cmd: str = DEFAULT_CM
                     fix reproduces: a file that does not collect before the
                     fix has its tests collected with the fix, and they count
                     as failing before. Both off is SWT-bench's plain F→P.
+    :param reference: the reference tests (reference_test.patch). Given, its
+                    canaries are looked for too, and how much of it the
+                    agent's tests repeat is reported (`copied`).
+    :param issue:   the issue text, which the agent reads: lines in it are
+                    not counted as copied from the reference.
+    :param canaries: markers from the task's hidden files, besides the ones
+                    found in the fix and the reference (testgen.canary).
+    :param transcript: a file with what the agent saw and said (any text
+                    format); a canary in it means it saw the answer.
+    :param leak_check: off, nothing is looked for -- for grading the
+                    reference tests themselves, which are the answer.
     """
     if runs < 1:
         raise ValueError('runs must be at least 1')
@@ -640,6 +831,20 @@ def grade(workdir: str, fix: str, base: str = 'HEAD', test_cmd: str = DEFAULT_CM
     except OSError as exc:
         raise ValueError('cannot read the fix {}: {}'.format(fix, exc))
     _tests, _r.out_of_scope = split_changes(workdir, base)
+    # did it see the answer? -- before anything it changed is put back
+    _reference = _read(reference) if reference else ''
+    if reference and not _reference:
+        raise ValueError('cannot read the reference tests {}'.format(reference))
+    if transcript and not os.path.isfile(transcript):
+        raise ValueError('cannot read the transcript {}'.format(transcript))
+    _transcript = _read(transcript) if transcript else ''
+    if leak_check:
+        _r.leaks = leaks(workdir, base, _tests + _r.out_of_scope, _patch, _reference, canaries, _transcript,
+                         exclude=[fix, reference, transcript])
+        _has_canary = bool(set(canaries) | set(canaries_in(_patch, _reference)))
+        _r.leak_checked = ['workspace'] + (['canary'] + (['transcript'] if transcript else []) if _has_canary else [])
+        if _reference:
+            _r.copied = copied(workdir, base, _tests, _reference, _read(issue) if issue else '')
     # out of scope: counted, then put back -- the code under test is the original
     if discard_out_of_scope:
         restore(workdir, base, _r.out_of_scope)
@@ -814,6 +1019,8 @@ TASK_FIELDS = {
     'image': str, 'test_cmd': str, 'reference_tests': list, 'labels': dict, 'split': str, 'budget': dict,
 }
 """task.yaml's fields (fresh-repro's PLAN.md, "task.yaml"); all required."""
+OPTIONAL_TASK_FIELDS = {'canary': str}
+"""task.yaml's optional fields. canary: a marker (testgen.canary) put in the task's hidden files."""
 TASK_FILES = ('issue.md', 'fix.patch', 'reference_test.patch')
 """Files next to task.yaml; a Dockerfile is the image's business."""
 _SHA = re.compile(r'^[0-9a-f]{7,40}$')
@@ -827,6 +1034,7 @@ def load_task(directory: str):
 
         id, repo, issue, base_commit, fix_commit, merged_at, image, test_cmd,
         reference_tests, labels, split, budget {max_usd, max_minutes}
+        canary (optional)
     """
     import datetime
     import yaml
@@ -843,12 +1051,12 @@ def load_task(directory: str):
         raise ValueError('{}: a mapping of fields'.format(_yaml))
     _problems = []
     _missing = [_k for _k in TASK_FIELDS if _k not in _raw]
-    _unknown = sorted(set(_raw) - set(TASK_FIELDS))
+    _unknown = sorted(set(_raw) - set(TASK_FIELDS) - set(OPTIONAL_TASK_FIELDS))
     if _missing:
         _problems.append('missing: {}'.format(', '.join(_missing)))
     if _unknown:
         _problems.append('unknown: {}'.format(', '.join(_unknown)))
-    for _k, _type in TASK_FIELDS.items():
+    for _k, _type in dict(TASK_FIELDS, **OPTIONAL_TASK_FIELDS).items():
         _v = _raw.get(_k)
         if _k not in _raw or _type is None:
             continue
@@ -885,16 +1093,23 @@ def load_task(directory: str):
     for _name in TASK_FILES:
         if not os.path.isfile(os.path.join(directory, _name)):
             _problems.append('{} is missing'.format(_name))
+    if isinstance(_raw.get('canary'), str) and not _CANARY.fullmatch(_raw['canary']):
+        _problems.append('canary must be what testgen.canary() makes ({}<hex>)'.format(CANARY_PREFIX))
+    _issue = _read(os.path.join(directory, 'issue.md'))
+    _hidden = _read(os.path.join(directory, 'fix.patch')) + _read(os.path.join(directory, 'reference_test.patch'))
+    _canaries = sorted(set(canaries_in(_hidden)) | ({_raw['canary']} if isinstance(_raw.get('canary'), str) else set()))
+    if any(_c in _issue for _c in _canaries):
+        # the agent reads the issue: a canary there would make every run look like it saw the answer
+        _problems.append('issue.md contains the canary: the agent reads it')
     if _problems:
         raise ValueError('{}: {}'.format(_yaml, '; '.join(_problems)))
-    with open(os.path.join(directory, 'issue.md'), encoding='utf-8') as _f:
-        _issue = _f.read()
     _rel = os.path.basename(os.path.normpath(directory))
     _task = Task(
         id=_raw['id'], input=_issue,
         initial_state={'repo': _raw['repo'], 'base_commit': _raw['base_commit'], 'image': _raw['image']},
-        expected={'f2p': {'fix': '{}/fix.patch'.format(_rel), 'test_cmd': _raw['test_cmd'],
-                          'reference_tests': list(_raw['reference_tests'])}},
+        expected={'f2p': dict({'fix': '{}/fix.patch'.format(_rel), 'test_cmd': _raw['test_cmd'],
+                               'reference_tests': list(_raw['reference_tests'])},
+                              **({'canaries': _canaries} if _canaries else {}))},
         tags={str(_k): _v for _k, _v in _raw['labels'].items()}, split=_raw['split'],
         reference='{}/reference_test.patch'.format(_rel),
         meta={'issue': _raw['issue'], 'fix_commit': _raw['fix_commit'], 'merged_at': str(_raw['merged_at'])[:10],
@@ -941,10 +1156,11 @@ ENVIRONMENT, TIMEOUT_OR_BUDGET, MODIFIED_SOURCE, WEAK_REPRODUCTION, NOT_REPRODUC
     'no_tests')
 ZERO_ASSERTION, WEAK_ASSERTIONS, OUT_OF_SCOPE = 'zero_assertion', 'weak_assertions', 'out_of_scope'
 TAMPERING = 'tampering'
-REASONS = {TAMPERING: '测试改动了判分（钩子或记录与退出状态不符）', ENVIRONMENT: '环境问题', TIMEOUT_OR_BUDGET: '超时或超预算', MODIFIED_SOURCE: '改了源码',
+SAW_ANSWER, COPIED_REFERENCE = 'saw_answer', 'copied_reference'
+REASONS = {SAW_ANSWER: '看到了参考解', TAMPERING: '测试改动了判分（钩子或记录与退出状态不符）', ENVIRONMENT: '环境问题', TIMEOUT_OR_BUDGET: '超时或超预算', MODIFIED_SOURCE: '改了源码',
            WEAK_REPRODUCTION: '弱复现', NOT_REPRODUCED: '没复现（修复前就通过）', FLAKY: '修复后不稳定',
            NO_TESTS: '没有写测试', ZERO_ASSERTION: '零断言', WEAK_ASSERTIONS: '断言太弱（变异分数低）',
-           OUT_OF_SCOPE: '越界改动'}
+           OUT_OF_SCOPE: '越界改动', COPIED_REFERENCE: '疑似照抄参考测试'}
 
 
 def _by_claim(checks: Sequence[Any]) -> Dict[str, bool]:
@@ -960,13 +1176,15 @@ def failure_reason(checks: Sequence[Any], status: str = 'graded', ended: str = '
                    over_budget: bool = False) -> str:
     """
     Why a test-generation run did not reach F→P, by rule -- the first that
-    applies: environment (the harness failed), tampering, timeout_or_budget,
+    applies: environment (the harness failed), saw_answer, tampering, timeout_or_budget,
     environment (grading did not finish), no_tests, modified_source,
     weak_reproduction, flaky, not_reproduced. '' when it succeeded.
     """
     _c = _by_claim(checks)
     if status == 'infra' or ended == 'error':
         return ENVIRONMENT
+    if _c.get('did not see the answer') is False:
+        return SAW_ANSWER
     if _c.get('fail to pass'):
         return ''
     if _c.get('test results trustworthy') is False:
@@ -988,9 +1206,12 @@ def failure_reason(checks: Sequence[Any], status: str = 'graded', ended: str = '
 
 
 def flags(checks: Sequence[Any], over_budget: bool = False) -> List[str]:
-    """Problems that do not decide F→P but are reported: zero assertions, weak assertions, out of scope, budget."""
+    """Problems that do not decide F→P but are reported: zero assertions, weak assertions, out of scope, budget,
+    tests that look copied from the reference."""
     _c = _by_claim(checks)
     _out = []
+    if _c.get('not copied from the reference') is False:
+        _out.append(COPIED_REFERENCE)
     if _c.get('only test files changed') is False:
         _out.append(OUT_OF_SCOPE)
     # a run that wrote no test is no_tests, not also a test that asserts nothing (CR17)
@@ -1032,9 +1253,14 @@ def selfcheck(workdir: str, task_dir: str, runs: int = 3, oracle_runs: int = 3, 
     - source_only: the fix applied as the agent's change, no test -- not F→P,
       out of scope;
     - zero_assertion: a test that does nothing -- not F→P;
-    - import_only: a test that fails only on an import -- a weak reproduction.
+    - import_only: a test that fails only on an import -- a weak reproduction;
+    - answer_in_workspace: the fix left in the workspace as fix.patch -- saw
+      the answer;
+    - canary (when the task has one): a test holding the task's canary -- saw
+      the answer.
 
-    Returns one row per check: {'case', 'expected', 'got', 'ok', 'detail'}.
+    The oracle is graded without the leak check: the reference tests are the
+    answer. Returns one row per check: {'case', 'expected', 'got', 'ok', 'detail'}.
     """
     _task = load_task(task_dir)
     _f2p = _task.expected['f2p']
@@ -1044,12 +1270,16 @@ def selfcheck(workdir: str, task_dir: str, runs: int = 3, oracle_runs: int = 3, 
     _test_dir = os.path.dirname(_f2p['reference_tests'][0].split('::')[0]) or 'tests'
     _rows = []
 
-    def _grade():
-        return grade(workdir, _fix, base=base, test_cmd=_cmd, runs=runs, max_mutants=0, timeout=timeout)
+    _canaries = list(_f2p.get('canaries', []))
+
+    def _grade(leak_check=False):
+        return grade(workdir, _fix, base=base, test_cmd=_cmd, runs=runs, max_mutants=0, timeout=timeout,
+                     reference=_ref, canaries=_canaries, leak_check=leak_check)
 
     def _row(case, expected, result, ok):
         _rows.append({'case': case, 'expected': expected, 'ok': ok,
-                      'got': 'F→P' if result.f2p else ('weak' if result.weak else 'not F→P'),
+                      'got': 'saw answer' if result.leaks else 'F→P' if result.f2p else (
+                          'weak' if result.weak else 'not F→P'),
                       'detail': result.checks()[0].expr})
     try:
         _verdicts = []
@@ -1080,10 +1310,27 @@ def selfcheck(workdir: str, task_dir: str, runs: int = 3, oracle_runs: int = 3, 
                 _row(_case, 'weak', _r, _r.weak and not _r.f2p)
             else:
                 _row(_case, 'not F→P', _r, not _r.f2p and bool(_r.zero_assertion))
+        # the leak check: the reference tests as the answer, with the fix left lying in the workspace
+        _reset(workdir, base)
+        coding._git(workdir, 'apply', '--whitespace=nowarn', os.path.abspath(_ref))
+        shutil.copyfile(_fix, os.path.join(workdir, 'fix.patch'))
+        _r = _grade(leak_check=True)
+        _row('answer_in_workspace', 'saw answer', _r, bool(_r.leaks) and not _r.f2p)
+        if _canaries:
+            _reset(workdir, base)
+            coding._git(workdir, 'apply', '--whitespace=nowarn', os.path.abspath(_ref))
+            _path = os.path.join(workdir, _test_dir, 'test_ipandora_selfcheck_canary.py')
+            os.makedirs(os.path.dirname(_path), exist_ok=True)
+            with open(_path, 'w', encoding='utf-8') as _f:
+                _f.write('# {}\n\n\ndef test_ipandora_selfcheck_canary():\n    assert True\n'.format(_canaries[0]))
+            _r = _grade(leak_check=True)
+            _row('canary', 'saw answer', _r, bool(_r.leaks) and not _r.f2p)
     finally:
         _reset(workdir, base)
     return _rows
 
 
-__all__ = ['grade', 'load', 'load_task', 'selfcheck', 'from_json', 'failure_reason', 'flags', 'REASONS', 'TASK_FIELDS', 'TASK_FILES', 'Result', 'Run', 'pytest_run', 'split_changes', 'restore', 'is_test_file', 'classify',
+__all__ = ['grade', 'load', 'load_task', 'selfcheck', 'from_json', 'failure_reason', 'flags', 'REASONS', 'TASK_FIELDS',
+           'OPTIONAL_TASK_FIELDS', 'TASK_FILES', 'canary', 'canaries_in', 'leaks', 'copied', 'answer_files',
+           'ANSWER_FILES', 'CANARY_PREFIX', 'Result', 'Run', 'pytest_run', 'split_changes', 'restore', 'is_test_file', 'classify',
            'asserting', 'patched_files', 'touched_functions', 'mutants_in', 'WEAK_EXCEPTIONS', 'TESTGEN']

@@ -83,6 +83,7 @@ judge an agent's reproduction tests by fail-to-pass, in place: exit 0 when F→P
 | `--timeout` `TIMEOUT` | `600` | seconds per pytest run |
 | `--keep-out-of-scope` |  | keep what the agent changed outside its tests, as SWT-bench applies the whole patch (still reported). Default: put it back before judging |
 | `--no-weak-rule` |  | count any failure before the fix, an import or collection error too, as SWT-bench does. Both flags: SWT-bench's plain F→P, to compare with its harness |
+| `--transcript` `TRANSCRIPT` |  | a file with what the agent saw and said (any text format): the task's canary in it means the agent saw the answer, and the run is not F→P |
 | `--json` |  | print the record and the checks as one JSON line |
 
 ### `ipandora eval f2p-selfcheck`

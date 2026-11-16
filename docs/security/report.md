@@ -63,6 +63,7 @@ bandit 报出、经评估不构成问题的地方，在源码里标注 `# nosec`
 | B603 | `src/ipandora/core/consistency.py` | the verified checker jar, our own arguments and file; no shell |
 | B603 | `src/ipandora/core/eval/coding.py` | a fixed argument list with the git found on PATH; no shell |
 | B603 | `src/ipandora/core/eval/coding.py` | this interpreter, our own script, the grader's own arguments; no shell |
+| B603 | `src/ipandora/core/eval/testgen.py` | a fixed argument list with the git found on PATH; no shell |
 | B603 | `src/ipandora/core/eval/testgen.py` | the task's own test command, split without a shell, in its work directory |
 | B603 | `src/ipandora/core/netem.py` | a list of arguments, no shell; the executable is docker, resolved on PATH or configured |
 | B603 | `src/ipandora/core/stack.py` | docker, located by full path; arguments are ours, no shell |
