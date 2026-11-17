@@ -58,6 +58,7 @@
       {%- if s.judge_checks %}<li>模型评委的 {{ s.judge_checks }} 条判定只展示，不参与成功率和结论{% if s.judge_uncertain %}；其中 {{ s.judge_uncertain }} 条"不确定"{% endif %}。</li>{% endif %}
       {%- if s.infra %}<li>{{ s.infra }} 次试验因基础设施问题没有结果，不计入成功率。</li>{% endif %}
       {%- if s.infra_attempts %}<li>基础设施错误率 {{ '%.1f' % (100 * s.infra_rate) }}%（{{ s.attempts }} 次尝试里 {{ s.infra_attempts }} 次{% if s.retried %}，{{ s.retried }} 次试验重试过{% endif %}）。重试只针对基础设施错误，agent 自己的失败不重试。</li>{% endif %}
+      {%- if tool_errors.calls %}<li>agent 的工具调用 {{ tool_errors.calls }} 次里 {{ tool_errors.errored }} 次报错（{{ '%.1f' % (100 * tool_errors.rate) }}%）：只是过程信号，不参与判定。</li>{% endif %}
       {%- set sc_fails = selfcheck|selectattr('kind', 'equalto', 'fails')|list %}
       {%- set sc_grader = selfcheck|selectattr('kind', 'equalto', 'grader')|list %}
       {%- set sc_missing = selfcheck|selectattr('kind', 'equalto', 'missing')|list %}

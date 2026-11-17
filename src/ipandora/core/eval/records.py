@@ -11,7 +11,8 @@ number in a report can be regenerated from them by a script (E9).
 
 Each line: the task, the configuration (the manifest's harness), which
 attempt, the verdict and every check, tokens (cache hits apart), cost, time,
-turns, tool calls, how the run ended, how often its infrastructure failed and
+turns, tool calls (and of those written as records, how many failed:
+tool_records, tool_errors), how the run ended, how often its infrastructure failed and
 was retried (infra_retries, infra_errors) -- and for test-generation tasks, the
 reason a run failed and what was flagged (testgen.failure_reason / flags),
 and the mutants its tests killed of those tried (mutation).
@@ -21,7 +22,7 @@ a failure -- the run is judged as it ran.
 import re
 from typing import Any, Dict, List, Optional
 
-from ipandora.core.eval import testgen
+from ipandora.core.eval import testgen, trajectory
 from ipandora.core.eval.run import EvalRun
 
 COST_KEYS = ('tokens_in', 'tokens_out', 'tokens_cache_read', 'tokens_cache_write', 'usd', 'turns', 'tool_calls')
@@ -50,6 +51,11 @@ def records(run: EvalRun, budgets: Optional[Dict[str, Dict[str, float]]] = None)
                             'required': _c.get('required', True), 'expr': _c.get('expr', '')}
                            for _c in _t.checks]}
         _row.update({_k: (_t.cost or {}).get(_k) for _k in COST_KEYS})
+        # the tool calls written as records, and how many failed; None when none was written --
+        # a harness that only counted the calls (`tool_calls`) says nothing about failures
+        _calls = trajectory.tool_errors(_t.trajectory)
+        _row['tool_records'] = _calls['calls']
+        _row['tool_errors'] = _calls['errored'] if _calls['calls'] else None
         if _testgen:
             _row['reason'] = testgen.failure_reason(_t.checks, _t.status, _row['ended'], _over)
             _row['flags'] = testgen.flags(_t.checks, _over)
