@@ -60,8 +60,10 @@ def pytest_collection_modifyitems(session, config, items):
     items[:] = _out
 '''
 
-_FAILED = re.compile(r'^(?:FAILED|ERROR) (\S+)', re.MULTILINE)
-_SUMMARY = re.compile(r'^=*\s*(\d+ (?:passed|failed|error).*?) in [\d.]+s', re.MULTILINE)
+# the whole node id, up to pytest's " - <message>": a parametrised id may hold spaces ("[5 passed, 1 failed]")
+_FAILED = re.compile(r'^(?:FAILED|ERROR) (.+?)(?: - .*)?$', re.MULTILINE)
+# any count first: a round that only skipped says "3 skipped in 0.1s"
+_SUMMARY = re.compile(r'^=*\s*(\d+ \w+.*?) in [\d.]+s', re.MULTILINE)
 
 
 def _round(paths, label, env_extra, extra_args, plugin_dir):

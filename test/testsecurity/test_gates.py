@@ -690,3 +690,16 @@ def test_flakes_checks_its_arguments(capsys):
         flakes.main(['--shuffled', '-1'])
     with pytest.raises(SystemExit):
         flakes.main(['--workers', '0'])
+
+
+def test_flakes_names_a_parametrised_test_whole_and_reads_a_round_that_only_skipped(tmp_path, capsys):
+    import flakes
+    (tmp_path / 'test_sp.py').write_text("import pytest\n\n\n@pytest.mark.parametrize('t', ['5 passed, 1 failed', 'ok'])\n"
+                                         "def test_x(t):\n    assert t == 'ok'\n")
+    assert flakes.main([str(tmp_path / 'test_sp.py'), '--seed', '1']) == 1
+    assert 'test_sp.py::test_x[5 passed, 1 failed]' in capsys.readouterr().out      # CR27: was cut at the space
+    (tmp_path / 'skip').mkdir()
+    (tmp_path / 'skip' / 'test_s.py').write_text("import pytest\n\n\ndef test_s():\n    pytest.skip('no env')\n")
+    assert flakes.main([str(tmp_path / 'skip'), '--seed', '1']) == 0
+    _out = capsys.readouterr().out
+    assert '1 skipped' in _out and 'no summary' not in _out

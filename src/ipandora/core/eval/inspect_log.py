@@ -103,6 +103,23 @@ def _short(text: Any, limit: int = TEXT_LIMIT) -> str:
     return '{}…（截断，原文 {} 字符）…{}'.format(_text[:_head], len(_text), _text[len(_text) - (limit - _head):])
 
 
+ARG_LIMIT = 1000
+"""Characters kept of each argument of a tool call: a command whole, a file's content cut."""
+
+
+def _short_args(arguments: Any) -> Dict[str, Any]:
+    """A tool call's arguments with each long value shortened on its own: the keys and short values stay readable."""
+    if not isinstance(arguments, dict):
+        return {}
+    _out = {}
+    for _k, _v in arguments.items():
+        if isinstance(_v, str) or len(json.dumps(_v, ensure_ascii=False, default=str)) > ARG_LIMIT:
+            _out[str(_k)] = _short(_v, ARG_LIMIT)
+        else:
+            _out[str(_k)] = _v
+    return _out
+
+
 def _float(value, convert) -> Optional[float]:
     try:
         return float(convert(value))
@@ -171,10 +188,15 @@ def _events_of(sample) -> List[Dict[str, Any]]:
             _out.append({'t': _t, 'kind': 'message', 'role': 'assistant', 'name': getattr(_e, 'model', ''),
                          'text': _short(getattr(_output, 'completion', '') or ''), 'error': _error_text})
         elif _kind == 'ToolEvent':
+            # the arguments and the result kept apart, besides the text shown: graders read them (claims,
+            # called / never_called). From the text alone, a long call cut in the middle of an escape lost
+            # its JSON, and none of its arguments -- a refund's order, a command -- could be read (CR27)
+            _arguments = getattr(_e, 'arguments', None) or {}
+            _result = getattr(_e, 'result', '')
             _out.append({'t': _t, 'kind': 'tool', 'role': 'tool', 'name': getattr(_e, 'function', ''),
+                         'args': _short_args(_arguments), 'result': _short(_result if _result is not None else ''),
                          'text': _short('{} → {}'.format(
-                             json.dumps(getattr(_e, 'arguments', None) or {}, ensure_ascii=False, default=str),
-                             getattr(_e, 'result', ''))),
+                             json.dumps(_arguments, ensure_ascii=False, default=str), _result)),
                          'error': _error_text})
         elif _kind == 'SandboxEvent':
             # Not the agent's tool call: the solver building the workspace, the
