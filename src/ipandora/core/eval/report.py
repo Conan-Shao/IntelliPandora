@@ -16,7 +16,7 @@ from dataclasses import replace
 from datetime import datetime
 from typing import Any, Dict, Optional
 
-from ipandora.core.eval import aspects
+from ipandora.core.eval import aspects, trajectory
 from ipandora.core.eval.run import CATEGORY_LABEL, EvalRun
 from ipandora.core.eval.stats import BETTER, INDISTINGUISHABLE, WORSE
 
@@ -60,6 +60,15 @@ def _bar(row: Dict[str, Any], span: float) -> Dict[str, float]:
     return {'zero': 130, 'low': _x(row['low']), 'high': _x(row['high']), 'mid': _x(row['difference'])}
 
 
+def tool_errors(run: EvalRun) -> Dict[str, Any]:
+    """The agent's tool calls written as records over all trials, and how many failed (trajectory.tool_errors)."""
+    _calls = _errored = 0
+    for _t in run.trials:
+        _c = trajectory.tool_errors(_t.trajectory)
+        _calls, _errored = _calls + _c['calls'], _errored + _c['errored']
+    return {'calls': _calls, 'errored': _errored, 'rate': (_errored / _calls) if _calls else None}
+
+
 def context(run: EvalRun, comparison: Optional[Dict[str, Any]] = None,
             title: str = None, gate: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """`gate`: {'gate', 'reasons', 'saturation'} from the command that wrote the report."""
@@ -93,6 +102,7 @@ def context(run: EvalRun, comparison: Optional[Dict[str, Any]] = None,
         'generated': datetime.now().strftime('%Y-%m-%d %H:%M:%S'), 'pct': _pct,
         'category_label': CATEGORY_LABEL,
         'aspects': aspects.summary(run.trials), 'aspect_of': aspects.of, 'aspect_label': aspects.LABEL,
+        'tool_errors': tool_errors(run),
         'gate': (gate or {}).get('gate', ''), 'gate_reasons': (gate or {}).get('reasons') or [],
         'saturation_sentence': (gate or {}).get('saturation_sentence', ''),
     }
@@ -149,6 +159,7 @@ def to_dict(run: EvalRun, comparison: Optional[Dict[str, Any]] = None,
     """report.json for an evaluation: the run, plus the verdict, the comparison and the gate."""
     _out = redacted(run).to_dict()
     _out.update({'view': 'eval', 'verdict': verdict(run, comparison), 'aspects': aspects.summary(run.trials),
+                 'tool_errors': tool_errors(run),
                  'comparison': comparison or {}, 'gate': gate or {}})
     return _out
 

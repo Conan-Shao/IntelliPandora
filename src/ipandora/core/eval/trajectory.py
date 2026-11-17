@@ -191,5 +191,21 @@ def validate(trajectory: Any, cost: Optional[Dict[str, Any]] = None) -> Validati
     return _out
 
 
+def tool_errors(trajectory: Any) -> Dict[str, Any]:
+    """
+    How many of the agent's tool calls failed: {'calls', 'errored', 'rate'},
+    from the tool records (AgentResult, or its list). A call failed when its
+    record has an error. No tool records -- a harness that only counted the
+    calls -- gives calls 0 and rate None: not known, rather than none failed.
+
+    A process signal, never a judgement: a call that fails and is retried
+    well is part of working. Many of them are a run that fought its tools.
+    """
+    _records = getattr(trajectory, 'trajectory', trajectory) or []
+    _calls = [_r for _r in _records if isinstance(_r, dict) and _r.get('kind') == TOOL]
+    _errored = sum(1 for _r in _calls if _r.get('error'))
+    return {'calls': len(_calls), 'errored': _errored, 'rate': (_errored / len(_calls)) if _calls else None}
+
+
 __all__ = ['MESSAGE', 'TOOL', 'SANDBOX', 'RESULT', 'KINDS', 'ROLES', 'message', 'tool', 'sandbox', 'ended',
-           'validate', 'Validation']
+           'validate', 'Validation', 'tool_errors']

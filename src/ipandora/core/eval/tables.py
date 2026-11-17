@@ -163,6 +163,10 @@ def cost(rows: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
         _usd = [float(_r['usd']) for _r in _mine if isinstance(_r.get('usd'), (int, float))
                 and not isinstance(_r.get('usd'), bool)]
         _row['usd_total'] = sum(_usd) if _usd else None
+        # of the tool calls written as records, the share that failed: pooled over the runs that wrote any
+        _recorded = [_r for _r in _mine if isinstance(_r.get('tool_records'), int) and _r['tool_records'] > 0]
+        _calls = sum(_r['tool_records'] for _r in _recorded)
+        _row['tool_error_rate'] = (sum(int(_r.get('tool_errors') or 0) for _r in _recorded) / _calls) if _calls else None
         _row['over_budget'] = sum(1 for _r in _mine if _r.get('over_budget'))
         _out.append(_row)
     return _out
@@ -236,11 +240,13 @@ def markdown(result: Dict[str, Any]) -> str:
         _parts.append('\n越界、弱复现以判了分的运行为分母；零断言只算写了测试的运行；变异分数只算达到 F→P、并且做了变异的运行。')
     _parts += ['\n## 成本（每次运行的平均）\n', _table(
         ['配置', '运行', '输入 token', '输出 token', '缓存读', '缓存写', '费用（美元）', '耗时（秒）', '轮数', '工具调用',
-         '总费用', '超预算'],
+         '报错调用', '总费用', '超预算'],
         [[_r['config'], str(_r['runs']), _num(_r['tokens_in'], 0), _num(_r['tokens_out'], 0),
           _num(_r['tokens_cache_read'], 0), _num(_r['tokens_cache_write'], 0), _num(_r['usd'], 4),
-          _num(_r['seconds']), _num(_r['turns']), _num(_r['tool_calls']), _num(_r['usd_total'], 2),
-          str(_r['over_budget'])] for _r in result['cost']])]
+          _num(_r['seconds']), _num(_r['turns']), _num(_r['tool_calls']), _pct(_r.get('tool_error_rate')),
+          _num(_r['usd_total'], 2), str(_r['over_budget'])] for _r in result['cost']])]
+    if any(_r.get('tool_error_rate') is not None for _r in result['cost']):
+        _parts.append('\n报错调用：写成轨迹记录的工具调用里，带着错误返回的比例（所有运行合起来算）；只数了次数、没写记录的运行不在分母里。')
     if result['reasons']:
         _keys = [_k for _k in testgen.REASONS if any(_r[_k] for _r in result['reasons'])]
         _parts += ['\n## 失败原因\n', _table(
