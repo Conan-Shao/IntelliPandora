@@ -21,6 +21,7 @@
 | 接进 CI：JUnit、门禁、基线评审 | [接入 CI](ci.md) |
 | 让 agent 写用例：MCP、AGENTS.md | [接入 agent](agents.md) |
 | 评测 agent：每题跑 k 次、成功率与区间、和基线比较、人工标注；多轮对话的业务 agent；agent 安全；回归门禁与饱和；编码 agent 的评分器（变异得分、改动范围）；读 Inspect 日志 | [评测 agent](eval.md) |
+| 从头到尾评测一个编码 agent：准备题目、自检、跑 agent、判分、读报告和评测表、基线；从旧版本升级 | [教程：评测一个编码 agent](tutorial-coding-agent.md) |
 | 准备评测数据集：任务格式、什么算对、参考解、埋点、入库检查（写给人和 AI，标明已支持与计划） | [评测数据集规范](eval-dataset.md) |
 | 用项目的 compose 文件起被测服务和依赖，等健康检查通过，用完一定关掉 | [依赖环境](stack.md) |
 | 在用例里注入故障（延迟、断开、连接重置），归因分清注入的故障和真实的环境问题 | [故障注入](faults.md) |

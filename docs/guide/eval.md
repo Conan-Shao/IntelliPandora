@@ -2,6 +2,8 @@
 
 评测一个 agent：同一组任务每题跑 k 次，判分，算成功率和置信区间，和基线比较，判断"变好、变差，还是无法区分"。设计依据见 [决策记录 13](../design/decisions/13-agent验证.md)。
 
+第一次用，先跟着[教程：评测一个编码 agent](tutorial-coding-agent.md)走一遍完整的路径。
+
 两条执行路径共用一套底座：业务 agent 直接用这里的 Python 接口跑；编码类 agent 在 [Inspect](https://inspect.aisi.org.uk/) 的沙箱里跑，日志读进同样的结构（见 [Inspect 路径](#inspect-路径)）。两条路径的统计、基线、报告和退出码完全一样。
 
 ## 三样东西
