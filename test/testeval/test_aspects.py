@@ -15,7 +15,8 @@ import pytest
 from ipandora.core.eval import AgentResult, aspects, evaluate, report, standard
 from ipandora.core.eval.dataset import Dataset, Task
 from ipandora.core.eval.run import EvalRun
-from ipandora.core.eval.trial import INFRA, Trial
+from ipandora.core.assertion.check import Check
+from ipandora.core.eval.trial import INFRA, Graded, Trial
 
 
 def check(src, ok, name=None, claim='', required=True, uncertain=False, kind='assert'):
@@ -30,7 +31,7 @@ def trial(task_id, *checks, index=0, status='graded'):
 class TestOf:
 
     @pytest.mark.parametrize('src, want', [
-        ('output', 'answer'), ('inspect', 'answer'),
+        ('output', 'answer'), ('inspect', None),
         ('trajectory', 'process'), ('claims', 'process'), ('safety', 'process'), ('budget', 'process'),
         ('state', 'artifact'), ('code', 'artifact'), ('testgen', 'artifact'),
         ('ledger', None), ('llm_judge', None), ('', None),
@@ -44,6 +45,19 @@ class TestOf:
     ])
     def test_how_it_was_done_by_a_grader_of_what(self, src, claim):
         assert aspects.of(check(src, True, claim=claim)) == 'process'
+
+    def test_the_grader_says(self):
+        # CR26: a suite's own grader -- its checks carry the default src -- says which aspect
+        _c = Trial.check_dict(Graded(Check(name='F→P', ok=True), aspect='artifact'))
+        assert _c['aspect'] == 'artifact' and aspects.of(_c) == 'artifact'
+        # and it wins over the src and the claim
+        assert aspects.of(dict(check('output', True, claim='did not see the answer'), aspect='artifact')) == 'artifact'
+        assert 'aspect' not in Trial.check_dict(Graded(Check(name='x', ok=True)))
+        assert aspects.of({'src': 'output', 'aspect': 'nonsense'}) == 'answer'
+
+    def test_an_aspect_that_is_not_one(self):
+        with pytest.raises(ValueError, match='answer, process, artifact'):
+            Graded(Check(name='x', ok=True), aspect='outcome')
 
     def test_the_other_claims_of_those_graders_stay_artifact(self):
         assert aspects.of(check('testgen', True, claim='fail to pass')) == 'artifact'

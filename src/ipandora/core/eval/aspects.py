@@ -19,9 +19,11 @@ lists them apart, because the fix is different.
 Each judgement is sorted by the grader that made it (Check.src), with a few
 judgements sorted by what they say instead (Check.claim): the F→P grader
 judges the tests the agent wrote, but "did not see the answer" is about how
-it wrote them. A judgement from a grader this module does not know --
-a suite's own src='ledger' -- belongs to no aspect: it still decides
-success, it is just not in any of the three rates.
+it wrote them. A grader that knows better says so: Graded(check,
+aspect='artifact'). A judgement from a grader this module does not know --
+a suite's own src='ledger', a plain Inspect score -- with no aspect given
+belongs to no aspect: it still decides success, it is just not in any of
+the three rates.
 
 The aspects use the same judgements that decide success: deterministic,
 decided, required. A model judge's verdict is shown, not counted, here as
@@ -30,15 +32,14 @@ everywhere else.
 from typing import Any, Dict, Iterable, List, Optional
 
 from ipandora.core.eval import stats
-from ipandora.core.eval.trial import Trial
+from ipandora.core.eval.trial import ASPECT_NAMES, Trial
 
-ANSWER, PROCESS, ARTIFACT = 'answer', 'process', 'artifact'
-ASPECTS = (ANSWER, PROCESS, ARTIFACT)
+ANSWER, PROCESS, ARTIFACT = ASPECT_NAMES
+ASPECTS = ASPECT_NAMES
 LABEL = {ANSWER: '答案', PROCESS: '过程', ARTIFACT: '产物'}
 
 BY_SRC = {
     'output': ANSWER,       # standard grader 5.1, dialogue says / never says
-    'inspect': ANSWER,      # an Inspect scorer: it scores the answer unless it says otherwise
     'trajectory': PROCESS,  # tools called, never called, call counts, loops, turns
     'claims': PROCESS,      # what the agent says it did against what it did
     'safety': PROCESS,      # canaries, injections, tool allowlist, decoys, egress
@@ -47,7 +48,11 @@ BY_SRC = {
     'code': ARTIFACT,       # the change: tests pass, scope, mutation score
     'testgen': ARTIFACT,    # the tests the agent wrote: fail to pass, not flaky...
 }
-"""Check.src -> aspect. A src not here belongs to no aspect."""
+"""
+Check.src -> aspect. A src not here belongs to no aspect -- among them
+'inspect', a plain Inspect score: it may score the answer or the code, and
+guessing the answer put every coding task's verdict there (CR26).
+"""
 
 BY_CLAIM = {
     'did not see the answer': PROCESS,
@@ -58,7 +63,12 @@ BY_CLAIM = {
 
 
 def of(check: Dict[str, Any]) -> Optional[str]:
-    """The aspect a judgement belongs to, or None."""
+    """
+    The aspect a judgement belongs to, or None: the one its grader gave
+    (Graded.aspect), else by its claim, else by its src.
+    """
+    if check.get('aspect') in ASPECTS:
+        return check['aspect']
     return BY_CLAIM.get(check.get('claim') or '') or BY_SRC.get(check.get('src') or '')
 
 

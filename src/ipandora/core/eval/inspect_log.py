@@ -90,8 +90,17 @@ def _files(source: Union[str, Sequence[str]]) -> List[str]:
 
 
 def _short(text: Any, limit: int = TEXT_LIMIT) -> str:
+    """
+    At most `limit` characters of `text`, from its start and its end. The
+    end matters as much: a test run's summary ("3 passed", "1 failed") and
+    a traceback's last line are there, and keeping only the start made a
+    long passing run read as one with no result (CR26).
+    """
     _text = text if isinstance(text, str) else json.dumps(text, ensure_ascii=False, default=str)
-    return _text if len(_text) <= limit else _text[:limit] + '…（截断，原文 {} 字符）'.format(len(_text))
+    if len(_text) <= limit:
+        return _text
+    _head = limit // 2
+    return '{}…（截断，原文 {} 字符）…{}'.format(_text[:_head], len(_text), _text[len(_text) - (limit - _head):])
 
 
 def _float(value, convert) -> Optional[float]:
