@@ -101,6 +101,7 @@ def grade(task, result):
 
 `ipandora.core.eval.trajectory` 提供构造记录的函数，`validate()` 检查适配器写出的轨迹，适合放进适配器自己的测试里：
 
+<!-- run -->
 ```python
 from ipandora.core.eval import AgentResult, trajectory
 

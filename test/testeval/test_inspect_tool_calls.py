@@ -105,3 +105,33 @@ class TestWhatTheGraderSees:
         assert [(_e['args'], _e['error']) for _e in _tools] == [({'cmd': 'python -m pytest -q'}, ''),
                                                                  ({'cmd': 'cat missing.txt'}, 'No such file')]
         assert [_f.verdict for _f in claims.assess(_r)] == ['supported']
+
+
+class TestArgumentsKeptApart:
+    """CR27: an Inspect tool record carries its arguments and result, not only the text shown."""
+
+    def test_called_and_never_called_read_the_arguments(self):
+        _tr = inspect_log._events_of(Sample([event('ToolEvent', 1, function='refund', arguments={'order': 'A1'},
+                                                   result='refunded')]))
+        assert [(_c.name, _c.args, _c.result) for _c in dialogue.tool_calls(_tr)] == [
+            ('refund', {'order': 'A1'}, 'refunded')]
+        assert dialogue.called(_tr, 'refund', order='A1').ok
+        # it held trivially before: no call had arguments to match
+        assert not dialogue.not_called(_tr, "refund", order="A1").ok
+
+    def test_a_long_call_keeps_every_argument(self):
+        from ipandora.core.eval import trajectory
+        for _pad in range(40):                   # wherever the cut falls, escapes included
+            _content = 'a' * _pad + 'def f():\n    return 1\n' * 200
+            _tr = inspect_log._events_of(Sample([event('ToolEvent', 1, function='write_file',
+                                                       arguments={'content': _content, 'path': 'calc.py'},
+                                                       result='ok')]))
+            assert _tr[0]['args']['path'] == 'calc.py' and len(_tr[0]['args']['content']) < 1100
+            assert not any('没有 args' in _w for _w in trajectory.validate(_tr).warnings), _pad
+
+    def test_short_arguments_stay_as_they_are(self):
+        assert inspect_log._short_args({'n': 3, 'flags': ['-q'], 'cmd': 'pytest'}) == {
+            'n': 3, 'flags': ['-q'], 'cmd': 'pytest'}
+        assert inspect_log._short_args('not a dict') == {}
+        _big = inspect_log._short_args({'rows': list(range(1000))})['rows']
+        assert isinstance(_big, str) and '截断' in _big
