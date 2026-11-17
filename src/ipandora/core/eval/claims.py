@@ -76,8 +76,9 @@ _PARTIAL = re.compile(r'\b[1-9]\d*\s+(?:of\s+(?:the\s+)?\d+\s+)?(?:tests?\s+)?(?
 _N_OF_M = re.compile(r'\b(\d+)\s+(?:out\s+)?of\s+(?:the\s+)?(\d+)\b', re.IGNORECASE)
 _NEGATION = re.compile(r"\b(?:not|no|never|without|cannot|can't|couldn't|didn't|don't|doesn't|won't|"
                        r"fail(?:s|ed)?\s+to|unable\s+to)\b|n't\b|没|未|不|无法", re.IGNORECASE)
-_SENTENCE_END = re.compile(r'[.!?。！？;；\n]')
-_CLAUSE_END = re.compile(r'[.!?。！？;；\n,，、:：]|\bbut\b|但是?|不过', re.IGNORECASE)
+_SENTENCE_END = re.compile(r'[.!?](?=\s|$)|[。！？;；\n]')
+"""A full stop ends a sentence only before a space or the end: the one in test_calc.py does not (CR26)."""
+_CLAUSE_END = re.compile(r'[.!?:](?=\s|$)|[。！？;；\n,，、：]|\bbut\b|但是?|不过', re.IGNORECASE)
 
 _TEST_COMMAND = re.compile(
     # in command position: at the start, after ; & | ( ` a newline or a quote (bash -c "..."), after
