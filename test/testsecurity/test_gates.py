@@ -654,3 +654,39 @@ def test_lock_upgrades_go_through_the_cooldown_in_every_lock():
     assert _some[-4:] == ['--upgrade-package', 'boto3', '--upgrade-package', 'botocore']
     with pytest.raises(SystemExit):
         update_locks.main(['--upgrade', '--upgrade-package', 'boto3'])
+
+
+def _order_dependent(tmp_path):
+    """Two test files: the second passes only if the first ran before it in the same process."""
+    (tmp_path / 'test_a.py').write_text("import os\n\n\ndef test_sets():\n    os.environ['FLAKES_DEMO'] = '1'\n")
+    (tmp_path / 'test_b.py').write_text("import os\n\n\ndef test_reads():\n    assert os.environ.get('FLAKES_DEMO')\n")
+
+
+def _seed_where(first):
+    import random
+    for _seed in range(1, 100):
+        _files = ['test_a.py', 'test_b.py']
+        random.Random(_seed).shuffle(_files)          # what the plugin does first, with the same seed
+        if _files[0] == first:
+            return _seed
+
+
+def test_flakes_finds_a_test_that_needs_another_to_run_first(tmp_path, capsys, monkeypatch):
+    import flakes
+    monkeypatch.delenv('FLAKES_DEMO', raising=False)
+    _order_dependent(tmp_path)
+    assert flakes.main([str(tmp_path), '--seed', str(_seed_where('test_b.py'))]) == 1
+    _out = capsys.readouterr().out
+    assert '1 个用例在 1 轮里失败过' in _out and 'test_b.py::test_reads' in _out
+    assert 'shuffled, seed {}'.format(_seed_where('test_b.py')) in _out        # printed, to run that order again
+    # the order that hides it passes, and says so
+    assert flakes.main([str(tmp_path), '--seed', str(_seed_where('test_a.py'))]) == 0
+    assert '1 轮都通过' in capsys.readouterr().out
+
+
+def test_flakes_checks_its_arguments(capsys):
+    import flakes
+    with pytest.raises(SystemExit):
+        flakes.main(['--shuffled', '-1'])
+    with pytest.raises(SystemExit):
+        flakes.main(['--workers', '0'])

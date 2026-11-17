@@ -86,9 +86,11 @@ python scripts/check_components.py             # 依赖与登记表一致
 python scripts/check_docs.py                   # 文档链接有效，参考文档与代码一致
 python scripts/check_packaging.py              # 必需的数据文件进了 wheel
 python scripts/mutation.py core/report/junit.py --tests test/testreport/test_junit.py   # 变异测试
+python scripts/flakes.py                       # 找偶发失败：打乱顺序跑 2 轮、4 个进程并行跑 1 轮
 ```
 
 - 测试放在 `test/` 下按模块分的目录里（`testhttp/`、`testeval/`……）。新能力要有测试，而且测试要能在实现被改坏时失败：用 `scripts/mutation.py` 检查，结果和补测记在决策 14 的进展里。
+- **偶发失败**：依赖前面用例留下的状态（环境变量、模块缓存、文件）或者有竞争（订阅早于主题创建、读到外层运行的进程数）的用例，单独跑和按默认顺序跑都是绿的，换个顺序或并行才会失败。改了 fixture、共享状态、并发，或连外部服务的代码，合入前跑一次 `scripts/flakes.py`：打乱顺序的轮次先打乱文件、再打乱文件内的用例，打印种子，`--seed N` 能重现同样的顺序；并行轮次用 pytest-xdist（`parallel` 安装组）。最后列出在哪几轮失败过的用例，有失败时退出码为 1。每一轮相当于跑一次全量测试，可以只给目录：`python scripts/flakes.py test/testkafka --shuffled 5 --parallel 0`。不是 CI 门禁，CR26 用它找出了三个这样的用例。
 - 需要真实服务的验收测试（Kafka、netem、Chaos Mesh、Android 模拟器）在 CI 的独立作业里跑；本地没有对应环境时会跳过，不算失败。
 - `test/integration/` 访问公开网站，默认跳过；设置 `IPANDORA_INTEGRATION=1` 才运行：`IPANDORA_INTEGRATION=1 pytest test/integration -v`。
 - CI 上的全部作业都要通过，包括删掉 `src/ipandora/ai` 之后的那一遍（`test-without-ai`）。

@@ -83,7 +83,11 @@ class AgentResult:
     """What an agent run hands back. Agents may also just return the output."""
     output: Any = None
     trajectory: List[Dict[str, Any]] = field(default_factory=list)
-    """Events in order: {'t': seconds, 'kind': 'message'|'tool'|'sandbox'|'result', 'role', 'name', 'text', 'error'}."""
+    """
+    What the agent did, in order: records of kind message, tool, sandbox or
+    result -- the format and what each grader reads are in
+    core/eval/trajectory.py; trajectory.validate() checks an adapter's.
+    """
     cost: Dict[str, float] = field(default_factory=dict)
     """usd, tokens_in, tokens_out, turns, tool_calls -- whatever the harness knows."""
     is_reference: bool = False
