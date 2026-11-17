@@ -76,6 +76,17 @@ def _handler(srv):
     return Handler
 
 
+@pytest.fixture(autouse=True)
+def not_a_worker(monkeypatch):
+    """
+    This process is no xdist worker unless a test says so: run under
+    `pytest -n 4`, a test read the outer run's PYTEST_XDIST_WORKER_COUNT and
+    its one-account pool refused four workers (CR26).
+    """
+    monkeypatch.delenv('PYTEST_XDIST_WORKER', raising=False)
+    monkeypatch.delenv('PYTEST_XDIST_WORKER_COUNT', raising=False)
+
+
 @pytest.fixture
 def srv(monkeypatch, tmp_path):
     _srv = Server()
