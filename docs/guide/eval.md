@@ -86,6 +86,41 @@ def grade(task, result):
 - **agent 抛异常**算基础设施问题：沙箱没起来、超时。不计入成功率，单独统计。agent 答错要体现在输出里，由评分器判。
 - **评分器抛异常**算评分器的问题；标准评分器读不了任务（`expected` 里拼错的键、不存在的 fixture）时抛 `TaskError`，算任务的问题，`eval selfcheck` 同样以退出码 1 报出。
 
+## 轨迹格式（给写适配器的人）
+
+判"怎么做的"的评分器都读 `AgentResult.trajectory`：说做了的有没有证据（`claims_backed`）、调用了 / 没调用某个工具（`called`、`never_called`）、安全判定、说了什么（`says`）。它是按发生顺序排的一串记录，每条是一个字典：
+
+| kind | 必需 | 可选 | 是什么 |
+|---|---|---|---|
+| `message` | `role`、`text` | `t`、`name`、`error` | 一条消息；`role` 是 `assistant`（agent 说的）、`user` 或 `system` |
+| `tool` | `name` | `args`、`result`、`error`、`text`、`t` | agent 的一次工具调用：`args` 是参数字典（`{'cmd': 'pytest -q'}`），`result` 是返回，`error` 是出错原因（没出错为空字符串） |
+| `sandbox` | `text` | `t`、`name`、`error` | 外壳在沙箱里跑的命令，不是 agent 的调用：搭建工作区、判分 |
+| `result` | `name` | `t`、`text`、`error` | 运行不是自己结束的：`name` 是 `error` 或 `limit` |
+
+`t` 是从开始算起的秒数。Inspect 路径和多轮对话已经按这个格式写；自己运行 agent（比如容器里的 CLI agent）时，适配器要把每次工具调用写成一条 `tool` 记录。**只在成本里记一个工具调用次数、不写记录，所有判"怎么做的"的评分器都会当它一次工具都没调用**："测试通过"找不到证据，`never_called` 永远成立。
+
+`ipandora.core.eval.trajectory` 提供构造记录的函数，`validate()` 检查适配器写出的轨迹，适合放进适配器自己的测试里：
+
+```python
+from ipandora.core.eval import AgentResult, trajectory
+
+result = AgentResult(output='done', trajectory=[
+    trajectory.message('修好 calc.add', role='user', t=0),
+    trajectory.tool('bash', {'cmd': 'pytest -q'}, '==== 3 passed in 0.2s ====', t=4.2),
+    trajectory.message('已修好，测试全部通过。', t=5.0),
+], cost={'tool_calls': 1})
+check = trajectory.validate(result)
+assert check.ok and not check.warnings, check
+
+# 只数了调用次数、没写记录：能读，但会提醒判不了什么
+counted_only = AgentResult(output='done', trajectory=[trajectory.message('All tests pass.')],
+                           cost={'tool_calls': 15})
+assert '轨迹里一条也没有' in trajectory.validate(counted_only).warnings[0]
+```
+
+- `errors`：评分器读不了的记录（不是字典、`kind` 不认识、缺必需字段、`args` 不是字典、`t` 不是数字），每条写明是第几条。有错误时 `check.ok` 为假。
+- `warnings`：能读、但评分器会看不到的东西：工具调用没有 `args`（看不到运行了什么）；成本里的调用次数和记录数对不上；没有 agent 说的话；记录的时间顺序是乱的。
+
 ## 参考解自检
 
 每道题的参考解用全部评分器判一遍，必须全部通过。判不过，说明任务或评分器有问题；这道题上 agent 的失败归为"任务有问题"，不算 agent 的问题。

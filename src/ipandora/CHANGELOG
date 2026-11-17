@@ -1,3 +1,8 @@
+Unreleased
+==============
+* add (eval): `core/eval/trajectory.py` writes down the trajectory format the graders read -- records of kind message, tool, sandbox and result, which fields each needs, and which grader reads what -- with helpers to build them (`message()`, `tool()`, `sandbox()`, `ended()`) and `validate(result)`, which names the records the graders cannot read and warns of what they will not see: tool calls with no arguments, calls counted in the cost but never written as records (every process grader then sees none), no word from the agent, records out of order. The framework's own adapters -- conversations, Inspect logs, the Inspect scorer -- pass it
+* dev: `scripts/flakes.py` runs the tests in shuffled orders and on parallel workers and lists the tests that failed in some round -- the ones that lean on what ran before them or race what runs beside them
+
 v1.13.0
 ==============
 * fix (CR26, docs/design/reviews/26-CR26.md): claims.check() reads what an agent ran and said more closely. A full stop inside a file name no longer ends a sentence; a negation counts only in the claim's own clause ("No regressions, all tests pass" and "不用改接口，测试全部通过" were never checked); a partial result is not "the tests pass" ("5 tests passed, 1 failed", "all pass except X", "3 of 4 tests pass"); a test run is a runner in command position, behind a path, a wrapper or an assignment (`.venv/bin/pytest` was not one, `cat pytest.ini` and `pip install pytest-cov` were); an editor's `view` and a redirect to /dev/null are not edits; and a file whose last call was a deletion was not created
