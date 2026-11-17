@@ -38,6 +38,10 @@ NO_VERDICT = 'no_verdict'
 """The agent answered, but no grader made a deterministic judgement about it."""
 
 
+ASPECT_NAMES = ('answer', 'process', 'artifact')
+"""What a judgement is about (core/eval/aspects.py)."""
+
+
 @dataclass(frozen=True)
 class Graded:
     """
@@ -53,6 +57,17 @@ class Graded:
     uncertain: bool = False
     label: str = ''
     """A judge's category for this judgement ('是' / '部分' / '否', pass / fail): what people label too."""
+    aspect: str = ''
+    """
+    answer, process or artifact (core/eval/aspects.py), when the grader
+    knows better than its Check.src says -- a suite's own grader, whose
+    checks carry the default src. '' leaves it to the src.
+    """
+
+    def __post_init__(self):
+        if self.aspect not in ('',) + ASPECT_NAMES:
+            raise ValueError('Graded.aspect is one of {} or empty, not {!r}'.format(', '.join(ASPECT_NAMES),
+                                                                                  self.aspect))
 
 
 def _graded(item) -> Graded:
@@ -153,6 +168,8 @@ class Trial:
                 'uncertain': graded.uncertain}
         if graded.label:
             _out['label'] = graded.label
+        if graded.aspect:
+            _out['aspect'] = graded.aspect
         return _out
 
     def counted(self) -> List[Dict[str, Any]]:

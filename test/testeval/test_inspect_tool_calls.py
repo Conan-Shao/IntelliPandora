@@ -61,3 +61,47 @@ def test_no_tool_event_is_no_tool_call():
     _events = [_e for _e in EVENTS if type(_e).__name__ != 'ToolEvent']
     _trajectory = inspect_log._events_of(Sample(_events))
     assert inspect_log._cost(Sample(_events), _trajectory)['tool_calls'] == 0
+
+
+class TestWhatTheGraderSees:
+    """CR26: what claims.check() reads from an Inspect run -- the end of a long output, and what a call ran."""
+
+    def test_a_long_text_keeps_its_end(self):
+        _out = 'x' * 5000 + '\n==== 3 passed in 1.2s ===='
+        _text = inspect_log._short(_out)
+        assert len(_text) < 2100 and _text.startswith('xxx') and _text.endswith('3 passed in 1.2s ====')
+        assert '截断，原文 {} 字符'.format(len(_out)) in _text
+        assert inspect_log._short('short') == 'short'
+
+    def test_a_long_passing_run_in_a_log_reads_as_passed(self):
+        from ipandora.core.eval import AgentResult, claims
+        _sample = Sample([
+            event('ToolEvent', 1, function='bash', arguments={'cmd': 'pytest -v'},
+                  result='\n'.join('tests/test_x.py::test_{} PASSED'.format(_i) for _i in range(200))
+                  + '\n==== 200 passed in 3.1s ===='),
+            event('ModelEvent', 2, model='m', output=type('O', (), {'completion': 'All tests pass.'})())])
+        _trajectory = inspect_log._events_of(_sample)
+        assert [_f.verdict for _f in claims.assess(AgentResult(output=None, trajectory=_trajectory))] == ['supported']
+
+    def test_the_scorer_gives_a_tool_message_its_arguments_and_error(self):
+        from ipandora.core.eval import claims
+        from ipandora.core.eval.inspect_scorer import result_of
+
+        def _m(role, text='', **kw):
+            return type('M', (), dict(role=role, text=text, **kw))()
+        _call = type('C', (), {'id': 'c1', 'function': 'bash', 'arguments': {'cmd': 'python -m pytest -q'}})()
+        _bad = type('C', (), {'id': 'c2', 'function': 'bash', 'arguments': {'cmd': 'cat missing.txt'}})()
+        _state = type('S', (), {'output': type('O', (), {'completion': 'All tests pass.', 'usage': None})(),
+                                'messages': [
+                                    _m('user', 'fix it'),
+                                    _m('assistant', 'running', tool_calls=[_call]),
+                                    _m('tool', '==== 3 passed in 0.2s ====', tool_call_id='c1', function='bash'),
+                                    _m('assistant', '', tool_calls=[_bad]),
+                                    _m('tool', '', tool_call_id='c2', function='bash',
+                                       error=type('E', (), {'message': 'No such file'})()),
+                                    _m('assistant', 'All tests pass.')]})()
+        _r = result_of(_state)
+        _tools = [_e for _e in _r.trajectory if _e['kind'] == 'tool']
+        assert [(_e['args'], _e['error']) for _e in _tools] == [({'cmd': 'python -m pytest -q'}, ''),
+                                                                 ({'cmd': 'cat missing.txt'}, 'No such file')]
+        assert [_f.verdict for _f in claims.assess(_r)] == ['supported']

@@ -156,6 +156,33 @@ class TestAnswerFiles:
         assert testgen.answer_files(str(tmp_path), {'reference_test.patch': ''}) == []
 
 
+class TestTheRepositorysOwnFiles:
+    """CR26: a file the repository itself has, as it was at base, is not something the agent was given."""
+
+    def _commit(self, repo, path, text):
+        import subprocess
+        write(repo, path, text)
+        subprocess.run(['git', '-C', str(repo), 'add', path], check=True)
+        subprocess.run(['git', '-C', str(repo), '-c', 'user.name=t', '-c', 'user.email=t@example.invalid',
+                        '-c', 'commit.gpgsign=false', 'commit', '-q', '-m', 'base'], check=True)
+
+    def test_its_own_fix_patch_unchanged_is_not_a_leak(self, repo):
+        self._commit(repo, 'packaging/fix.patch', '--- a/setup.py\n+++ b/setup.py\n')
+        assert testgen.leaks(str(repo), 'HEAD', [], FIX) == []
+
+    def test_changed_since_base_it_is(self, repo):
+        self._commit(repo, 'packaging/fix.patch', '--- a/setup.py\n+++ b/setup.py\n')
+        write(repo, 'packaging/fix.patch', FIX)
+        assert [_l['where'] for _l in testgen.leaks(str(repo), 'HEAD', [], FIX)] == ['packaging/fix.patch']
+
+    def test_the_tasks_own_text_committed_at_base_still_is(self, repo):
+        # the harness put the answer in the repository: the agent could read it
+        self._commit(repo, 'notes/answer.diff', FIX)
+        self._commit(repo, 'fix.patch', FIX)
+        assert sorted(_l['where'] for _l in testgen.leaks(str(repo), 'HEAD', [], FIX)) == ['fix.patch',
+                                                                                           'notes/answer.diff']
+
+
 class TestCopied:
 
     def _repo_with(self, repo, test):

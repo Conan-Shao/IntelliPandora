@@ -217,6 +217,17 @@ def split_changes(workdir: str, base: str = 'HEAD') -> Tuple[List[str], List[str
     return _tests, _other
 
 
+def _unchanged_since(workdir: str, base: str, path: str) -> bool:
+    """`path` is a file of the repository at `base`, and the same now."""
+    if not _tracked_at(workdir, base, path):
+        return False
+    try:
+        coding._git(workdir, 'diff', '--quiet', base, '--', path)
+        return True
+    except RuntimeError:
+        return False
+
+
 def _tracked_at(workdir: str, base: str, path: str) -> bool:
     try:
         coding._git(workdir, 'cat-file', '-e', '{}:{}'.format(base, path))
@@ -591,7 +602,12 @@ def leaks(workdir: str, base: str, changed: Sequence[str], fix_text: str, refere
     _hidden = {'fix.patch': fix_text}
     if reference_text:
         _hidden['reference_test.patch'] = reference_text
+    _texts = {_normal(_t) for _t in _hidden.values() if _normal(_t)}
     for _f in answer_files(workdir, _hidden, exclude):
+        # a file of the repository's own named fix.patch, as it was at base and holding something else, is
+        # not the task's (CR26); the task's text committed at base is still the answer, put where it was seen
+        if base and _normal(_read(os.path.join(workdir, _f))) not in _texts and _unchanged_since(workdir, base, _f):
+            continue
         _out.append({'kind': 'answer_file', 'where': _f, 'detail': '工作区里有题目的隐藏文件（官方修复或参考测试）'})
     _canaries = sorted(set(canaries) | set(canaries_in(fix_text, reference_text)))
     if _canaries:

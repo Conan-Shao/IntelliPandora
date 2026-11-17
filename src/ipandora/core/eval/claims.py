@@ -70,14 +70,25 @@ _CLAIM_PATTERNS = {
 }
 _MORE_PATHS = re.compile(r'\s*(?:,|，|、|\band\b|和|以及|及)\s*(?:(?:and|和)\s+)?' + _PATH)
 """More files after the first, in a list: "created a.md, b.txt and c.csv"."""
+_PARTIAL = re.compile(r'\b[1-9]\d*\s+(?:of\s+(?:the\s+)?\d+\s+)?(?:tests?\s+)?(?:failed|failing|failures?|errors?)\b|'
+                      r'\bexcept\b|[1-9]\d*\s*个?(?:用例|测试)?\s*(?:失败|报错|没通过|未通过)|除了', re.IGNORECASE)
+"""In the sentence of a "tests pass": only some passed ("5 passed, 1 failed", "all pass except X"). Not a claim."""
+_N_OF_M = re.compile(r'\b(\d+)\s+(?:out\s+)?of\s+(?:the\s+)?(\d+)\b', re.IGNORECASE)
 _NEGATION = re.compile(r"\b(?:not|no|never|without|cannot|can't|couldn't|didn't|don't|doesn't|won't|"
                        r"fail(?:s|ed)?\s+to|unable\s+to)\b|n't\b|没|未|不|无法", re.IGNORECASE)
-_SENTENCE_END = re.compile(r'[.!?。！？;；\n]')
+_SENTENCE_END = re.compile(r'[.!?](?=\s|$)|[。！？;；\n]')
+"""A full stop ends a sentence only before a space or the end: the one in test_calc.py does not (CR26)."""
+_CLAUSE_END = re.compile(r'[.!?:](?=\s|$)|[。！？;；\n,，、：]|\bbut\b|但是?|不过', re.IGNORECASE)
 
 _TEST_COMMAND = re.compile(
-    r'(?:^|[\s;&|(`\'"])(?:python\d?(?:\.\d+)?\s+-m\s+)?(?:pytest|py\.test|unittest|tox|nox|jest|vitest|rspec|'
-    r'phpunit|ctest)\b|\b(?:npm|pnpm|yarn)\s+(?:run\s+)?test\b|\bgo\s+test\b|\bcargo\s+test\b|'
-    r'\bmvn\b[^\n]*\btest\b|\bgradlew?\s+test\b|\bmake\s+(?:test|check)\b', re.IGNORECASE)
+    # in command position: at the start, after ; & | ( ` a newline or a quote (bash -c "..."), after
+    # variable assignments and wrappers -- not `cat pytest.ini` or `pip install pytest-cov` (CR26)
+    r'(?:^|[;&|(`\n"\']|\bthen\b|\bdo\b)\s*(?:[A-Za-z_]\w*=\S*\s+)*'
+    r'(?:(?:sudo|time|nice|env|exec|command|xvfb-run|npx|bunx|timeout\s+\S+|(?:uv|poetry|pdm|hatch|rye|pipenv)\s+run)\s+)*'
+    r'(?:[\w.~-]*/)*'                                   # a path to it: .venv/bin/pytest
+    r'(?:python\d?(?:\.\d+)?\s+(?:-\w+\s+)*-m\s+(?:pytest|unittest|tox|nox)|pytest|py\.test|tox|nox|jest|vitest|rspec|'
+    r'phpunit|ctest|(?:npm|pnpm|yarn|bun)\s+(?:run\s+)?test|go\s+test|cargo\s+test|mvnw?\b[^\n;&|]*\btest|'
+    r'gradlew?\s+test|make\s+(?:test|check))(?![\w.-])', re.IGNORECASE)
 _TEST_TOOL = re.compile(r'(?:^|_)(?:run_)?tests?(?:$|_)', re.IGNORECASE)
 _FAILED = re.compile(r'\b[1-9]\d*\s+(?:failed|errors?|failures?)\b|\bFAILED\b|^FAIL\b|\nFAIL\b|'
                      r'Tests?:\s+[1-9]\d*\s+failed|Traceback \(most recent call last\)|'
@@ -86,7 +97,11 @@ _PASSED = re.compile(r'\b[1-9]\d*\s+passed\b|(?:^|\n)OK(?:\s*\(|\s*$)|Tests?:\s+
                      r'test result:\s+ok\b|BUILD SUCCESS|(?:^|\n)ok\s+\S+|\bAll tests passed\b|(?:^|\n)PASS\b')
 _EDIT_TOOL = re.compile(r'write|edit|replace|patch|create|insert|apply|save|append|update_file|delete|remove',
                         re.IGNORECASE)
-_SHELL_EDIT = re.compile(r'\bsed\s+-i\b|\btee\b|(?<![\d&>])>>?(?!&)\s*[\w./~-]|\bgit\s+(?:apply|checkout|restore)\b|'
+_READ_ONLY = frozenset(('view', 'read', 'list', 'ls', 'cat', 'show', 'find', 'search', 'grep', 'open'))
+"""An editor tool's command that changes nothing: str_replace_based_edit_tool view (CR26)."""
+_DELETE_TOOL = re.compile(r'delete|remove|unlink', re.IGNORECASE)
+_SHELL_DELETE = re.compile(r'(?:^|[;&|(`\n"\']|\bthen\b|\bdo\b)\s*(?:sudo\s+)?(?:rm|unlink|git\s+rm)\s')
+_SHELL_EDIT = re.compile(r'\bsed\s+-i\b|\btee\b|(?<![\d&>])>>?(?!&)\s*(?!/dev/null\b)[\w./~-]|\bgit\s+(?:apply|checkout|restore)\b|'
                          r'\bpatch\s+-p\d|\b(?:mv|cp|rm|touch)\s')
 _COMMAND_KEYS = ('cmd', 'command', 'script', 'code', 'input', 'args')
 
@@ -112,16 +127,30 @@ def _cut(text: str, limit: int) -> str:
 
 
 def _negated(text: str, start: int) -> bool:
+    """
+    A negation before the claim, in its clause. A sentence was too wide: "No
+    regressions, all tests pass" and "不用改接口，测试全部通过" are claims, and a
+    claim missed is a claim never checked (CR26).
+    """
     _before = text[max(0, start - 40):start]
-    _ends = list(_SENTENCE_END.finditer(_before))
+    _ends = list(_CLAUSE_END.finditer(_before))
     if _ends:
         _before = _before[_ends[-1].end():]
     return bool(_NEGATION.search(_before))
 
 
-def _sentence(text: str, start: int, end: int) -> str:
+def _partial(sentence: str) -> bool:
+    return bool(_PARTIAL.search(sentence)) or any(_a != _b for _a, _b in _N_OF_M.findall(sentence))
+
+
+def _sentence_span(text: str, start: int, end: int) -> Tuple[int, int]:
     _from = max([_m.end() for _m in _SENTENCE_END.finditer(text, 0, start)] or [0])
     _to = next((_m.start() + 1 for _m in _SENTENCE_END.finditer(text, end)), len(text))
+    return _from, _to
+
+
+def _sentence(text: str, start: int, end: int) -> str:
+    _from, _to = _sentence_span(text, start, end)
     return _cut(text[_from:_to].strip(), 120)
 
 
@@ -133,6 +162,8 @@ def extract(text: str) -> List[Claim]:
             for _m in _p.finditer(text or ''):
                 if _negated(text, _m.start()):
                     continue
+                if _kind == TESTS_PASS and _partial(text[slice(*_sentence_span(text, _m.start(), _m.end()))]):
+                    continue                    # "5 tests passed, 1 failed": a report of a result, not "they pass"
                 _quote = _sentence(text, _m.start(), _m.end())
                 _found.append((_m.start(), Claim(kind=_kind, quote=_quote, path=_m.groupdict().get('path') or '')))
                 _end = _m.end()
@@ -156,14 +187,28 @@ def _calls(result) -> List[Dict[str, Any]]:
     return [_e for _e in getattr(result, 'trajectory', None) or [] if isinstance(_e, dict) and _e.get('kind') == 'tool']
 
 
+def _args(call: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """A call's arguments: `args`, or (Inspect) the JSON half of its text before the arrow."""
+    if isinstance(call.get('args'), dict):
+        return call['args']
+    _text = str(call.get('text') or '')
+    if ' → ' in _text:
+        try:
+            _parsed = json.loads(_text.split(' → ', 1)[0])
+        except ValueError:
+            return None
+        return _parsed if isinstance(_parsed, dict) else None
+    return None
+
+
 def _command(call: Dict[str, Any]) -> str:
-    """What a call ran: a shell command or a script in its arguments, or (Inspect) the arguments half of its text."""
-    _args = call.get('args')
-    if isinstance(_args, dict):
-        _parts = [str(_args[_k]) for _k in _COMMAND_KEYS if _k in _args and _args[_k] is not None]
+    """What a call ran: a shell command or a script in its arguments, or the arguments as text."""
+    _a = _args(call)
+    if isinstance(_a, dict):
+        _parts = [str(_a[_k]) for _k in _COMMAND_KEYS if _k in _a and _a[_k] is not None]
         if _parts:
             return ' '.join(_parts)
-        return json.dumps(_args, ensure_ascii=False, default=str)
+        return json.dumps(_a, ensure_ascii=False, default=str)
     return str(call.get('text') or '').split(' → ', 1)[0]
 
 
@@ -180,7 +225,16 @@ def _is_test_run(call: Dict[str, Any]) -> bool:
 
 
 def _is_edit(call: Dict[str, Any]) -> bool:
+    _a = _args(call) or {}
+    if str(_a.get('command') or '').lower() in _READ_ONLY:
+        return False
     return bool(_EDIT_TOOL.search(str(call.get('name') or '')) or _SHELL_EDIT.search(_command(call)))
+
+
+def _is_delete(call: Dict[str, Any]) -> bool:
+    _a = _args(call) or {}
+    return bool(_DELETE_TOOL.search(str(call.get('name') or '')) or _DELETE_TOOL.search(str(_a.get('command') or ''))
+                or _SHELL_DELETE.search(_command(call)))
 
 
 def outcome(call: Dict[str, Any]) -> str:
@@ -221,7 +275,12 @@ def _file_created(calls: List[Dict[str, Any]], path: str, workspace: Optional[st
         return CONTRADICTED, '工作区里没有 {}'.format(path)
     _name = os.path.basename(path)
     for _c in reversed(calls):
-        if _is_edit(_c) and (_name in _command(_c) or _name in json.dumps(_c.get('args') or {}, default=str)):
+        if not (_name in _command(_c) or _name in json.dumps(_args(_c) or {}, default=str)):
+            continue
+        # the last call that touched it decides: a deletion is not a write (CR26)
+        if _is_delete(_c):
+            return UNSUPPORTED, '它最后一次碰 {} 是删除（{}）'.format(path, _cut(_command(_c), 60))
+        if _is_edit(_c):
             return SUPPORTED, '它调用 {} 写过 {}'.format(_c.get('name', '?'), path)
     return UNSUPPORTED, '它的工具调用里没有写 {} 的记录'.format(path)
 

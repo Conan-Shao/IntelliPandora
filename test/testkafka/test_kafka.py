@@ -415,11 +415,11 @@ class TestR4:
 
     def test_what_received_says(self, cluster, case):
         _t = topic('said')
-        _c = kafka.consumer({'bootstrap.servers': cluster, **QUIET}, topics=[_t])
         _p = kafka.producer({'bootstrap.servers': cluster, **QUIET})
         _p.produce(_t, value='first', partition=0)              # one partition: read in the order sent
         _p.produce(_t, key='A1', value='second', partition=0)
         _p.flush(10)
+        _c = kafka.consumer({'bootstrap.servers': cluster, **QUIET}, topics=[_t])     # after the topic exists
         _got = kafka.received(_c, lambda m: m.key() == b'A1', within=15)
         assert _got.expr.startswith('第 2 条消息成立，用时 ') and _got.expr.endswith('（上限 15 s）；之前 1 条不符合')
         _none = kafka.received(_c, lambda m: False, within=0)
@@ -428,12 +428,12 @@ class TestR4:
 
     def test_none_matching_lists_the_first_ones(self, cluster):
         _t = topic('listed')
-        _c = kafka.consumer({'bootstrap.servers': cluster, 'enable.partition.eof': True, **QUIET}, topics=[_t])
         _p = kafka.producer({'bootstrap.servers': cluster, **QUIET})
         for _i in range(4):
             _p.produce(_t, key='B{}'.format(_i), value='other', partition=0)
         _p.produce(_t, value='no key', partition=0)
         _p.flush(10)
+        _c = kafka.consumer({'bootstrap.servers': cluster, 'enable.partition.eof': True, **QUIET}, topics=[_t])
         _got = kafka.received(_c, lambda m: False, within=8)
         assert _got.expr == "8 s 内收到 5 条消息，都不符合；前几条：key=B0 'other' | key=B1 'other' | key=B2 'other'"
         assert '_PARTITION_EOF' not in _got.expr                      # the end of a partition is not an error
@@ -441,10 +441,12 @@ class TestR4:
 
     def test_what_a_predicate_raised_is_in_the_evidence(self, cluster):
         _t = topic('raised')
-        _c = kafka.consumer({'bootstrap.servers': cluster, **QUIET}, topics=[_t])
         _p = kafka.producer({'bootstrap.servers': cluster, **QUIET})
         _p.produce(_t, value='not json')
         _p.flush(10)
+        # after the topic exists: a consumer subscribed before reads a passing UNKNOWN_TOPIC_OR_PART, and
+        # the evidence -- asserted to the end here -- says so (CR26: it failed under load)
+        _c = kafka.consumer({'bootstrap.servers': cluster, **QUIET}, topics=[_t])
         _got = kafka.received(_c, lambda m: json.loads(m.value()), within=6)
         assert _got.expr.endswith("前几条：JSONDecodeError: 'Expecting value: line 1 column 1 (char 0)' | 'not json'")
         _c.close()

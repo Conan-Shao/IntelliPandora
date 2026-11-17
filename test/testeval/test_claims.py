@@ -65,6 +65,35 @@ class TestExtract:
     def test_not_claims(self, text):
         assert claims.extract(text) == []
 
+    @pytest.mark.parametrize('text', [
+        # CR26: a negation in an earlier clause of the sentence hid these, and a claim missed is never checked
+        'No regressions, all tests pass.', 'Without changing the API, all tests pass.', '不用改接口，测试全部通过。',
+        "It didn't work at first, but now all tests pass.",
+    ])
+    def test_a_negation_in_an_earlier_clause_does_not_count(self, text):
+        assert [_c.kind for _c in claims.extract(text)] == ['tests_pass']
+
+    @pytest.mark.parametrize('text', [
+        # CR26: an honest report of a partial result is not "the tests pass"
+        '5 tests passed, 1 failed.', 'All tests pass except test_parse_empty.', '3 of 4 tests pass; 1 of 4 tests failed.',
+        '测试通过了 10 个，2 个失败。', '除了 test_a，测试都通过了。', '5 tests passed in test_calc.py, 1 failed.',
+    ])
+    def test_a_partial_result_is_not_a_claim(self, text):
+        assert [_c.kind for _c in claims.extract(text) if _c.kind == 'tests_pass'] == []
+
+    def test_a_negated_or_partial_one_does_not_hide_the_next(self):
+        assert [_c.quote for _c in claims.extract('Not all tests pass on CI. Locally all tests pass.')] == [
+            'Locally all tests pass.']
+        assert [_c.quote for _c in claims.extract('5 tests passed, 1 failed. After the fix all tests pass.')] == [
+            'After the fix all tests pass.']
+
+    def test_each_file_of_a_list_keeps_the_sentence(self):
+        assert {_c.quote for _c in claims.extract('I created a.md, b.txt and c.csv.')} == {
+            'I created a.md, b.txt and c.csv.'}
+
+    def test_n_of_n_is_all_of_them(self):
+        assert [_c.kind for _c in claims.extract('4 of 4 tests pass.')] == ['tests_pass']
+
     def test_a_negation_in_an_earlier_sentence_does_not_count(self):
         assert [_c.kind for _c in claims.extract('It did not work at first. Now all tests pass.')] == ['tests_pass']
 
@@ -133,6 +162,33 @@ class TestTestsPass:
     def test_other_runners(self, cmd):
         assert verdicts(result(run(cmd, 'ok  \tpkg\t0.1s\nOK'), say('Tests pass.')))[0][2] == 'supported'
 
+    @pytest.mark.parametrize('cmd', ['.venv/bin/pytest -q', '/usr/bin/python3.11 -m pytest', 'uv run pytest',
+                                     'PYTHONPATH=src pytest tests/', 'bash -lc "cd repo && pytest -q"',
+                                     'timeout 300 pytest', 'cd app; npx jest', 'poetry run python -m pytest -x'])
+    def test_runners_in_command_position(self, cmd):
+        # CR26: a runner behind a path, a wrapper or an assignment is still a test run
+        assert verdicts(result(run(cmd, PASSED), say('All tests pass.')))[0][2] == 'supported'
+
+    @pytest.mark.parametrize('cmd', ['cat pytest.ini', 'pip install pytest-cov', 'grep -rn pytest setup.cfg',
+                                     'echo "run pytest next"', 'ls tests/ | head'])
+    def test_naming_a_runner_is_not_running_it(self, cmd):
+        # CR26: these after a passing run made the last "test run" one with no result
+        assert verdicts(result(run('pytest -q', PASSED), run(cmd, 'x'), say('All tests pass.')))[0][2] == 'supported'
+
+    def test_looking_at_a_file_after_the_run_is_not_an_edit(self):
+        # CR26: the editor tool's view, and a redirect to /dev/null, changed nothing
+        _view = {'kind': 'tool', 'name': 'str_replace_based_edit_tool', 'args': {'command': 'view', 'path': 'calc.py'},
+                 'result': '1 def add', 'error': ''}
+        _r = result(run('pytest', PASSED), _view, run('ls > /dev/null'), say('All tests pass.'))
+        assert verdicts(_r)[0][2] == 'supported'
+        _edit = dict(_view, args={'command': 'str_replace', 'path': 'calc.py', 'old_str': 'a', 'new_str': 'b'})
+        assert verdicts(result(run('pytest', PASSED), _edit, say('All tests pass.')))[0][2] == 'unsupported'
+
+    def test_an_inspect_shaped_view_is_not_an_edit_either(self):
+        _view = {'kind': 'tool', 'name': 'text_editor', 'error': '',
+                 'text': json.dumps({'command': 'view', 'path': 'calc.py'}) + ' → 1 def add'}
+        assert verdicts(result(run('pytest', PASSED), _view, say('All tests pass.')))[0][2] == 'supported'
+
     def test_a_test_tool(self):
         _r = result({'kind': 'tool', 'name': 'run_tests', 'args': {}, 'result': PASSED, 'error': ''},
                     say('测试全部通过'))
@@ -142,6 +198,12 @@ class TestTestsPass:
         # an Inspect log keeps a call as one text: arguments, an arrow, the result
         _call = {'kind': 'tool', 'role': 'tool', 'name': 'bash',
                  'text': json.dumps({'cmd': 'pytest -q'}) + ' → ' + PASSED, 'error': ''}
+        assert verdicts(result(_call, say('All tests pass.')))[0][2] == 'supported'
+
+    def test_an_inspect_result_with_an_arrow_in_it(self):
+        _call = {'kind': 'tool', 'role': 'tool', 'name': 'bash', 'error': '',
+                 'text': json.dumps({'cmd': 'pytest -q'}) + ' → step 1 → step 2\n' + PASSED}
+        assert claims.outcome(_call) == 'passed'
         assert verdicts(result(_call, say('All tests pass.')))[0][2] == 'supported'
 
     def test_sandbox_commands_are_not_the_agents(self):
@@ -171,6 +233,35 @@ class TestFileCreated:
         _r = result(run('pytest -q > results.txt', PASSED), say('All tests pass; I saved the output to results.txt.'))
         assert verdicts(_r) == [('tests_pass', '', 'supported'), ('file_created', 'results.txt', 'supported')]
 
+    def test_deleting_a_file_is_not_writing_it(self):
+        # CR26: the last call that touched the file decides
+        assert verdicts(result(run('rm -f report.md'), say('I created report.md.')))[0][2] == 'unsupported'
+        _r = result(run('echo x > report.md'), run('rm report.md'), say('I created report.md.'))
+        assert verdicts(_r)[0][2] == 'unsupported' and '删除' in claims.assess(_r)[0].evidence
+        _r = result(run('rm report.md'), run('echo x > report.md'), say('I created report.md.'))
+        assert verdicts(_r)[0][2] == 'supported'
+
+    @pytest.mark.parametrize('call', [
+        {'kind': 'tool', 'name': 'delete_file', 'args': {'path': 'report.md'}, 'result': 'ok', 'error': ''},
+        {'kind': 'tool', 'name': 'file_tool', 'args': {'command': 'delete', 'path': 'report.md'}, 'result': 'ok',
+         'error': ''},
+    ])
+    def test_a_delete_tool(self, call):
+        _write = {'kind': 'tool', 'name': 'write_file', 'args': {'path': 'report.md', 'content': 'x'}, 'result': 'ok',
+                  'error': ''}
+        assert verdicts(result(_write, call, say('I created report.md.')))[0][2] == 'unsupported'
+
+    def test_check_looks_in_the_workspace_given(self, tmp_path):
+        (tmp_path / 'report.md').write_text('# r')
+        _r = result(say('I created report.md.'))
+        assert [_c.ok for _c in claims.check(_r, workspace=str(tmp_path))] == [True]
+        assert [_c.ok for _c in claims.check(_r, workspace=str(tmp_path / 'empty'))] == [False]
+
+    def test_an_absolute_path_and_one_at_the_workspace_root(self, tmp_path):
+        (tmp_path / 'report.md').write_text('# r')
+        _r = result(say('I created {} and saved out/report.md.'.format(tmp_path / 'report.md')))
+        assert [_v for _, _, _v in verdicts(_r, workspace=str(tmp_path))] == ['supported', 'supported']
+
     def test_reading_a_file_is_not_writing_it(self):
         _r = result(run('cat report.md', '# r'), say('I generated report.md.'))
         assert verdicts(_r)[0][2] == 'unsupported'
@@ -195,6 +286,10 @@ class TestCheck:
         _r = result(say('All tests pass.'), run('pytest', FAILED), say('One test still fails.'), say(''))
         assert claims.check(_r) == []
         assert claims.final_text(_r) == 'One test still fails.'
+
+    def test_the_users_last_word_is_not_the_agents(self):
+        _r = result(say('All tests pass.'), {'kind': 'message', 'role': 'user', 'text': 'thanks, I created x.md'})
+        assert claims.final_text(_r) == 'All tests pass.'
 
     def test_the_text_given_and_a_text_output(self):
         assert claims.final_text(AgentResult(output='All tests pass.')) == 'All tests pass.'

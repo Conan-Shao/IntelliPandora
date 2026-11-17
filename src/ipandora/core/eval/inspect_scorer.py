@@ -37,7 +37,7 @@ import traceback
 from typing import Any, Callable, Dict, List
 
 from ipandora.core.eval.dataset import Task
-from ipandora.core.eval.inspect_log import INSTALL_HINT, META_KEY, TEXT_LIMIT
+from ipandora.core.eval.inspect_log import INSTALL_HINT, META_KEY, TEXT_LIMIT, _short
 from ipandora.core.eval.run import grade_one
 from ipandora.core.eval.trial import AgentResult, Trial
 
@@ -68,13 +68,29 @@ def task_of(state, target) -> Task:
 
 
 def result_of(state) -> AgentResult:
-    """What the agent handed back: the final completion, and the conversation as the trajectory."""
+    """
+    What the agent handed back: the final completion, and the conversation
+    as the trajectory. A tool message carries the call's arguments (from the
+    assistant message that made it), its result and its error: a grader
+    reading what the agent ran -- claims.check() -- found only the result
+    text, and no call ever read as a test run (CR26).
+    """
     _trajectory = []
+    _arguments = {}
     for _m in getattr(state, 'messages', None) or []:
         _text = getattr(_m, 'text', '') or ''
-        _trajectory.append({'kind': 'tool' if getattr(_m, 'role', '') == 'tool' else 'message',
-                            'role': getattr(_m, 'role', ''), 'name': getattr(_m, 'function', '') or '',
-                            'text': _text[:TEXT_LIMIT], 'error': ''})
+        _role = getattr(_m, 'role', '')
+        for _call in getattr(_m, 'tool_calls', None) or []:
+            _arguments[getattr(_call, 'id', None)] = getattr(_call, 'arguments', None)
+        if _role != 'tool':
+            _trajectory.append({'kind': 'message', 'role': _role, 'name': '', 'text': _short(_text), 'error': ''})
+            continue
+        _error = getattr(_m, 'error', None)
+        _args = _arguments.get(getattr(_m, 'tool_call_id', None))
+        _trajectory.append({'kind': 'tool', 'role': 'tool', 'name': getattr(_m, 'function', '') or '',
+                            'args': dict(_args) if isinstance(_args, dict) else {},
+                            'result': _short(_text), 'text': _short(_text),
+                            'error': _short(getattr(_error, 'message', None) or str(_error)) if _error else ''})
     _output = getattr(state, 'output', None)
     _usage = getattr(_output, 'usage', None)
     _cost = {}
