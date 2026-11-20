@@ -36,8 +36,9 @@ Records -- plain dicts; keys not listed are kept and ignored:
 | result    | name                      | t, text, error                    | how the run ended: name 'error' or 'limit' |
 
 `t` is seconds since the run started. A tool record with no `args` may carry
-Inspect's text instead -- the arguments as JSON, ' → ', the result -- and the
-graders read that; anything else without `args` leaves them nothing to read.
+a text instead -- the arguments as JSON, ' → ', the result, as records read
+from Inspect logs used to -- and the graders read that; anything else without
+`args` leaves them nothing to read.
 
 The helpers build records the graders read: message(), tool(), sandbox(),
 ended().

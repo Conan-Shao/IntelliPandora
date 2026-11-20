@@ -301,7 +301,7 @@ tasks:
 - 只看 agent 自己的工具调用：沙箱里的命令可能是评分器在 agent 结束后跑的。
 - 参考解不判：它是答案，没有运行在背后。
 - 在 spec 里直接调用 `claims.check(result, workspace='/work')` 时，给了工作区就到工作区里核对文件是否真的存在，不在就是"证据相反"。
-- Inspect 日志里每条消息只保留前 2000 个字符，写在后面的声称看不到；需要时在 scorer 里把完整的最后回答传给 `claims.check(result, text=...)`。
+- Inspect 日志里每条消息最多保留 2000 个字符（开头和结尾各一半），很长的回答中间的声称看不到；需要时在 scorer 里把完整的最后回答传给 `claims.check(result, text=...)`。
 
 ### 5.5 主观维度（模型评委）✅
 

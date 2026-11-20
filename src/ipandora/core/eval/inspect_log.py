@@ -188,15 +188,14 @@ def _events_of(sample) -> List[Dict[str, Any]]:
             _out.append({'t': _t, 'kind': 'message', 'role': 'assistant', 'name': getattr(_e, 'model', ''),
                          'text': _short(getattr(_output, 'completion', '') or ''), 'error': _error_text})
         elif _kind == 'ToolEvent':
-            # the arguments and the result kept apart, besides the text shown: graders read them (claims,
-            # called / never_called). From the text alone, a long call cut in the middle of an escape lost
-            # its JSON, and none of its arguments -- a refund's order, a command -- could be read (CR27)
+            # the arguments and the result kept apart: graders read them (claims, called / never_called).
+            # From one text, a long call cut in the middle of an escape lost its JSON, and none of its
+            # arguments could be read (CR27). No text besides: it held both again, and the report doubled;
+            # the report shows "arguments → result" from these two
             _arguments = getattr(_e, 'arguments', None) or {}
             _result = getattr(_e, 'result', '')
             _out.append({'t': _t, 'kind': 'tool', 'role': 'tool', 'name': getattr(_e, 'function', ''),
                          'args': _short_args(_arguments), 'result': _short(_result if _result is not None else ''),
-                         'text': _short('{} → {}'.format(
-                             json.dumps(_arguments, ensure_ascii=False, default=str), _result)),
                          'error': _error_text})
         elif _kind == 'SandboxEvent':
             # Not the agent's tool call: the solver building the workspace, the
