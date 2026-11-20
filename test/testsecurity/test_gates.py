@@ -703,3 +703,34 @@ def test_flakes_names_a_parametrised_test_whole_and_reads_a_round_that_only_skip
     assert flakes.main([str(tmp_path / 'skip'), '--seed', '1']) == 0
     _out = capsys.readouterr().out
     assert '1 skipped' in _out and 'no summary' not in _out
+
+
+class TestPrivateBlocklist:
+    """check_secrets.py: values the repository must never hold again, listed outside it."""
+
+    def _run(self, tmp_path, monkeypatch, text, env='', file_text=None):
+        import check_secrets
+        monkeypatch.setenv(check_secrets.BLOCKLIST_VAR, env)
+        _list = tmp_path / 'blocklist'
+        if file_text is not None:
+            _list.write_text(file_text)
+        monkeypatch.setenv(check_secrets.BLOCKLIST_FILE_VAR, str(_list))
+        _f = tmp_path / 'doc.md'
+        _f.write_text(text)
+        return check_secrets.main([str(_f)])
+
+    def test_a_listed_value_anywhere_in_a_line_blocks(self, tmp_path, monkeypatch, capsys):
+        assert self._run(tmp_path, monkeypatch, 'mirror: Mirrors.Acme-Corp-Demo.example # pragma: allowlist secret\n',
+                         env='acme-corp-demo.example') == 1
+        _err = capsys.readouterr().err
+        assert 'private blocklist (entry 1)' in _err
+        assert 'acme' not in _err.lower()                 # a hit never prints the value
+
+    def test_from_the_file_too_with_comments_and_short_entries_ignored(self, tmp_path, monkeypatch, capsys):
+        assert self._run(tmp_path, monkeypatch, 'the svc-ci-demo account\n',
+                         file_text='# former employer\nab\nsvc-ci-demo\n') == 1
+        assert 'entry 1' in capsys.readouterr().err
+        assert self._run(tmp_path, monkeypatch, 'an ab test\n', file_text='ab\n') == 0
+
+    def test_no_list_no_extra_check(self, tmp_path, monkeypatch):
+        assert self._run(tmp_path, monkeypatch, 'mirrors.acme-corp-demo.example\n') == 0
