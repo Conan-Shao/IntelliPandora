@@ -39,7 +39,13 @@ per line; CI passes the repository secret SECRET_BLOCKLIST) and from the file
 named by IPANDORA_SECRET_BLOCKLIST_FILE, default ~/.config/ipandora/
 secret-blocklist. A hit names the entry by its number, never by its value.
 
-Usage: check_secrets.py FILE [FILE ...]
+The same values must not reach a commit message or a pull request's title
+either -- a squash merge makes the title main's commit message. `-` reads
+standard input as one more file, and `--blocklist-only` applies the private
+blocklist alone, for text that is prose rather than code: CI pipes a pull
+request's title, description and commit messages through it.
+
+Usage: check_secrets.py [--blocklist-only] FILE|- [FILE|- ...]
 """
 import os
 import re
@@ -124,7 +130,11 @@ def scan(path: str, blocked: tuple = ()) -> list:
             lines = fh.readlines()
     except OSError:
         return []
+    return scan_lines(lines, blocked)
 
+
+def scan_lines(lines, blocked: tuple = (), blocklist_only: bool = False) -> list:
+    """(line number, why) for each line that fails; `blocklist_only`: the private blocklist alone."""
     hits = []
     for number, line in enumerate(lines, 1):
         _lower = line.lower()
@@ -133,6 +143,8 @@ def scan(path: str, blocked: tuple = ()) -> list:
             # no exemption, and never the value: CI logs are read by everyone who can read the repo
             hits.append((number, 'a value on the private blocklist (entry {})'.format(
                 ', '.join(str(_i) for _i in _listed))))
+            continue
+        if blocklist_only:
             continue
         if ALLOWLIST.search(line):
             continue
@@ -151,15 +163,38 @@ def scan(path: str, blocked: tuple = ()) -> list:
     return hits
 
 
+def _scan_blocklist_only(path: str, blocked: tuple) -> list:
+    try:
+        with open(path, 'r', encoding='utf-8', errors='ignore') as fh:
+            return scan_lines(fh.readlines(), blocked, True)
+    except OSError:
+        return []
+
+
 def main(argv: list) -> int:
     failed = False
+    _only = '--blocklist-only' in argv
+    _paths = [_a for _a in argv if _a != '--blocklist-only']
     _blocked = tuple(blocklist())
-    for path in argv:
-        for number, why in scan(path, _blocked):
+    if not _blocked:
+        print('note: no private blocklist ({} or {}): its values are not checked'.format(
+            BLOCKLIST_VAR, BLOCKLIST_FILE_VAR), file=sys.stderr)
+    for path in _paths:
+        if path == '-':
+            _hits, path = scan_lines(sys.stdin.read().splitlines(), _blocked, _only), '<standard input>'
+        elif _only:
+            _hits = _scan_blocklist_only(path, _blocked)
+        else:
+            _hits = scan(path, _blocked)
+        for number, why in _hits:
             print('{}:{}: possible hardcoded secret -- {}'.format(path, number, why),
                   file=sys.stderr)
             failed = True
-    if failed:
+    if failed and _only:
+        print('\nTake the listed value out of the text. A commit message is changed with '
+              'git commit --amend or a rebase; a pull request\'s title and description on its page.',
+              file=sys.stderr)
+    elif failed:
         print('\nRead secrets from an environment variable (or a conf/<env>.yaml that '
               'is not committed), never from a file in the repo.\n'
               'A key file does not belong in the repo at all.\n'

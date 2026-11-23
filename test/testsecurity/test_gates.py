@@ -732,5 +732,33 @@ class TestPrivateBlocklist:
         assert 'entry 1' in capsys.readouterr().err
         assert self._run(tmp_path, monkeypatch, 'an ab test\n', file_text='ab\n') == 0
 
-    def test_no_list_no_extra_check(self, tmp_path, monkeypatch):
+    def test_no_list_no_extra_check(self, tmp_path, monkeypatch, capsys):
         assert self._run(tmp_path, monkeypatch, 'mirrors.acme-corp-demo.example\n') == 0
+        assert 'no private blocklist' in capsys.readouterr().err      # says so, rather than passing in silence
+
+    def test_standard_input_with_the_blocklist_alone(self, tmp_path, monkeypatch, capsys):
+        # CR28: a pull request's title, description and commit messages, piped in by CI
+        import io
+        import check_secrets
+        monkeypatch.setenv(check_secrets.BLOCKLIST_VAR, 'acme-corp-demo.example')
+        monkeypatch.setenv(check_secrets.BLOCKLIST_FILE_VAR, str(tmp_path / 'none'))
+        monkeypatch.setattr('sys.stdin', io.StringIO('docs: drop the mirror\n\nwas Mirrors.ACME-corp-demo.example\n'))
+        assert check_secrets.main(['--blocklist-only', '-']) == 1
+        _err = capsys.readouterr().err
+        assert '<standard input>:3:' in _err and 'entry 1' in _err and 'acme' not in _err.lower()
+        # prose about a password is not a hardcoded one: only the list applies
+        monkeypatch.setattr('sys.stdin', io.StringIO('fix: password = "hunter2hunter2" no longer logged\n'))  # pragma: allowlist secret
+        assert check_secrets.main(['--blocklist-only', '-']) == 0
+        monkeypatch.setattr('sys.stdin', io.StringIO('password = "hunter2hunter2"\n'))  # pragma: allowlist secret
+        assert check_secrets.main(['-']) == 1
+
+    def test_ci_reads_the_pull_request_text_through_env(self):
+        # a title is written by whoever opens the pull request: never spliced into a shell script
+        import yaml
+        _ci = yaml.safe_load(open(os.path.join(REPO, '.github', 'workflows', 'ci.yml'), encoding='utf-8'))
+        _steps = [_s for _j in _ci['jobs'].values() for _s in _j.get('steps', [])
+                  if 'blocklist-only' in str(_s.get('run', ''))]
+        assert len(_steps) == 1
+        assert 'github.event' not in _steps[0]['run']
+        assert _steps[0]['env']['PR_TITLE'] == '${{ github.event.pull_request.title }}'
+        assert 'secrets.SECRET_BLOCKLIST' in _steps[0]['env']['IPANDORA_SECRET_BLOCKLIST']

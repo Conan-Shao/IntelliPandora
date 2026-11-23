@@ -1,5 +1,7 @@
 Unreleased
 ==============
+* fix (CR28, docs/design/reviews/28-CR28.md): a tool call with no result shows no "→ null" in the eval report -- a record built with `trajectory.tool()` and no result did, since #144 composed the line from arguments and result
+* dev (CR28): the private blocklist also covers what a pull request says about itself. `scripts/check_secrets.py -` reads standard input and `--blocklist-only` applies the list alone; CI pipes the pull request's title (a squash merge makes it main's commit message), description and commit messages through it. With no list, the script says so and CI warns, rather than passing in silence
 * change (eval, Inspect): a tool call read from an Inspect log no longer also carries a `text` holding its arguments and its result again: the report showed each call's arguments and output twice in size, and records.jsonl stored them twice. The report shows "arguments → result" from `args` and `result`; a record that has only the text, written before, reads and shows as it did
 * docs: eval-dataset.md said an Inspect message keeps its first 2000 characters; it keeps 2000 from its start and its end (CR26), so a claim lost is one in the middle of a long answer
 * dev (CI): the suite runs on one pytest-xdist worker per logical CPU in the test jobs, with and without ai/ (`-n logical`: `-n auto` counts physical cores, and a runner whose two vCPUs were one core's threads got one worker) -- on two workers, about 7 to 8 minutes instead of 12 to 14

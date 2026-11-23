@@ -292,9 +292,12 @@ jobs:
   layering:
     runs-on: ubuntu-latest
     steps:
+      # Whole history: the PR-text step below reads the commits between the
+      # pull request's base and head.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
 
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
@@ -325,9 +328,29 @@ jobs:
         env:
           IPANDORA_SECRET_BLOCKLIST: ${{ secrets.SECRET_BLOCKLIST }}
         run: |
+          if [ -z "$IPANDORA_SECRET_BLOCKLIST" ]; then
+            echo "::warning::SECRET_BLOCKLIST is empty or not set: the private blocklist is not checked"
+          fi
           git -c core.quotepath=false ls-files -z \
             | xargs -0 --no-run-if-empty python scripts/check_secrets.py
           echo "OK: no hardcoded credentials"
+
+      # The same list over what a pull request says about itself: its title
+      # (a squash merge makes it main's commit message), its description and
+      # its commits' messages. The text arrives through env, never spliced into
+      # the script: a title is written by whoever opens the pull request.
+      - name: Nothing listed in the pull request's title, description or commits
+        if: github.event_name == 'pull_request'
+        env:
+          IPANDORA_SECRET_BLOCKLIST: ${{ secrets.SECRET_BLOCKLIST }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          { printf '%s\n%s\n' "$PR_TITLE" "$PR_BODY"; git log --format=%B "$BASE_SHA..$HEAD_SHA"; } \
+            | python scripts/check_secrets.py --blocklist-only -
+          echo "OK: nothing listed"
 
   # The wheel on PyPI carries conf/__init__.py and none of the data files
   # beside it -- no config.yaml, no report templates -- so an installed copy

@@ -150,3 +150,16 @@ class TestArgumentsKeptApart:
         _html = report.to_html(_run)
         assert '{&#34;cmd&#34;: &#34;pytest -q&#34;} → 3 passed' in _html or '{"cmd": "pytest -q"} → 3 passed' in _html
         assert 'older log → kept as it was' in _html
+
+    def test_a_call_with_no_result_shows_no_null(self):
+        # CR28: a record built with trajectory.tool() and no result showed "→ null"
+        from ipandora.core.eval import report, trajectory
+        from ipandora.core.eval.run import EvalRun
+        from ipandora.core.eval.trial import Trial
+        _check = {'name': 'x', 'ok': False, 'src': 'output', 'required': True, 'weight': 1.0, 'expr': '',
+                  'kind': 'assert', 'claim': ''}
+        _run = EvalRun(run_id='r', trials=[Trial(task_id='t', index=0, checks=[_check], trajectory=[
+            trajectory.tool('bash', {'cmd': 'ls'}), trajectory.tool('submit', {}, 'accepted')])])
+        _html = report.to_html(_run).replace('&#34;', '"')
+        assert '{"cmd": "ls"}</span>' in _html and 'null' not in _html
+        assert '>→ accepted</span>' in _html

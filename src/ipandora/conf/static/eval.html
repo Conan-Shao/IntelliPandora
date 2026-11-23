@@ -222,7 +222,7 @@
       <div><h3>轨迹</h3>
         <ol class="steps" style="margin-top:8px">
         {%- for e in t.trajectory %}
-        <li class="{{ 'err' if e.error else '' }}"><span class="t">{{ '%.1f'|format(e.t or 0) if e.t is number else (e.t or '') }}</span><span class="k">{{ e.kind or '' }}{% if e.name %} · {{ e.name }}{% endif %}</span><span class="x">{% if e.text %}{{ e.text }}{% elif e.kind == 'tool' and (e.args or e.result) %}{{ e.args|tojson if e.args else '' }} → {{ e.result if e.result is string else (e.result|tojson) }}{% endif %}{% if e.error %} — {{ e.error }}{% endif %}</span></li>
+        <li class="{{ 'err' if e.error else '' }}"><span class="t">{{ '%.1f'|format(e.t or 0) if e.t is number else (e.t or '') }}</span><span class="k">{{ e.kind or '' }}{% if e.name %} · {{ e.name }}{% endif %}</span><span class="x">{% if e.text %}{{ e.text }}{% elif e.kind == 'tool' %}{% if e.args %}{{ e.args|tojson }}{% endif %}{% if e.result is not none and e.result != '' %}{{ ' → ' if e.args else '→ ' }}{{ e.result if e.result is string else (e.result|tojson) }}{% endif %}{% endif %}{% if e.error %} — {{ e.error }}{% endif %}</span></li>
         {%- endfor %}
         </ol></div>
       {%- endif %}
