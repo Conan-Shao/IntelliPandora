@@ -87,7 +87,10 @@ jobs:
       # docs/security/components.md. IPANDORA_REQUIRE_DOCKER makes them fail
       # rather than skip when Docker is missing.
       #
-      # On one xdist worker per core (pytest-xdist is in the lock): the suite
+      # On one xdist worker per logical CPU (pytest-xdist is in the lock) --
+      # `-n logical`, not `-n auto`: with psutil installed, auto counts
+      # physical cores, and a two-vCPU runner whose two are one core's threads
+      # got a single worker and no speed-up. The suite
       # spends most of its time waiting -- services, timeouts, windows -- and
       # took about 14 minutes in one process. Tests that must not share a
       # process or a port do not: compose projects and ports are per test, and
@@ -98,7 +101,7 @@ jobs:
           IPANDORA_REQUIRE_BROWSER: '1'
           IPANDORA_REQUIRE_CHECKER: '1'
           IPANDORA_REQUIRE_DOCKER: '1'
-        run: pytest test/ -v -n auto
+        run: pytest test/ -v -n logical
 
   # Android (core/android.py, docs/design/decisions/14 §5): uiautomator2 against
   # a real emulator, which the hosted Linux runner can run with KVM. The emulator
@@ -284,7 +287,7 @@ jobs:
       - name: Remove ai/ and run the suite
         run: |
           rm -rf src/ipandora/ai
-          IPANDORA_REQUIRE_BROWSER=1 pytest test/ -v -n auto
+          IPANDORA_REQUIRE_BROWSER=1 pytest test/ -v -n logical
 
   layering:
     runs-on: ubuntu-latest
