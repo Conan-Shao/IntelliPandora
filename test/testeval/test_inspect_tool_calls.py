@@ -135,3 +135,18 @@ class TestArgumentsKeptApart:
         assert inspect_log._short_args('not a dict') == {}
         _big = inspect_log._short_args({'rows': list(range(1000))})['rows']
         assert isinstance(_big, str) and '截断' in _big
+
+    def test_no_second_copy_and_the_report_still_shows_the_call(self):
+        # the arguments and result are the record; the report composes what it shows from them
+        from ipandora.core.eval import report
+        from ipandora.core.eval.run import EvalRun
+        from ipandora.core.eval.trial import Trial
+        _tr = inspect_log._events_of(Sample([event('ToolEvent', 1, function='bash', arguments={'cmd': 'pytest -q'},
+                                                   result='3 passed')]))
+        assert 'text' not in _tr[0]
+        _old = {'kind': 'tool', 'name': 'bash', 'text': 'older log → kept as it was', 'error': ''}
+        _run = EvalRun(run_id='r', trials=[Trial(task_id='t', index=0, checks=[
+            {'name': 'x', 'ok': False, 'src': 'output', 'required': True, 'weight': 1.0, 'expr': '', 'kind': 'assert', 'claim': ''}], trajectory=_tr + [_old])])
+        _html = report.to_html(_run)
+        assert '{&#34;cmd&#34;: &#34;pytest -q&#34;} → 3 passed' in _html or '{"cmd": "pytest -q"} → 3 passed' in _html
+        assert 'older log → kept as it was' in _html

@@ -86,12 +86,19 @@ jobs:
       # pull two images pinned by digest and registered in
       # docs/security/components.md. IPANDORA_REQUIRE_DOCKER makes them fail
       # rather than skip when Docker is missing.
+      #
+      # On one xdist worker per core (pytest-xdist is in the lock): the suite
+      # spends most of its time waiting -- services, timeouts, windows -- and
+      # took about 14 minutes in one process. Tests that must not share a
+      # process or a port do not: compose projects and ports are per test, and
+      # scripts/flakes.py runs the suite on workers before a change to shared
+      # state is merged.
       - name: Tests
         env:
           IPANDORA_REQUIRE_BROWSER: '1'
           IPANDORA_REQUIRE_CHECKER: '1'
           IPANDORA_REQUIRE_DOCKER: '1'
-        run: pytest test/ -v
+        run: pytest test/ -v -n auto
 
   # Android (core/android.py, docs/design/decisions/14 §5): uiautomator2 against
   # a real emulator, which the hosted Linux runner can run with KVM. The emulator
@@ -277,7 +284,7 @@ jobs:
       - name: Remove ai/ and run the suite
         run: |
           rm -rf src/ipandora/ai
-          IPANDORA_REQUIRE_BROWSER=1 pytest test/ -v
+          IPANDORA_REQUIRE_BROWSER=1 pytest test/ -v -n auto
 
   layering:
     runs-on: ubuntu-latest
