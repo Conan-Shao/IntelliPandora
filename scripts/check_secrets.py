@@ -11,7 +11,7 @@ secrets from the environment was already possible -- it just was not used there.
 
 What the 2026-11 audit found this check could not see:
 
-  * the username. The field `user_name`, holding `ficus-ci`, leaked alongside
+  * the username. The field `user_name`, holding a CI account's name, leaked alongside
     the password and matched no pattern here, because only `password`-ish
     names were listed.
   * key *files*. The framework generated its own AES key (until CR25) under a `BEGIN aes
@@ -28,6 +28,16 @@ Deliberate fixtures (tests for the redaction layer need realistic-looking
 credentials) mark themselves with `pragma: allowlist secret` on the same line.
 That marker is the point: it makes "this is fake" a claim someone wrote down
 and a reviewer can see in the diff, rather than a gap in a regex.
+
+A private blocklist adds values this repository must never hold again --
+names of former employers' internal hosts, an account name, an internal
+address -- matched case-insensitively anywhere in a line, the fixture marker
+notwithstanding. The list itself is not in the repository: a hash of a
+company's domain is confirmed by guessing the company, so neither the values
+nor their hashes can be. It is read from IPANDORA_SECRET_BLOCKLIST (one value
+per line; CI passes the repository secret SECRET_BLOCKLIST) and from the file
+named by IPANDORA_SECRET_BLOCKLIST_FILE, default ~/.config/ipandora/
+secret-blocklist. A hit names the entry by its number, never by its value.
 
 Usage: check_secrets.py FILE [FILE ...]
 """
@@ -80,7 +90,29 @@ SKIP_SUFFIXES = ('.png', '.jpg', '.jpeg', '.gif', '.ico', '.pdf', '.whl',
                  '.woff2', '.ttf', '.eot', '.mo')
 
 
-def scan(path: str) -> list:
+BLOCKLIST_VAR = 'IPANDORA_SECRET_BLOCKLIST'
+BLOCKLIST_FILE_VAR = 'IPANDORA_SECRET_BLOCKLIST_FILE'
+BLOCKLIST_FILE = os.path.join('~', '.config', 'ipandora', 'secret-blocklist')
+BLOCKLIST_MIN = 4
+"""Shorter entries are ignored: they would match ordinary words."""
+
+
+def blocklist() -> list:
+    """The private blocklist: the environment variable's lines, then the file's. '#' starts a comment line."""
+    _lines = os.environ.get(BLOCKLIST_VAR, '').splitlines()
+    _file = os.path.expanduser(os.environ.get(BLOCKLIST_FILE_VAR) or BLOCKLIST_FILE)
+    if os.path.isfile(_file):
+        with open(_file, encoding='utf-8') as fh:
+            _lines += fh.read().splitlines()
+    _out = []
+    for _l in _lines:
+        _l = _l.strip()
+        if len(_l) >= BLOCKLIST_MIN and not _l.startswith('#') and _l.lower() not in _out:
+            _out.append(_l.lower())
+    return _out
+
+
+def scan(path: str, blocked: tuple = ()) -> list:
     _name = os.path.basename(path)
     if KEY_FILENAME.search(_name):
         return [(0, 'file is key material by name ({})'.format(_name))]
@@ -95,6 +127,13 @@ def scan(path: str) -> list:
 
     hits = []
     for number, line in enumerate(lines, 1):
+        _lower = line.lower()
+        _listed = [_i for _i, _v in enumerate(blocked, 1) if _v in _lower]
+        if _listed:
+            # no exemption, and never the value: CI logs are read by everyone who can read the repo
+            hits.append((number, 'a value on the private blocklist (entry {})'.format(
+                ', '.join(str(_i) for _i in _listed))))
+            continue
         if ALLOWLIST.search(line):
             continue
 
@@ -114,8 +153,9 @@ def scan(path: str) -> list:
 
 def main(argv: list) -> int:
     failed = False
+    _blocked = tuple(blocklist())
     for path in argv:
-        for number, why in scan(path):
+        for number, why in scan(path, _blocked):
             print('{}:{}: possible hardcoded secret -- {}'.format(path, number, why),
                   file=sys.stderr)
             failed = True
