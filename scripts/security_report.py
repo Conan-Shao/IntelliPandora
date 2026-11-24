@@ -204,6 +204,7 @@ def tool_versions():
 
 NPM_LABELS = {
     'bench/android': 'Android 对比作业专用：Appium 服务端与 UiAutomator2 驱动（npm，不安装到用户环境）',
+    'bench/ios': 'iOS 验收作业专用：Appium 服务端与 XCUITest 驱动（npm，不安装到用户环境）',
 }
 
 

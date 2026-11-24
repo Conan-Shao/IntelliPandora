@@ -38,7 +38,8 @@ jobs:
       # Three environments: the scanners, what a user gets (the framework
       # with every optional group), and the Android comparison job's. Licenses
       # are read from the last two. npm (preinstalled on the runner) audits
-      # bench/android/package-lock.json; nothing from it is installed here.
+      # every package-lock.json under bench/ (bench/android, bench/ios);
+      # nothing from them is installed here.
       - name: Install scanners and the environments to check
         run: |
           python -m venv "$RUNNER_TEMP/tools"

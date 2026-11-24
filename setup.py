@@ -104,6 +104,11 @@ setup(
         # Android (docs/design/decisions/14 §5, M5): uiautomator2, used as it is. It brings
         # adbutils, which bundles adb. See docs/security/components.md.
         'android': ['uiautomator2>=3.7.1,<4'],
+        # iOS (docs/design/decisions/14 §6, M6): the Appium client, speaking W3C
+        # WebDriver to an Appium server with the XCUITest driver that the user
+        # runs on a Mac. The server is Node.js and not a Python dependency. See
+        # docs/security/components.md.
+        'ios': ['Appium-Python-Client>=6.1.5,<7'],
         'grpc': ['grpcio>=1.84.1,<2'],
         # Kafka: confluent-kafka as it is (core/kafka.py, decision 14 D6b). Its
         # librdkafka is in the wheel; the schemaregistry/avro extras are not taken.
