@@ -425,3 +425,157 @@ def test_the_fixtures_do_not_take_names_other_plugins_use():
     except ImportError:
         return
     assert not _names & {_n for _n in vars(_pw) if not _n.startswith('_')}
+
+
+class TestWhatMutationTestingFound:
+    """Pinned after mutation testing of core/ios.py (77.5% before these)."""
+
+    def test_the_app_in_front_names_its_log_lines(self):
+        _d = FakeDriver()
+        _s = ios.Session(driver=_d, udid=UDID, bundle_id=BUNDLE)
+        ios.app_started(_s)
+        assert (_s.process, _s.pid) == ('Shop', '4242')
+        # another app in front (a system alert, the home screen): its name is not the app's
+        _other = ios.Session(driver=_d, udid=UDID, bundle_id='com.other.app', process='Kept', pid='7')
+        ios.app_started(_other)
+        assert (_other.process, _other.pid) == ('Kept', '7')
+        # no answer from the server: what was known stays
+        _d.broken = {'w3cExecuteScript'}
+        _known = ios.Session(driver=_d, udid=UDID, bundle_id=BUNDLE, process='Shop', pid='4242')
+        ios.app_started(_known)
+        assert (_known.process, _known.pid) == ('Shop', '4242')
+        # no bundle id configured: whatever is in front
+        _any = ios.Session(driver=FakeDriver(), udid=UDID)
+        ios.app_started(_any)
+        assert (_any.process, _any.pid) == ('Shop', '4242')
+
+    def test_log_entries_as_the_server_gives_them(self):
+        class _Logs:
+            def __init__(self, entries):
+                self.entries = entries
+
+            def get_log(self, _type):
+                return self.entries
+        assert ios._entries(_Logs([{'message': 'a'}, {'level': 'ALL'}, 'plain line', 3]), 'syslog') == \
+            ['a', '', 'plain line', '3']
+        assert ios._entries(_Logs(None), 'syslog') == []
+
+    def test_every_report_is_read(self):
+        _two = [CRASH_IPS.replace(BUNDLE, 'com.other.app'), CRASH_TEXT.replace(BUNDLE, 'com.other.app'), CRASH_IPS]
+        assert [_e['kind'] for _e in ios.crash_events(_two, BUNDLE)] == ['crash']
+        assert [_e['kind'] for _e in ios.crash_events([CRASH_TEXT.replace(BUNDLE, 'x'), CRASH_TEXT], BUNDLE)] == ['crash']
+
+    def test_the_reason_in_any_form(self):
+        import json
+        _head = json.dumps({'bundleID': BUNDLE})
+        _one = _head + '\n' + json.dumps({'asi': {'libc': "*** Terminating app due to uncaught exception 'E', "
+                                                         "reason: 'one string, not a list'"}})
+        assert ios.crash_events([_one], BUNDLE)[0]['detail'] == 'E: one string, not a list'
+        _plain = _head + '\n' + json.dumps({'asi': {'libc': ['abort() called']}})
+        assert ios.crash_events([_plain], BUNDLE)[0]['detail'] == 'abort() called'
+        _bare = _head + '\n' + json.dumps({'termination': {'code': 0x8BADF00D}})
+        assert ios.crash_events([_bare], BUNDLE) == [{'kind': 'hang', 'package': BUNDLE, 'detail': 'watchdog'}]
+        _indicated = _head + '\n' + json.dumps({'termination': {'code': '0x8BADF00D', 'indicator': 'scene-create'}})
+        assert ios.crash_events([_indicated], BUNDLE)[0]['detail'] == 'scene-create'
+        assert ios.crash_events([_head], BUNDLE) == [{'kind': 'crash', 'package': BUNDLE, 'detail': ''}]
+        assert ios.crash_events([_head + '\n[1, 2]'], BUNDLE) == []         # a body that is not an object
+
+    def test_each_way_a_line_is_the_apps(self):
+        _lines = ['a Shop[9] <Notice>: by name', 'b Other[4242] <Notice>: by pid',
+                  'c launchd <Notice>: {} by bundle id'.format(BUNDLE), 'd Other[1] <Notice>: none']
+        assert ios.relevant(_lines, BUNDLE, 'Shop', '4242').splitlines() == _lines[:3]
+        assert ios.relevant(_lines, '', 'Shop', '').splitlines() == _lines[:1]
+        assert ios.relevant(_lines, '', '', '4242').splitlines() == _lines[1:2]
+        assert ios.relevant(['x EXC_BAD_ACCESS', 'y 0x8BADF00D', 'z nothing'], '') == 'x EXC_BAD_ACCESS\ny 0x8BADF00D'
+
+    def test_the_artifacts_exactly(self, on_device, tmp_path):
+        _s = ios.current()
+        ios.app_started(_s)
+        on_device.logs['syslog'].append('Nov 24 sim Shop[4242] <Notice>: 购物车 ok')
+        _out = ios.keep_evidence('test/x.py::test a/b')
+        _base = _out[0]['path'][:-len('.png')]
+        assert _base.startswith(str(tmp_path / 'test_x.py_test_a_b-')) and _base.rsplit('-', 1)[1].isdigit()
+        assert _out == [
+            {'kind': 'screenshot', 'path': _base + '.png', 'group': UDID},
+            {'kind': 'hierarchy', 'path': _base + '.xml', 'group': UDID},
+            {'kind': 'device-log', 'path': _base + '.log', 'group': BUNDLE,
+             'text': 'Nov 24 sim Shop[4242] <Notice>: 购物车 ok'}]
+        assert open(_base + '.png', 'rb').read() == b'\x89PNG fake'
+        assert open(_base + '.log', 'rb').read() == 'Nov 24 sim Shop[4242] <Notice>: 购物车 ok\n'.encode('utf-8')
+        assert open(_base + '.xml', 'rb').read() == PAGE_SOURCE.encode('utf-8')
+        # a case-time stamp in milliseconds: two failures of one case do not overwrite each other
+        import time
+        assert abs(int(_base.rsplit('-', 1)[1]) - time.time() * 1000) < 60000
+
+    def test_the_group_without_a_udid(self, tmp_path, monkeypatch):
+        from ipandora.core.assertion.visual import ARTIFACTS_VAR
+        monkeypatch.setenv(ARTIFACTS_VAR, str(tmp_path))
+        recorder.begin('t::g')
+        try:
+            for _udid, _bundle, _group in (('', BUNDLE, BUNDLE), ('', '', 'ios')):
+                ios.begin(FakeDriver(), _udid, _bundle, 't::g')
+                assert ios.keep_evidence('t::g')[0]['group'] == _group
+                ios.end()
+        finally:
+            ios.end()
+            recorder.end('t::g')
+
+    def test_the_session_records_what_it_was_given(self):
+        _s = ios.begin(FakeDriver(), UDID, BUNDLE, 't::session')
+        try:
+            assert (_s.udid, _s.bundle_id, _s.nodeid, ios.current()) == (UDID, BUNDLE, 't::session', _s)
+        finally:
+            ios.end()
+        assert ios.current() is None and not ios.active()
+
+    def test_a_wait_over_find_elements_is_diagnosed_too(self, on_device):
+        # nothing raised: the latest empty lookup is the one the wait ran out on
+        on_device.find_elements(AppiumBy.ACCESSIBILITY_ID, 'Login')
+        ios.keep_evidence('t::case', lookup_failed=True)
+        assert [(_f['names'], _f['verdict']) for _f in recorder.current().locator_failures] == [
+            (['Login'], 'stale_selector')]
+
+    def test_the_lookup_reaches_the_client_as_written(self, on_device):
+        on_device.find_element(AppiumBy.ACCESSIBILITY_ID, 'sign_in')
+        on_device.find_elements(AppiumBy.IOS_PREDICATE, 'name == "title"')
+        assert on_device.calls[-2:] == [('find', 'accessibility id', 'sign_in'),
+                                        ('finds', '-ios predicate string', 'name == "title"')]
+
+    def test_install_once_and_a_method_of_the_class_itself_is_put_back(self):
+        assert ios.install() and ios.install()
+        assert len(ios._originals) == 4                           # patched once, not wrapped twice
+
+        class _Own:
+            def find_element(self):
+                return 'own'
+        _original = _Own.find_element
+        _before = list(ios._originals)
+        ios._patch(_Own, 'find_element', _original, lambda self: 'patched')
+        assert _Own().find_element() == 'patched'
+        ios.uninstall()
+        try:
+            assert _Own.__dict__['find_element'] is _original and _Own().find_element() == 'own'
+        finally:
+            assert ios.install() and len(ios._originals) == len(_before)
+
+    def test_an_absolute_app_path_and_no_udid(self, tmp_path, monkeypatch):
+        monkeypatch.delenv('IOS_UDID', raising=False)
+        (tmp_path / 'Shop.app').mkdir()
+        _caps = ios.options({'app_path': str(tmp_path / 'Shop.app')}, '/elsewhere').to_capabilities()
+        assert _caps['appium:app'] == str(tmp_path / 'Shop.app') and 'appium:udid' not in _caps
+        with pytest.raises(FileNotFoundError) as _e:
+            ios.options({'app_path': 'nope.app'}, str(tmp_path))
+        assert str(_e.value) == 'ios.app_path: no such file or directory {}'.format(tmp_path / 'nope.app')
+
+    def test_the_config_messages(self, monkeypatch):
+        from ipandora.core.schedule.runtime import Runtime
+        for _bad, _message in (
+                ({'udid': 'x', 'serial': 'y', 'package': 'z'}, '`ios` in the config: unknown key(s) package, serial'),
+                ('x', '`ios` in the config is a mapping: ' + ', '.join(ios.KEYS)),
+                ({'capabilities': ['a']}, '`ios.capabilities` is a mapping of capability name to value')):
+            monkeypatch.setitem(Runtime.settings, 'ios', _bad)
+            with pytest.raises(ValueError) as _e:
+                ios.settings()
+            assert str(_e.value) == _message
+        monkeypatch.setitem(Runtime.settings, 'ios', {'udid': 'x', 'capabilities': {'a': 1}})
+        assert ios.settings() == {'udid': 'x', 'capabilities': {'a': 1}}
