@@ -1,0 +1,93 @@
+name: iOS acceptance
+
+# core/ios.py on a real simulator (M6c, docs/design/decisions/14 §6):
+# test/testios/test_on_simulator.py, against the Appium server and XCUITest
+# driver locked in bench/ios. Not a gate on every PR -- macOS minutes cost
+# about ten times Linux ones on a private repository -- so it runs when what
+# it checks changes, and by hand.
+on:
+  pull_request:
+    paths:
+      - 'src/ipandora/core/ios.py'
+      - 'test/testios/**'
+      - 'bench/ios/**'
+      - '.github/workflows/ios.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ios-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  simulator:
+    # The runner image brings Xcode and the iOS simulators (registered in
+    # docs/security/components.md, "外部工具"): nothing is downloaded for them.
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: requirements/ci.txt
+
+      # Both sides hashed: requirements/ci.txt (pip --require-hashes) and
+      # bench/ios/package-lock.json (npm ci checks every sha512). No npm
+      # install scripts run; optional packages (sharp's LGPL libvips) are not
+      # installed. Node is the runner's own.
+      - name: Install
+        run: |
+          pip install --require-hashes -r requirements/ci.txt
+          pip install --no-deps --no-build-isolation -e .
+          node --version
+          xcodebuild -version
+          (cd bench/ios && npm ci --omit=optional --ignore-scripts --no-audit --no-fund)
+          (cd bench/ios && APPIUM_HOME="$PWD" npx --no-install appium driver list --installed)
+
+      # The newest iPhone on the newest iOS runtime the image has.
+      - name: Boot a simulator
+        run: |
+          udid=$(xcrun simctl list devices available -j | python3 -c '
+          import json, sys
+          devices = json.load(sys.stdin)["devices"]
+          def version(runtime):
+              return [int(p) for p in runtime.rsplit("iOS-", 1)[1].split("-")]
+          for runtime in sorted((r for r in devices if ".iOS-" in r), key=version, reverse=True):
+              phones = [d for d in devices[runtime] if d["name"].startswith("iPhone")]
+              if phones:
+                  print(phones[-1]["udid"])
+                  break
+          ')
+          test -n "$udid" || { echo "::error::no iPhone simulator on this image"; exit 1; }
+          xcrun simctl list devices | grep "$udid"
+          xcrun simctl boot "$udid"
+          xcrun simctl bootstatus "$udid" -b
+          echo "IOS_UDID=$udid" >> "$GITHUB_ENV"
+
+      # Only on 127.0.0.1; no plugins, no --allow-insecure.
+      - name: Start the Appium server
+        run: |
+          cd bench/ios
+          APPIUM_HOME="$PWD" nohup npx --no-install appium --address 127.0.0.1 --port 4723 --log-no-colors \
+            > "$RUNNER_TEMP/appium.log" 2>&1 &
+          for _ in $(seq 60); do
+            curl -sf http://127.0.0.1:4723/status && exit 0
+            sleep 2
+          done
+          cat "$RUNNER_TEMP/appium.log"; exit 1
+
+      - name: Acceptance on the simulator
+        env:
+          IPANDORA_REQUIRE_SIMULATOR: '1'
+        run: pytest test/testios/test_on_simulator.py -v
+
+      - name: What the Appium server said
+        if: failure()
+        run: tail -n 400 "$RUNNER_TEMP/appium.log"
