@@ -110,8 +110,8 @@ def classify(nodeid: str, outcome: str, message: str, locator_failures=None, fau
     Classify one case. Pure function of its outcome, its message and, for web
     and Android cases, what core/web.py and core/android.py found out about
     selectors that matched nothing; `faults` are the faults the case injected
-    itself (core/faults.py); `app_events` the crashes and ANRs of the Android
-    app under test while it ran (core/android.py).
+    itself (core/faults.py); `app_events` the crashes, ANRs and watchdog kills
+    of the mobile app under test while it ran (core/android.py, core/ios.py).
     """
     _message = message or ''
 
@@ -148,9 +148,9 @@ def classify(nodeid: str, outcome: str, message: str, locator_failures=None, fau
 
     if app_events and outcome != 'skipped':
         # the app under test died, or stopped responding, during the case: whatever else
-        # failed after it -- a widget not found, a timeout -- followed from that (core/android.py)
+        # failed after it -- a widget not found, a timeout -- followed from that (core/android.py, core/ios.py)
         _e = app_events[0]
-        _what = 'App 崩溃' if _e.get('kind') == 'crash' else 'App 无响应（ANR）'
+        _what = {'crash': 'App 崩溃', 'hang': 'App 无响应，被系统看门狗终止'}.get(_e.get('kind'), 'App 无响应（ANR）')
         return _finding(Category.DEFECT, Confidence.HIGH,
                         '{}：{}{}。用例执行期间被测 App 自己出了问题，是产品缺陷'.format(
                             _what, _e.get('package', ''), '（{}）'.format(_e['detail'][:160]) if _e.get('detail') else ''))
@@ -254,8 +254,8 @@ def _locator_finding(failures, message: str = '', asserted: bool = False):
     _selector = _f.get('selector', '?')
     _identity = _f.get('identity') or {}
     _what = '{} "{}"'.format(_identity.get('role', '?'), _identity.get('name', '?'))
-    if _f.get('platform') == 'android':
-        # core/android.py: looked for by name in the widget tree at the moment of failure
+    if _f.get('platform') in ('android', 'ios'):
+        # core/android.py, core/ios.py: looked for by name in the element tree at the moment of failure
         if _f.get('verdict') == 'stale_selector':
             return (Category.HARNESS, Confidence.MEDIUM,
                     '选择器 {} 什么也没找到，但当时界面的控件树里有同名控件 {}：多半是选择器写错或过时'

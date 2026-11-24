@@ -53,6 +53,7 @@ run()
 | `core/kafka.py` | Kafka（D6b）：confluent-kafka 原样使用，`producer()` / `consumer()` 是它的 Producer / Consumer 的子类：每条发出和读到的消息记进证据（`protocol: kafka`），发出的消息带用例的 `traceparent`；`flush()` 遇到没送达的消息就抛 `KafkaUnavailableError` / `KafkaTimeoutError`（环境或注入的故障）或 `KafkaDeliveryError`（broker 拒绝；等到超时的消息按主题元数据区分"主题不存在"和"broker 没应答"）；`received()` 是一个判定，`within` 进判定清单。可选组 `kafka` |
 | `core/web.py` | Playwright 原样使用；把 expect 记为判定；区分"选择器过时"和"元素真的没了"；把 `web.*` 配置映射为 pytest-playwright 的默认选项 |
 | `core/android.py` | uiautomator2 原样使用；`android` fixture（每次会话装一次 App，每条用例前启动、后停止，持有 `device:<serial>` 锁）；失败时取截图、控件树、logcat；App 崩溃或 ANR 判为产品缺陷；选择器找不到时按名字在控件树里找同名控件 |
+| `core/ios.py` | Appium 客户端原样使用；`ios` fixture（一次会话一个 Appium 会话，每条用例前关掉并拉起 App、后关掉，持有 `device:<udid>` 锁）；失败时取截图、元素树、设备日志、崩溃报告；App 崩溃或被看门狗终止判为产品缺陷；查找落空先记下，失败时按名字在元素树里找同名元素 |
 | `core/layout.py` | `ipandora check layout`：分层规则的静态检查（AST），判定只在 `tests/` 等 |
 | `core/cases.py` | `cases()`：YAML / JSON / CSV 的每一行变成一个 `pytest.param`，带 id 和 dims |
 | `core/auth.py` | 身份与提供者：`identity()` 选择会话，提供者登录并缓存凭据，提前刷新，未登录时重新登录并重放一次；运行结束清空 |
@@ -93,6 +94,7 @@ run()
 | `[web]` | Web 自动化 | playwright、pytest-playwright |
 | `[visual]` | 图像判定 | pillow、pixelmatch |
 | `[android]` | Android 自动化 | uiautomator2 |
+| `[ios]` | iOS 自动化 | Appium-Python-Client（Appium 服务和 XCUITest 驱动由用户在 Mac 上安装） |
 | `[grpc]` | gRPC 调用 | grpcio |
 | `[kafka]` | Kafka 生产与消费 | confluent-kafka |
 | `[mcp]` | MCP 入口 | mcp |

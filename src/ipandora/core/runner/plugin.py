@@ -244,6 +244,11 @@ def pytest_configure(config):
     from ipandora.core import android
     if android.install() and config.pluginmanager.get_plugin('ipandora-android') is None:
         config.pluginmanager.register(android.Fixtures(), 'ipandora-android')
+    # The Appium client, when installed: the `ios` fixture, and every lookup
+    # that finds nothing remembered for the verdict. See core/ios.py.
+    from ipandora.core import ios
+    if ios.install() and config.pluginmanager.get_plugin('ipandora-ios') is None:
+        config.pluginmanager.register(ios.Fixtures(), 'ipandora-ios')
 
 
 def _apply_worker_env():
@@ -335,9 +340,10 @@ def pytest_unconfigure(config):
     _SESSIONS['depth'] = max(_SESSIONS['depth'] - 1, 0)
     if _SESSIONS['depth']:
         return      # an outer session is still running and still needs them
-    from ipandora.core import android, auth, web
+    from ipandora.core import android, auth, ios, web
     web.uninstall()
     android.uninstall()
+    ios.uninstall()
     # credentials and identity sessions are this run's (core/auth.py); the
     # MCP server lives across runs and must not carry a token over
     auth.reset()
@@ -456,15 +462,21 @@ def _keep_service_logs(item) -> None:
         logger.warning('could not keep the service logs of %s: %s', item.nodeid, exc)
 
 
+_LOOKUP_ERRORS = ('NoSuchElementException', 'TimeoutException')
+"""Selenium's exceptions for a lookup that found nothing and a wait that ran out, by name: no import of selenium."""
+
+
 def _keep_device_evidence(item, excinfo=None) -> None:
     """
-    A case failed on an Android device (core/android.py): its screen, widget
-    tree and log now, before the fixture stops the app -- and whether the app
-    crashed, which decides the verdict. A failed assert hands over its text
-    and statement: an assert on a lookup that came back empty is diagnosed.
+    A case failed on an Android or iOS device (core/android.py, core/ios.py):
+    its screen, element tree and log now, before the fixture stops the app --
+    and whether the app crashed, which decides the verdict. A failed assert
+    hands over its text and statement: an assert on a lookup that came back
+    empty is diagnosed. On iOS a case that failed because a lookup raised or
+    a wait ran out has its latest empty lookup diagnosed.
     """
-    from ipandora.core import android
-    if not android.active():
+    from ipandora.core import android, ios
+    if not android.active() and not ios.active():
         return
     _failure = ''
     if excinfo is not None and excinfo.errisinstance(AssertionError):
@@ -473,7 +485,11 @@ def _keep_device_evidence(item, excinfo=None) -> None:
         except Exception:  # noqa: BLE001 -- no statement: the message alone
             _failure = str(excinfo.value)
     try:
-        android.keep_evidence(item.nodeid, _failure)
+        if android.active():
+            android.keep_evidence(item.nodeid, _failure)
+        if ios.active():
+            _lookup = excinfo is not None and type(excinfo.value).__name__ in _LOOKUP_ERRORS
+            ios.keep_evidence(item.nodeid, _failure, lookup_failed=_lookup)
     except Exception as exc:  # noqa: BLE001 -- evidence must never break the run
         logger.warning('could not keep the device evidence of %s: %s', item.nodeid, exc)
 

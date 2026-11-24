@@ -1,0 +1,95 @@
+# iOS 自动化
+
+用 [Appium](https://appium.io) 的 XCUITest 驱动测 iOS App：用例拿到的就是 Appium Python 客户端的 `WebDriver`，写法照它自己的文档；框架负责 App 的生命周期、同一台设备一次只给一条用例、失败时的证据，以及失败归因。设计依据见 [决策记录 14](../design/decisions/14-技术方案与实施计划.md) §6。
+
+## 安装
+
+```shell
+pip install 'intellipandora[ios]'
+```
+
+这一组只装 Python 客户端（Appium-Python-Client）。用例通过它连一台 **Mac 上运行的 Appium 服务**，服务和驱动按 Appium 的文档在那台 Mac 上安装：
+
+```shell
+npm install -g appium@3.9.0
+appium driver install xcuitest@12.22.8
+appium --address 127.0.0.1 --port 4723
+```
+
+这两个版本是本框架准入、在 CI 里验证过的（见[组件登记](../security/components.md)"iOS 验收作业专用"）。Mac 上要有 Xcode：XCUITest 驱动第一次建会话时用 xcodebuild 编译 WebDriverAgent，装到模拟器或设备上运行，界面操作都经过它。
+
+- **模拟器**：不需要苹果开发者账号。`xcrun simctl list devices` 看可用的模拟器和 UDID。
+- **真机**：WebDriverAgent 要签名，需要开发者账号和描述文件，按 XCUITest 驱动文档的"真机准备"配置。
+
+## 配置
+
+在环境的 `conf/<env>.yaml`（或项目的 `conf/config.yaml`）里：
+
+```yaml
+ios:
+  server: http://127.0.0.1:4723    # Appium 服务的地址（默认）
+  udid: 8C1F1C1E-...               # 模拟器或设备的 UDID；不写：用 $IOS_UDID
+  bundle_id: com.example.shop      # 被测 App
+  app_path: build/Shop.app         # 可选：会话开始时安装，相对项目根目录（模拟器用 .app，真机用 .ipa）
+  device_name: iPhone 16           # 可选：没有 UDID 时按名字和版本挑模拟器
+  platform_version: '18.2'
+  capabilities:                    # 可选：其余 Appium 能力，原样传过去
+    appium:wdaLaunchTimeout: 120000
+  keep_app: false                  # true：用例结束后不关 App
+```
+
+## 写用例
+
+```python
+from appium.webdriver.common.appiumby import AppiumBy
+
+
+def test_login(ios):
+    ios.find_element(AppiumBy.ACCESSIBILITY_ID, 'Login').click()
+    ios.find_element(AppiumBy.ACCESSIBILITY_ID, 'user').send_keys('alice')
+    assert ios.find_elements(AppiumBy.ACCESSIBILITY_ID, 'Welcome')
+```
+
+- `ios` 是 `appium.webdriver.Remote`。每条用例开始前 App 先关掉再拉到前台，结束后关掉。
+- 一次测试会话只建一个 Appium 会话（建会话、编译 WebDriverAgent 要几十秒）。需要会话范围的驱动（比如在 fixture 里先登录一次），用 `ios_driver`：它不启动、不关闭 App，也不加锁。
+- `find_element`、`WebDriverWait`、`execute_script('mobile: ...')` 等都是 Appium 客户端和 Selenium 自己的接口，框架不包一层。
+- 优先用 accessibility id 定位（`AppiumBy.ACCESSIBILITY_ID`）：它是开发者给控件起的名字，界面改版时最稳定，失败归因也最准。
+
+## 设备一次只给一条用例
+
+`ios` 在用例期间持有资源锁 `device:<udid>`。并行运行（`--workers`）时，用同一台设备的用例轮流跑；要并行，就准备多台模拟器或设备，每个 worker 用不同的 `udid`（同一个 Appium 服务可以同时开多个会话，每个会话的 `appium:wdaLocalPort` 要不同）。
+
+## 失败时的证据
+
+用例失败的那一刻（App 还没被关掉），框架取下：
+
+| 证据 | 内容 |
+|---|---|
+| 截图 | 失败时的屏幕，嵌在报告里 |
+| 元素树 | `page_source` 的 XML，路径写在报告里 |
+| 设备日志 | 用例开始以来被测 App 自己的日志行（按进程名、pid、bundle id），以及所有崩溃行，凭据先脱敏，直接引用在报告里。最多 300 行：崩溃行总是保留，其余留给最近的行 |
+| 崩溃报告 | 用例期间生成的、属于被测 App 的崩溃报告（.ips 或旧的文本格式） |
+
+日志和崩溃报告取自 Appium 服务的 `syslog`、`crashlog` 两个日志。用例开始时框架先把它们读空一次，所以失败时读到的只是这条用例期间的：上一条用例留下的崩溃不会算到这一条头上。每一项单独取：截图失败了，日志照样有。
+
+## 失败归因
+
+| 情况 | 归因 |
+|---|---|
+| 用例期间有被测 App 的崩溃报告 | **产品缺陷**（确定）。被系统看门狗以 `0x8badf00d` 终止的（主线程卡住太久）写作"App 无响应，被系统看门狗终止"。之后不论什么失败——元素找不到、等待超时——都是崩溃的后果。别的 App 的崩溃不算 |
+| 查找什么也没找到，但当时元素树里有同名元素（name、label 或 value 相同） | 用例自身：定位写错或过时，App 没问题 |
+| 查找什么也没找到，元素树里也没有同名元素 | **待确认**：元素可能被删掉或改了名，也可能界面还没走到这一步。看截图和元素树 |
+
+以下几种失败都这样判：
+
+- `find_element` 找不到就抛出 `NoSuchElementException`；
+- `WebDriverWait` 等到超时；
+- `assert ios.find_elements(...)` 这类断言：断言失败时，断言里写的那个定位就是要诊断的那次查找。
+
+只是用 `find_elements` 找一下可选的弹窗、没找到，不算失败，也不会被拿来解释别的失败。
+
+"同名"按定位里的名字比较：accessibility id、id、name 直接比较；iOS predicate、class chain 和 XPath 按其中引号里的值比较；都不区分大小写。按类型定位（`CLASS_NAME`）没有名字可比，判为待确认。
+
+## 在 CI 上跑
+
+iOS 模拟器只能在 macOS 上运行。GitHub Actions 的 macOS runner 自带 Xcode 和模拟器；私有仓库的 macOS 分钟数按 Linux 的 10 倍计费，按需触发即可。
