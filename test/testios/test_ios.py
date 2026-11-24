@@ -138,7 +138,7 @@ class TestALookupThatFindsNothing:
         with pytest.raises(NoSuchElementException):
             on_device.find_element(AppiumBy.ACCESSIBILITY_ID, 'Checkout')
         assert ios.current().missed == [{'selector': 'accessibility id=Checkout', 'names': ['Checkout'],
-                                         'raised': True}]
+                                         'raised': True, 'web': False}]
 
     def test_an_empty_find_elements_is_remembered_not_raised(self, on_device):
         assert on_device.find_elements(AppiumBy.ACCESSIBILITY_ID, 'Allow') == []
@@ -552,7 +552,7 @@ class TestWhatMutationTestingFound:
 
     def test_install_once_and_a_method_of_the_class_itself_is_put_back(self):
         assert ios.install() and ios.install()
-        assert len(ios._originals) == 4                           # patched once, not wrapped twice
+        assert len(ios._originals) == 5                           # patched once, not wrapped twice
 
         class _Own:
             def find_element(self):
@@ -588,3 +588,203 @@ class TestWhatMutationTestingFound:
             assert str(_e.value) == _message
         monkeypatch.setitem(Runtime.settings, 'ios', {'udid': 'x', 'capabilities': {'a': 1}})
         assert ios.settings() == {'udid': 'x', 'capabilities': {'a': 1}}
+
+
+class TestTheWebView:
+    """H5 inside the app (M6d): a WKWebView the test switches into with Appium's own switch_to.context()."""
+
+    def test_the_switch_is_followed(self, on_device):
+        from test.testios.fake_driver import WEBVIEW
+        assert ios.current().context == ios.NATIVE
+        on_device.switch_to.context(WEBVIEW)
+        assert ios.current().context == WEBVIEW
+        on_device.switch_to.context(None)                  # Appium: None is the native context
+        assert ios.current().context == ios.NATIVE
+
+    def test_another_drivers_switch_is_not_this_cases(self, on_device):
+        from test.testios.fake_driver import WEBVIEW
+        FakeDriver().switch_to.context(WEBVIEW)
+        assert ios.current().context == ios.NATIVE
+
+    def test_a_session_that_starts_in_a_web_view(self):
+        from test.testios.fake_driver import WEBVIEW
+        _d = FakeDriver()
+        _d.in_context = WEBVIEW                            # autoWebview, or Safari
+        try:
+            assert ios.begin(_d, UDID, BUNDLE, 't::web').context == WEBVIEW
+        finally:
+            ios.end()
+
+    def test_a_lookup_in_the_page_is_remembered_as_one(self, on_device):
+        from test.testios.fake_driver import WEBVIEW
+        on_device.find_elements(AppiumBy.ACCESSIBILITY_ID, 'Allow')
+        on_device.switch_to.context(WEBVIEW)
+        with pytest.raises(NoSuchElementException):
+            on_device.find_element(AppiumBy.CSS_SELECTOR, 'button[aria-label="Pay"].primary')
+        assert [(_m['names'], _m['web']) for _m in ios.current().missed] == [(['Allow'], False), (['Pay'], True)]
+
+    @pytest.mark.parametrize('by, value, names', [
+        (AppiumBy.CSS_SELECTOR, '#pay-now', ['pay-now']),
+        (AppiumBy.CSS_SELECTOR, 'button[data-testid="pay"], [aria-label=\'Pay\'] > span', ['pay', 'Pay']),
+        (AppiumBy.CSS_SELECTOR, 'input[name=coupon]', ['coupon']),
+        (AppiumBy.CSS_SELECTOR, '[class*="btn"]', ['btn']),
+        (AppiumBy.CSS_SELECTOR, 'div.cart > button', []),
+        (AppiumBy.LINK_TEXT, 'Checkout', ['Checkout']),
+        (AppiumBy.PARTIAL_LINK_TEXT, 'Check', ['Check']),
+    ])
+    def test_what_a_web_locator_calls_the_element(self, by, value, names):
+        assert ios.names_of(by, value) == names
+
+    @pytest.mark.parametrize('names, found', [
+        (['Pay'], [{'role': 'button', 'name': 'Pay', 'attribute': 'aria-label'}]),
+        (['pay-now'], [{'role': 'button', 'name': 'pay-now', 'attribute': 'id'}]),
+        (['pay now'], [{'role': 'button', 'name': 'Pay now', 'attribute': 'text'}]),
+        (['coupon code'], [{'role': 'input', 'name': 'Coupon code', 'attribute': 'placeholder'}]),
+        (['Checkout'], [{'role': 'a', 'name': 'Checkout', 'attribute': 'text'}]),
+        (['Login'], []),                                   # only inside a <script>
+        (['Refund'], []),
+        ([], []),
+    ])
+    def test_same_name_in_the_page(self, names, found):
+        from test.testios.fake_driver import PAGE_HTML
+        assert ios.same_name_html(PAGE_HTML, names) == found
+
+    def test_a_page_that_is_not_well_formed(self):
+        assert ios.same_name_html('<div><p>Pay<br></p><span>x</div>', ['pay']) == [
+            {'role': 'p', 'name': 'Pay', 'attribute': 'text'}]
+        assert ios.same_name_html('', ['pay']) == []
+
+    def test_the_console(self):
+        from test.testios.fake_driver import CONSOLE
+        assert ios.console_text(CONSOLE).splitlines() == [
+            '[log] cart loaded',
+            '[error] Uncaught TypeError: price is undefined (https://shop.example/app.js:42)',
+            '[warning] Failed to load resource: 404 (https://shop.example/x.png:)']
+        _flood = ['{"level": "log", "text": "tick %d"}' % _i for _i in range(500)]
+        _kept = ios.console_text(['{"level": "error", "text": "first"}'] + _flood).splitlines()
+        assert len(_kept) == ios.CONSOLE_LINES and _kept[0] == '[error] first' and _kept[-1] == '[log] tick 499'
+        assert ios.console_text(['', '  ', 'plain text', '{"level": "info", "text": ""}']) == 'plain text'
+
+    def test_the_evidence_of_a_case_that_failed_in_the_page(self, on_device, tmp_path):
+        from test.testios.fake_driver import CONSOLE, PAGE_HTML, PAGE_SOURCE, WEBVIEW
+        on_device.switch_to.context(WEBVIEW)
+        on_device.logs['safariConsole'].extend(CONSOLE)
+        with pytest.raises(NoSuchElementException):
+            on_device.find_element(AppiumBy.CSS_SELECTOR, 'button[aria-label="Pay"].primary')
+        _out = ios.keep_evidence('t::case', lookup_failed=True)
+        assert [_a['kind'] for _a in _out] == ['screenshot', 'webview', 'hierarchy', 'console-log']
+        _by = {_a['kind']: _a for _a in _out}
+        assert open(_by['webview']['path'], encoding='utf-8').read() == PAGE_HTML and _by['webview']['group'] == WEBVIEW
+        assert open(_by['hierarchy']['path'], encoding='utf-8').read() == PAGE_SOURCE   # read in the native context
+        assert _by['console-log']['text'].splitlines()[1].startswith('[error] Uncaught TypeError')
+        # back in the page the test was in
+        assert on_device.in_context == WEBVIEW and on_device.calls[-2:] == [('context', 'NATIVE_APP'),
+                                                                           ('context', WEBVIEW)]
+        assert recorder.current().locator_failures == [{
+            'selector': 'css selector=button[aria-label="Pay"].primary', 'platform': 'ios', 'names': ['Pay'],
+            'context': 'web', 'verdict': 'stale_selector', 'identity': {'role': 'button', 'name': 'Pay'},
+            'found': 1, 'asserted': False}]
+
+    def test_a_native_lookup_is_diagnosed_in_the_native_tree_even_from_the_page(self, on_device):
+        from test.testios.fake_driver import WEBVIEW
+        with pytest.raises(NoSuchElementException):
+            on_device.find_element(AppiumBy.ACCESSIBILITY_ID, 'Login')
+        on_device.switch_to.context(WEBVIEW)
+        ios.keep_evidence('t::case', lookup_failed=True)
+        assert [(_f['verdict'], _f.get('context')) for _f in recorder.current().locator_failures] == [
+            ('stale_selector', None)]
+
+    def test_no_page_and_no_console_in_the_native_context(self, on_device):
+        on_device.logs['safariConsole'].append('{"level": "error", "text": "stale, from before"}')
+        _kinds = [_a['kind'] for _a in ios.keep_evidence('t::case')]
+        assert 'webview' not in _kinds and _kinds[:2] == ['screenshot', 'hierarchy']
+
+    def test_the_console_of_the_previous_case_is_not_this_ones(self):
+        _d = FakeDriver()
+        _d.logs['safariConsole'].append('{"level": "error", "text": "from the previous case"}')
+        recorder.begin('t::next')
+        try:
+            ios.begin(_d, UDID, BUNDLE, 't::next')
+            assert not any(_a['kind'] == 'console-log' for _a in ios.keep_evidence('t::next'))
+        finally:
+            ios.end()
+            recorder.end('t::next')
+
+    def test_a_page_that_cannot_be_read_still_leaves_the_rest(self, on_device):
+        from selenium.webdriver.remote.command import Command
+        from test.testios.fake_driver import WEBVIEW
+        on_device.switch_to.context(WEBVIEW)
+        on_device.broken = {Command.GET_PAGE_SOURCE}
+        assert [_a['kind'] for _a in ios.keep_evidence('t::case')] == ['screenshot']
+        assert on_device.in_context == WEBVIEW                 # switched back all the same
+
+    def test_the_verdict_names_the_page(self):
+        from test.testios.fake_driver import PAGE_HTML
+        _stale = classify('t', 'failed', 'NoSuchElementException', locator_failures=[
+            ios.diagnose('css selector=#pay', ['Pay'], PAGE_HTML, web=True)])
+        assert (_stale.category, _stale.confidence) == ('harness', 'medium')
+        assert '当时 App 内网页的 HTML 里有同名元素 button "Pay"' in _stale.reason and _stale.reason.endswith('请看网页的 HTML')
+        _gone = classify('t', 'failed', 'NoSuchElementException', locator_failures=[
+            ios.diagnose('css selector=#refund', ['refund'], PAGE_HTML, web=True)])
+        assert (_gone.category, _gone.confidence) == ('unknown', 'low') and '当时 App 内网页的 HTML 里也没有同名元素' in _gone.reason
+
+
+WEB_SUITE = '''
+import pytest
+from appium.webdriver.common.appiumby import AppiumBy
+
+from test.testios.fake_driver import WEBVIEW
+
+
+def test_the_page_is_there(ios):
+    ios.switch_to.context(WEBVIEW)
+    assert ios.find_elements(AppiumBy.CSS_SELECTOR, '#cart-title')
+
+
+def test_a_stale_selector_in_the_page(ios):
+    ios.switch_to.context(WEBVIEW)
+    ios.find_element(AppiumBy.CSS_SELECTOR, 'button[aria-label="Pay"].primary').click()
+
+
+def test_an_element_gone_from_the_page(ios):
+    ios.switch_to.context(WEBVIEW)
+    ios.find_element(AppiumBy.LINK_TEXT, 'Refund').click()
+
+
+def test_an_assert_on_the_page(ios):
+    from test.testios.fake_driver import CONSOLE
+    ios.switch_to.context(WEBVIEW)
+    ios.logs['safariConsole'].extend(CONSOLE)
+    assert ios.find_elements(AppiumBy.CSS_SELECTOR, 'input[name="coupon"]')
+'''
+
+
+class TestARunInTheWebView:
+
+    def test_the_verdicts_and_the_evidence(self, tmp_path, monkeypatch):
+        import textwrap
+        from appium import webdriver
+        from ipandora.core.runner import run
+        from ipandora.core.schedule import config
+        from ipandora.core.schedule.runtime import Runtime
+        from ipandora.core.triage import triage
+        monkeypatch.setattr(Runtime, 'settings', config.deep_merge(Runtime.settings, {'ios': {
+            'udid': UDID, 'bundle_id': BUNDLE}}))
+        monkeypatch.setenv('IPANDORA_LOCK_DIR', str(tmp_path / 'locks'))
+        monkeypatch.setattr(webdriver, 'Remote', webdriver.Remote)
+        _s = tmp_path / 'suite'
+        _s.mkdir()
+        (_s / 'test_cart.py').write_text(textwrap.dedent(WEB_SUITE), encoding='utf-8')
+        (_s / 'conftest.py').write_text(textwrap.dedent(CONFTEST), encoding='utf-8')
+        _result = run(str(_s), persist=False, quiet=True, baseline='')
+        _by = {_c.nodeid.split('::')[-1]: _c for _c in _result.cases}
+        assert _by['test_the_page_is_there'].outcome == 'passed', _by['test_the_page_is_there'].message
+        _verdicts = {_f.nodeid.split('::')[-1]: (_f.category, _f.confidence) for _f in triage(_result).findings}
+        assert _verdicts == {'test_a_stale_selector_in_the_page': ('harness', 'medium'),
+                             'test_an_element_gone_from_the_page': ('unknown', 'low'),
+                             # the coupon field is there, under name="coupon": the selector is the test's
+                             'test_an_assert_on_the_page': ('harness', 'medium')}
+        _kinds = {_a['kind']: _a for _a in _by['test_an_assert_on_the_page'].artifacts}
+        assert {'screenshot', 'webview', 'hierarchy', 'console-log'} <= set(_kinds)
+        assert 'Uncaught TypeError' in _kinds['console-log']['text']
+        assert [_f['context'] for _f in _by['test_a_stale_selector_in_the_page'].locator_failures] == ['web']

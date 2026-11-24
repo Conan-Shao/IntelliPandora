@@ -46,6 +46,17 @@ Lookups are remembered, not diagnosed, when they find nothing: a
 WebDriverWait polls find_element many times before it gives up, and the
 element tree is read once, when the case has failed.
 
+**H5 inside the app** (a WKWebView): a test switches into it with Appium's
+own `ios.switch_to.context('WEBVIEW_...')`. The framework follows the switch.
+A case that fails in a web context also keeps the page's HTML and its
+JavaScript console (errors and warnings first), and a lookup made there
+that found nothing -- a CSS selector, an XPath, a link text -- is looked for
+by name in that HTML: by its id, name, aria-label, data-testid, placeholder,
+title, alt or value, or by its text. The native element tree is kept as
+well, read in the native context and switched back. The web view must be
+inspectable: from iOS 16.4 the app sets `isInspectable = true` on it, in its
+debug build.
+
 Installed by `ipandora[ios]`. Needs an Appium server with the XCUITest
 driver, on a Mac with Xcode, and a simulator or a device. The server is not
 a Python dependency: see docs/guide/ios.md.
@@ -79,10 +90,17 @@ MISSED_KEPT = 20
 DEFAULT_SERVER = 'http://127.0.0.1:4723'
 KEYS = ('server', 'udid', 'bundle_id', 'app_path', 'device_name', 'platform_version', 'capabilities', 'keep_app')
 
-NAMED_BY = ('accessibility id', 'id', 'name')
-"""Locator strategies whose value is the element's name, as the element tree spells it."""
+NAMED_BY = ('accessibility id', 'id', 'name', 'link text', 'partial link text')
+"""Locator strategies whose value is the element's name, as the element tree (or the page) spells it."""
 QUOTED_BY = ('-ios predicate string', '-ios class chain', 'xpath')
 """Strategies whose quoted values are the names they look for: label == "Login", //*[@name='Login']."""
+
+NATIVE = 'NATIVE_APP'
+"""Appium's name for the native context; every other context is a web view (WEBVIEW_...)."""
+HTML_NAMES = ('id', 'name', 'aria-label', 'data-testid', 'data-test', 'placeholder', 'title', 'alt', 'value')
+"""Attributes of an HTML element that name it, as a locator in the page would."""
+CONSOLE_LINES = 200
+"""Lines of the web view's JavaScript console kept with a failed case."""
 
 WATCHDOG = 0x8BADF00D
 """The termination code of an app the system killed for not responding ("ate bad food")."""
@@ -129,6 +147,8 @@ class Session:
     process: str = ''
     """The app's executable name, as the device log writes it (`Shop[1234]`)."""
     pid: str = ''
+    context: str = NATIVE
+    """The context lookups go to: NATIVE_APP, or the web view the test switched into."""
     missed: List[Dict[str, Any]] = field(default_factory=list)
     """Lookups that found nothing during the case, latest last (at most MISSED_KEPT)."""
 
@@ -165,15 +185,23 @@ def _app_info(driver) -> Dict[str, Any]:
         return {}
 
 
+def _current_context(driver) -> str:
+    try:
+        return str(driver.current_context or NATIVE)
+    except Exception:  # noqa: BLE001 -- a server that cannot say: the native context, where a session starts
+        return NATIVE
+
+
 def begin(driver, udid: str, bundle_id: str, nodeid: str) -> Session:
     """
-    The case starts. The device log and the crash reports are read once and
-    thrown away, so that what is read at a failure is this case's: Appium
-    gives out each entry once, and the previous case's crash is not this one's.
+    The case starts. The device log, the crash reports and the web console
+    are read once and thrown away, so that what is read at a failure is this
+    case's: Appium gives out each entry once, and the previous case's crash
+    is not this one's.
     """
-    for _type in ('syslog', 'crashlog'):
+    for _type in ('syslog', 'crashlog', 'safariConsole'):
         _entries(driver, _type)
-    _s = Session(driver=driver, udid=udid, bundle_id=bundle_id, nodeid=nodeid)
+    _s = Session(driver=driver, udid=udid, bundle_id=bundle_id, nodeid=nodeid, context=_current_context(driver))
     with _lock:
         _sessions[threading.get_ident()] = _s
     return _s
@@ -299,6 +327,10 @@ def names_of(by: Any, value: Any) -> List[str]:
         return [_value.strip()]
     if _by in QUOTED_BY:
         return [_v for _q in re.findall(r'"([^"]+)"|\'([^\']+)\'', _value) for _v in _q if _v]
+    if _by == 'css selector':
+        # #login, [name="user"], [aria-label='Pay'], [data-testid=pay]: an id or an attribute's value
+        return [_v for _q in re.findall(r'#([A-Za-z_][\w-]*)|\[[\w-]+[*^$~|]?=\s*(?:"([^"]+)"|\'([^\']+)\'|([^\]\s]+))\s*\]',
+                                       _value) for _v in _q if _v]
     return []
 
 
@@ -325,10 +357,70 @@ def same_name(page_source: str, names: List[str]) -> List[Dict[str, str]]:
     return _found
 
 
-def diagnose(selector_text: str, names: List[str], page_source: str) -> Dict[str, Any]:
-    """A lookup found nothing: an element of that name on screen (stale locator), or not (unknown)."""
-    _found = same_name(page_source, names)
+class _Named(object):
+    """HTML elements by what names them: the attributes in HTML_NAMES, and their own text."""
+
+    VOID = {'area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'source', 'track', 'wbr'}
+
+    def __init__(self, wanted):
+        from html.parser import HTMLParser
+        self.wanted, self.found, self.open = wanted, [], []
+        _self = self
+
+        class _Parser(HTMLParser):
+            def handle_starttag(self, tag, attrs):
+                _self.start(tag, dict(attrs))
+
+            def handle_startendtag(self, tag, attrs):
+                _self.start(tag, dict(attrs))
+                _self.end(tag)
+
+            def handle_endtag(self, tag):
+                _self.end(tag)
+
+            def handle_data(self, data):
+                for _element in _self.open:
+                    _element['text'] += data
+        self.parser = _Parser(convert_charrefs=True)
+
+    def start(self, tag, attrs):
+        for _attr in HTML_NAMES:
+            _v = (attrs.get(_attr) or '').strip()
+            if _v and _v.lower() in self.wanted:
+                self.found.append({'role': tag, 'name': _v, 'attribute': _attr})
+                break
+        if tag not in self.VOID:
+            self.open.append({'tag': tag, 'text': ''})
+
+    def end(self, tag):
+        while self.open:
+            _element = self.open.pop()
+            _text = ' '.join(_element['text'].split())
+            if _text and _text.lower() in self.wanted and tag not in ('script', 'style'):
+                self.found.append({'role': _element['tag'], 'name': _text, 'attribute': 'text'})
+            if _element['tag'] == tag:
+                break
+
+
+def same_name_html(page: str, names: List[str]) -> List[Dict[str, str]]:
+    """Elements of a web page named one of `names`: by an attribute in HTML_NAMES, or by their own text."""
+    if not names or not page:
+        return []
+    _named = _Named({_n.lower() for _n in names})
+    _named.parser.feed(page)
+    _named.parser.close()
+    return _named.found
+
+
+def diagnose(selector_text: str, names: List[str], page_source: str, web: bool = False) -> Dict[str, Any]:
+    """
+    A lookup found nothing: an element of that name on screen (stale locator), or not (unknown).
+    `web`: the lookup was made in a web view, and `page_source` is its HTML.
+    """
+    _found = same_name_html(page_source, names) if web else same_name(page_source, names)
     _entry: Dict[str, Any] = {'selector': selector_text, 'platform': PLATFORM, 'names': list(names)}
+    if web:
+        _entry['context'] = 'web'
     if _found:
         _entry.update(verdict=STALE, identity={'role': _found[0]['role'], 'name': _found[0]['name']},
                       found=len(_found))
@@ -348,7 +440,8 @@ def _record_missed(by: Any, value: Any, raised: bool) -> None:
     _selector = '{}={}'.format(by, value)
     if _session.missed and _session.missed[-1]['selector'] == _selector:
         _session.missed.pop()
-    _session.missed.append({'selector': _selector, 'names': names_of(by, value), 'raised': raised})
+    _session.missed.append({'selector': _selector, 'names': names_of(by, value), 'raised': raised,
+                            'web': _session.context != NATIVE})
     del _session.missed[:-MISSED_KEPT]
 
 
@@ -395,6 +488,18 @@ def install() -> bool:
             return _found
         _patch(_cls, 'find_element', _find_element, find_element)
         _patch(_cls, 'find_elements', _find_elements, find_elements)
+
+    from appium.webdriver.switch_to import MobileSwitchTo
+    _context = MobileSwitchTo.context
+
+    def context(self, context_name, _original=_context):
+        _done = _original(self, context_name)
+        _session = current()
+        # selenium's SwitchTo holds its driver through a weakref.proxy: `is` never matches it, `==` does
+        if _session is not None and getattr(self, '_driver', None) == _session.driver:
+            _session.context = str(context_name or NATIVE)
+        return _done
+    _patch(MobileSwitchTo, 'context', _context, context)
     return True
 
 
@@ -412,6 +517,40 @@ def uninstall() -> None:
             delattr(_cls, _name)
         else:
             setattr(_cls, _name, _original)
+
+
+# -- the web view's console ------------------------------------------------------------------------
+
+def console_text(entries: List[str]) -> str:
+    """
+    The web view's JavaScript console, one line an entry -- `[error] text
+    (url:line)` -- errors and warnings first, the room left to the latest of
+    the rest; at most CONSOLE_LINES, in their order. An entry is Web
+    Inspector's JSON (Appium's `safariConsole` log), or plain text.
+    """
+    _lines, _loud = [], []
+    for _entry in entries or []:
+        try:
+            _m = json.loads(_entry)
+        except (TypeError, ValueError):
+            _m = None
+        if isinstance(_m, dict):
+            _level = str(_m.get('level') or 'log')
+            _where = ' ({}:{})'.format(_m['url'], _m.get('line', '')) if _m.get('url') else ''
+            _said = str(_m.get('text') or _m.get('message') or '').strip()
+            _line = '[{}] {}{}'.format(_level, _said, _where) if _said or _where else ''
+        else:
+            _level, _line = 'log', str(_entry).strip()
+        if not _line:
+            continue
+        if _level in ('error', 'warning') or 'Uncaught' in _line:
+            _loud.append(len(_lines))
+        _lines.append(_line)
+    _kept = set(_loud[:CONSOLE_LINES])
+    _room = CONSOLE_LINES - len(_kept)
+    _rest = [_i for _i in range(len(_lines)) if _i not in _kept]
+    _kept |= set(_rest[len(_rest) - _room:] if _room > 0 else [])
+    return '\n'.join(_lines[_i] for _i in sorted(_kept))
 
 
 # -- evidence of a failure -------------------------------------------------------------------------
@@ -450,9 +589,26 @@ def keep_evidence(nodeid: str, failure: str = '', lookup_failed: bool = False) -
             _out.append({'kind': 'screenshot', 'path': os.path.abspath(_base + '.png'), 'group': _group})
     except Exception as exc:  # noqa: BLE001 -- evidence must never break the run
         _log.debug('no screenshot of %s: %s', nodeid, exc)
+    _context = _current_context(_s.driver)
+    _html = ''
+    if _context != NATIVE:
+        # in a web view page_source is its HTML; the native tree is read in the native context, then back
+        try:
+            _html = _s.driver.page_source or ''
+            with open(_base + '.html', 'w', encoding='utf-8') as _f:
+                _f.write(_html)
+            _out.append({'kind': 'webview', 'path': os.path.abspath(_base + '.html'), 'group': _context})
+        except Exception as exc:  # noqa: BLE001
+            _log.debug('no page of %s: %s', nodeid, exc)
     _xml = ''
     try:
-        _xml = _s.driver.page_source or ''
+        if _context != NATIVE:
+            _s.driver.switch_to.context(NATIVE)
+        try:
+            _xml = _s.driver.page_source or ''
+        finally:
+            if _context != NATIVE:
+                _s.driver.switch_to.context(_context)
         with open(_base + '.xml', 'w', encoding='utf-8') as _f:
             _f.write(_xml)
         _out.append({'kind': 'hierarchy', 'path': os.path.abspath(_base + '.xml'), 'group': _group})
@@ -468,8 +624,9 @@ def keep_evidence(nodeid: str, failure: str = '', lookup_failed: bool = False) -
         _lookup = _s.missed[-1]
     _evidence = recorder.current()
     if _lookup is not None and _evidence is not None:
-        _evidence.locator_failures.append(dict(diagnose(_lookup['selector'], _lookup['names'], _xml),
-                                               asserted=_asserted))
+        _web = bool(_lookup.get('web'))
+        _evidence.locator_failures.append(dict(diagnose(_lookup['selector'], _lookup['names'],
+                                                        _html if _web else _xml, web=_web), asserted=_asserted))
     _events = crash_events(_entries(_s.driver, 'crashlog'), _s.bundle_id)
     _text = redact_text(relevant(_entries(_s.driver, 'syslog'), _s.bundle_id, _s.process, _s.pid))
     if _text:
@@ -480,6 +637,15 @@ def keep_evidence(nodeid: str, failure: str = '', lookup_failed: bool = False) -
                          'group': _s.bundle_id or _group, 'text': _text})
         except OSError as exc:
             _log.debug('no device log of %s: %s', nodeid, exc)
+    _console = redact_text(console_text(_entries(_s.driver, 'safariConsole')))
+    if _console:
+        try:
+            with open(_base + '.console.log', 'w', encoding='utf-8') as _f:
+                _f.write(_console + '\n')
+            _out.append({'kind': 'console-log', 'path': os.path.abspath(_base + '.console.log'),
+                         'group': _context if _context != NATIVE else 'webview', 'text': _console})
+        except OSError as exc:
+            _log.debug('no console of %s: %s', nodeid, exc)
     for _entry in _out:
         recorder.add_artifact(_entry)
     for _event in _events:
@@ -564,6 +730,6 @@ class Fixtures:
                 _held.release()
 
 
-__all__ = ['Fixtures', 'Session', 'crash_events', 'diagnose', 'same_name', 'names_of', 'relevant', 'keep_evidence',
+__all__ = ['Fixtures', 'Session', 'crash_events', 'diagnose', 'same_name', 'same_name_html', 'console_text', 'names_of', 'relevant', 'keep_evidence',
            'install', 'uninstall', 'asserted_lookup', 'available', 'settings', 'options', 'active', 'current', 'begin',
-           'app_started', 'end', 'STALE', 'UNKNOWN', 'CRASH', 'HANG', 'PLATFORM', 'DEFAULT_SERVER']
+           'app_started', 'end', 'STALE', 'UNKNOWN', 'CRASH', 'HANG', 'PLATFORM', 'DEFAULT_SERVER', 'NATIVE']

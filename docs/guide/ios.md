@@ -55,6 +55,41 @@ def test_login(ios):
 - `find_element`、`WebDriverWait`、`execute_script('mobile: ...')` 等都是 Appium 客户端和 Selenium 自己的接口，框架不包一层。
 - 优先用 accessibility id 定位（`AppiumBy.ACCESSIBILITY_ID`）：它是开发者给控件起的名字，界面改版时最稳定，失败归因也最准。
 
+## App 内的 H5 页面
+
+混合 App 里用 WKWebView 显示的网页，用 Appium 自己的接口切进去，之后按网页的写法定位：
+
+```python
+from appium.webdriver.common.appiumby import AppiumBy
+
+
+def test_pay_in_the_cart_page(ios):
+    ios.find_element(AppiumBy.ACCESSIBILITY_ID, 'Cart').click()
+    webview = next(c for c in ios.contexts if c.startswith('WEBVIEW'))
+    ios.switch_to.context(webview)
+    ios.find_element(AppiumBy.CSS_SELECTOR, '[data-testid="pay"]').click()
+    ios.switch_to.context('NATIVE_APP')
+    assert ios.find_elements(AppiumBy.ACCESSIBILITY_ID, 'Paid')
+```
+
+- **网页要能被调试**：iOS 16.4 起，App 要在 WKWebView 上设 `isInspectable = true` 才能被切进去。只在调试包里设，正式包不要开。
+- **控制台**：要拿到网页的 JavaScript 控制台，在 `capabilities` 里加 `appium:showSafariConsoleLog: true`。
+- **切换后可能还没加载完**：页面加载需要时间，等页面里一个确定的元素出现再继续操作。
+
+框架跟着 `switch_to.context(...)` 记住用例当前在原生界面还是在网页里。用例在网页里失败时，除了截图和原生控件树（框架会临时切回原生界面去取，取完切回网页），还会留下：
+
+| 证据 | 内容 |
+|---|---|
+| 网页的 HTML | 失败时网页的完整 HTML，路径写在报告里 |
+| JavaScript 控制台 | 用例期间网页的控制台输出，错误和警告排在前面，凭据先脱敏，直接引用在报告里。最多 200 行 |
+
+在网页里查找落空（CSS 选择器、XPath、链接文字），归因方法和原生界面一样，只是改为在网页的 HTML 里按名字找。"名字"包括：
+
+- 选择器里的 `#id`，以及 `[name=...]`、`[aria-label=...]`、`[data-testid=...]` 这类属性值；
+- 链接文字。
+
+HTML 里有同名元素，就判为定位写错；没有，就判为待确认。HTML 里比较的属性有 id、name、aria-label、data-testid、placeholder、title、alt、value，再加上元素自己的文字。控制台里的 JavaScript 错误只作为证据，不单独决定归因：页面报错不一定是用例失败的原因。
+
 ## 设备一次只给一条用例
 
 `ios` 在用例期间持有资源锁 `device:<udid>`。并行运行（`--workers`）时，用同一台设备的用例轮流跑；要并行，就准备多台模拟器或设备，每个 worker 用不同的 `udid`（同一个 Appium 服务可以同时开多个会话，每个会话的 `appium:wdaLocalPort` 要不同）。
@@ -77,7 +112,7 @@ def test_login(ios):
 | 情况 | 归因 |
 |---|---|
 | 用例期间有被测 App 的崩溃报告 | **产品缺陷**（确定）。被系统看门狗以 `0x8badf00d` 终止的（主线程卡住太久）写作"App 无响应，被系统看门狗终止"。之后不论什么失败——元素找不到、等待超时——都是崩溃的后果。别的 App 的崩溃不算 |
-| 查找什么也没找到，但当时元素树里有同名元素（name、label 或 value 相同） | 用例自身：定位写错或过时，App 没问题 |
+| 查找什么也没找到，但当时元素树里有同名元素（name、label 或 value 相同；在 App 内网页里查找的，看网页的 HTML） | 用例自身：定位写错或过时，App 没问题 |
 | 查找什么也没找到，元素树里也没有同名元素 | **待确认**：元素可能被删掉或改了名，也可能界面还没走到这一步。看截图和元素树 |
 
 以下几种失败都这样判：
