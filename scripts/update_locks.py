@@ -51,9 +51,9 @@ LOCKS = {
     # `inspect` only in ci.txt: ci-noai checks that nothing needs ai/, and
     # the Inspect path is tested where every extra is installed.
     'ci.txt': (['setup.py', 'requirements/build.in'],
-               ['ai', 'android', 'grpc', 'inspect', 'kafka', 'mcp', 'parallel', 'test', 'visual', 'web']),
+               ['ai', 'android', 'grpc', 'inspect', 'ios', 'kafka', 'mcp', 'parallel', 'test', 'visual', 'web']),
     'ci-noai.txt': (['setup.py', 'requirements/build.in'],
-                    ['android', 'grpc', 'kafka', 'mcp', 'parallel', 'test', 'visual', 'web']),
+                    ['android', 'grpc', 'ios', 'kafka', 'mcp', 'parallel', 'test', 'visual', 'web']),
     'tools.txt': (['requirements/tools.in'], []),
     # The Android comparison job only (M5c): the framework's android extra and
     # the Appium client, resolved together so the two cannot disagree on a
@@ -65,7 +65,7 @@ LOCKS = {
 # (npm writes an sha512 `integrity` per tarball), and nothing published inside
 # the cooldown -- `npm --before` applies it to every transitive package, not
 # only the ones package.json names. No install scripts run while resolving.
-NPM_PROJECTS = ('bench/android',)
+NPM_PROJECTS = ('bench/android', 'bench/ios')
 
 # A later cutoff for one npm project, taken for a security fix newer than the
 # cooldown (docs/design/decisions/15: taken, and written down). Used only while
