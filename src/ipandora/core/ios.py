@@ -461,8 +461,11 @@ def keep_evidence(nodeid: str, failure: str = '', lookup_failed: bool = False) -
     _lookup = asserted_lookup(_s, failure) if failure else None
     _asserted = _lookup is not None
     if _lookup is None and lookup_failed and _s.missed:
-        # the lookup that raised is the one that failed the case; a wait over find_elements raises none
-        _lookup = next((_m for _m in reversed(_s.missed) if _m['raised']), _s.missed[-1])
+        # the latest: a lookup that raised ended the case there, unless it was caught -- `try: find_element(
+        # 'Allow') except NoSuchElementException: pass` for an optional dialog -- and then what failed came
+        # after it. Preferring the latest that raised blamed that dialog for a later wait over
+        # find_elements running out (CR29)
+        _lookup = _s.missed[-1]
     _evidence = recorder.current()
     if _lookup is not None and _evidence is not None:
         _evidence.locator_failures.append(dict(diagnose(_lookup['selector'], _lookup['names'], _xml),

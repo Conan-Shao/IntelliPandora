@@ -234,15 +234,25 @@ class TestTheEvidence:
         assert recorder.current().app_events[0]['kind'] == 'hang'
 
     def test_a_failed_lookup_is_diagnosed_against_the_tree(self, on_device):
-        on_device.find_elements(AppiumBy.IOS_PREDICATE, 'label == "Allow"')       # an optional dialog, not there
         with pytest.raises(NoSuchElementException):
             on_device.find_element(AppiumBy.IOS_PREDICATE, 'label == "Login"')
-        on_device.find_elements(AppiumBy.ACCESSIBILITY_ID, 'Later')               # empty, after the one that raised
         ios.keep_evidence('t::case', lookup_failed=True)
         assert recorder.current().locator_failures == [{
             'selector': '-ios predicate string=label == "Login"', 'platform': 'ios', 'names': ['Login'],
             'verdict': 'stale_selector', 'identity': {'role': 'Button', 'name': 'Login'}, 'found': 1,
             'asserted': False}]
+
+    def test_a_caught_optional_lookup_is_not_what_failed(self, on_device):
+        # CR29: an optional dialog looked for in a try, then a wait over find_elements runs out --
+        # the wait's lookup is what failed; preferring the latest that raised blamed the dialog
+        try:
+            on_device.find_element(AppiumBy.ACCESSIBILITY_ID, 'Allow').click()
+        except NoSuchElementException:
+            pass
+        on_device.find_elements(AppiumBy.ACCESSIBILITY_ID, 'Checkout')
+        ios.keep_evidence('t::case', lookup_failed=True)
+        assert [(_f['names'], _f['verdict']) for _f in recorder.current().locator_failures] == [
+            (['Checkout'], 'unknown')]
 
     def test_an_assert_on_an_empty_lookup_names_it(self, on_device):
         on_device.find_elements(AppiumBy.ACCESSIBILITY_ID, 'Checkout')
@@ -395,9 +405,8 @@ class TestARun:
                              'test_an_element_gone': ('unknown', 'low'),
                              'test_a_wait_that_runs_out': ('harness', 'medium'),
                              'test_an_assert_on_a_stale_locator': ('harness', 'medium'),
-                             # an empty lookup the assert does not name is not the cause: the plain
-                             # assert is judged as any plain assert is, not blamed on the locator
-                             'test_an_optional_dialog_is_not_what_failed': ('unknown', 'low'),
+                             # an empty lookup the assert does not name is not the cause
+                             'test_an_optional_dialog_is_not_what_failed': ('defect', 'medium'),
                              'test_the_app_crashed': ('defect', 'high')}
         assert _by['test_the_app_crashed'].app_events[0]['detail'].startswith('NSInvalidArgumentException')
         assert {_a['kind'] for _a in _by['test_an_element_gone'].artifacts} >= {'screenshot', 'hierarchy'}
