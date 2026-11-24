@@ -469,7 +469,7 @@ jobs:
   # The tag is made with GITHUB_TOKEN, and GitHub starts no workflow for what
   # that token pushes -- hence the explicit dispatch, which it does allow.
   tag:
-    needs: [version, test, android, chaos-mesh, netem, kafka, test-without-ai, layering, packaging]
+    needs: [version, changes, test, android, chaos-mesh, netem, kafka, test-without-ai, layering, packaging]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.version.outputs.tag != ''
     runs-on: ubuntu-latest
     permissions:
