@@ -4,6 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
 
 # Nothing here writes. Third-party code runs in these jobs (every installed
 # package), so the token they can reach is read-only.
@@ -24,12 +25,41 @@ concurrency:
 # under requirements/, so CI installs exactly what was reviewed. See
 # docs/design/decisions/15-第三方组件安全准入与漏洞扫描.md.
 jobs:
+  # What a pull request can break decides what it runs (scripts/ci_changes.py):
+  # the acceptance jobs only when their code changes, the full suite unless
+  # only documentation does. A push to main and a run started by hand run
+  # everything. Actions minutes are the cost: a private repository's monthly
+  # allowance went in a fortnight of full runs on every push to every PR.
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      code: ${{ steps.diff.outputs.code }}
+      android: ${{ steps.diff.outputs.android }}
+      chaos_mesh: ${{ steps.diff.outputs.chaos_mesh }}
+      netem: ${{ steps.diff.outputs.netem }}
+      kafka: ${{ steps.diff.outputs.kafka }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+
+      - name: What this change can break
+        id: diff
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: python3 scripts/ci_changes.py >> "$GITHUB_OUTPUT"
+
+  # Python 3.10 on main only: a pull request runs 3.12, and main runs both
+  # before anything is tagged.
   test:
+    needs: changes
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        python-version: ['3.10', '3.12']
+        python-version: ${{ fromJSON(github.event_name == 'pull_request' && '["3.12"]' || '["3.10", "3.12"]') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -53,6 +83,7 @@ jobs:
       # makes the web tests fail instead of skipping when it is missing: a
       # suite that quietly skips its browser tests in CI tests nothing.
       - name: Install the browser for the web tests
+        if: needs.changes.outputs.code == 'true'
         run: python -m playwright install --with-deps chromium-headless-shell
 
       # The consistency checker of core/consistency.py: elle-cli, a Java tool
@@ -63,6 +94,7 @@ jobs:
       # IPANDORA_REQUIRE_CHECKER makes the consistency tests fail rather than
       # skip when it is missing.
       - name: Install the consistency checker
+        if: needs.changes.outputs.code == 'true'
         run: |
           curl -fsSL -o "$RUNNER_TEMP/elle-cli.zip" https://github.com/ligurio/elle-cli/releases/download/0.1.11/elle-cli-bin-0.1.11.zip
           echo "9d3c72eaf3ccc4d0c7dc1da710264dee01f03af58c9fa177fec3f78ff5af1779  $RUNNER_TEMP/elle-cli.zip" | sha256sum -c -
@@ -96,12 +128,18 @@ jobs:
       # process or a port do not: compose projects and ports are per test, and
       # scripts/flakes.py runs the suite on workers before a change to shared
       # state is merged.
+      #
+      # A change to documentation alone runs the documentation's own tests
+      # (the guide's code examples, test/testdocs) after check_docs above.
       - name: Tests
         env:
-          IPANDORA_REQUIRE_BROWSER: '1'
-          IPANDORA_REQUIRE_CHECKER: '1'
-          IPANDORA_REQUIRE_DOCKER: '1'
-        run: pytest test/ -v -n logical
+          CODE: ${{ needs.changes.outputs.code }}
+        run: |
+          if [ "$CODE" = true ]; then
+            IPANDORA_REQUIRE_BROWSER=1 IPANDORA_REQUIRE_CHECKER=1 IPANDORA_REQUIRE_DOCKER=1 pytest test/ -v -n logical
+          else
+            pytest test/testdocs -v -n logical
+          fi
 
   # Android (core/android.py, docs/design/decisions/14 §5): uiautomator2 against
   # a real emulator, which the hosted Linux runner can run with KVM. The emulator
@@ -110,6 +148,8 @@ jobs:
   # own Settings, so no third-party APK is downloaded. IPANDORA_REQUIRE_EMULATOR
   # makes the test fail instead of skipping when no device answers.
   android:
+    needs: changes
+    if: needs.changes.outputs.android == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -169,6 +209,8 @@ jobs:
   # Chaos Mesh as a fault backend on a real cluster (D4b): kind, Chaos Mesh and
   # a target service, every one pinned and registered (test/testfaults/kind/setup.sh).
   chaos-mesh:
+    needs: changes
+    if: needs.changes.outputs.chaos_mesh == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -205,6 +247,8 @@ jobs:
   # tc netem as a fault backend on real containers (D4c): the runner's Docker, a
   # busybox target and the admitted helper image, both pinned by digest.
   netem:
+    needs: changes
+    if: needs.changes.outputs.netem == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -232,6 +276,8 @@ jobs:
   # Kafka on a real broker (D6b): the admitted apache/kafka image, produced to
   # and consumed from through core/kafka.py, paused, and delayed with netem.
   kafka:
+    needs: changes
+    if: needs.changes.outputs.kafka == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -261,6 +307,8 @@ jobs:
   # something in core/ grew a dependency on it.
   # See docs/design/decisions/03-LLM接入边界.md
   test-without-ai:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
