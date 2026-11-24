@@ -593,7 +593,10 @@ class TestWhatMutationTestingFound:
         for _bad, _message in (
                 ({'udid': 'x', 'serial': 'y', 'package': 'z'}, '`ios` in the config: unknown key(s) package, serial'),
                 ('x', '`ios` in the config is a mapping: ' + ', '.join(ios.KEYS)),
-                ({'capabilities': ['a']}, '`ios.capabilities` is a mapping of capability name to value')):
+                ({'capabilities': ['a']}, '`ios.capabilities` is a mapping of capability name to value'),
+                ({'browser': 'Chrome'}, "`ios.browser`: 'Chrome' -- the XCUITest driver drives Safari"),
+                ({'browser': 'Safari', 'app_path': 'x.app'},
+                 '`ios.browser` tests a website in Safari: leave out bundle_id and app_path, which name an app')):
             monkeypatch.setitem(Runtime.settings, 'ios', _bad)
             with pytest.raises(ValueError) as _e:
                 ios.settings()
@@ -834,12 +837,14 @@ class TestWhereACaseStarts:
         _d.broken.add('switchToContext')
         with caplog.at_level('WARNING', logger='ipandora.core.ios'):
             ios.fresh_start(_d)
-        assert 'could not start the case clean (native context)' in caplog.text
+        assert [_r.getMessage() for _r in caplog.records] == [
+            'could not start the case clean (native context): switchToContext failed on the stand-in']
         _d.broken = {'deleteAllCookies'}
         caplog.clear()
         with caplog.at_level('WARNING', logger='ipandora.core.ios'):
             ios.fresh_start(_d, browser=True)
-        assert 'could not start the case clean (Safari)' in caplog.text
+        assert [_r.getMessage() for _r in caplog.records] == [
+            'could not start the case clean (Safari): deleteAllCookies failed on the stand-in']
         assert ('get', {'url': 'about:blank'}) not in _d.calls
 
 
@@ -918,3 +923,61 @@ class TestARunOnAWebsite:
         _starts = [_c for _c in _d.calls if _c[0] in ('deleteAllCookies', 'get')]
         assert _starts == [('deleteAllCookies', {}), ('get', {'url': 'about:blank'}),
                            ('get', {'url': 'https://shop.example/cart'})] * 3
+
+
+class TestWhatMutationTestingFoundInThePage:
+    """Pinned after mutation testing of the web view code of core/ios.py (86.3% before these)."""
+
+    def test_the_html_however_it_is_written(self):
+        _page = ('<p><span id="x"></span>Refund</p>'          # an element named by its id holds its place
+                 '<input name="Coupon"/>'                      # self-closing, XHTML style
+                 '<button>Pay <b>now</b></button>'             # text across nested elements
+                 '<a href="/t">Terms &amp; conditions</a>'     # a character reference, as the page shows it
+                 '<script>var Login = 1;</script><style>Login</style>')
+        _found = ios.same_name_html(_page, ['x', 'Refund', 'coupon', 'Pay now', 'Terms & conditions',
+                                            'var Login = 1;', 'Login'])
+        assert _found == [{'role': 'span', 'name': 'x', 'attribute': 'id'},
+                          {'role': 'p', 'name': 'Refund', 'attribute': 'text'},
+                          {'role': 'input', 'name': 'Coupon', 'attribute': 'name'},
+                          {'role': 'button', 'name': 'Pay now', 'attribute': 'text'},
+                          {'role': 'a', 'name': 'Terms & conditions', 'attribute': 'text'}]
+        assert ios.same_name_html('<b title="  ">x</b>', ['']) == []
+
+    def test_an_id_of_any_case_in_a_css_selector(self):
+        assert ios.names_of('css selector', 'div#PayNow > button') == ['PayNow']
+
+    def test_the_console_entries_however_they_come(self):
+        import json as _json
+        assert ios.console_text([_json.dumps({'text': 'no level'}), _json.dumps({'level': 'info', 'message': 'old key'}),
+                                 'plain text']) == '[log] no level\n[info] old key\nplain text'
+        # past the room: errors, warnings and uncaught exceptions are kept first, the rest is the latest
+        _loud = [_json.dumps({'level': 'warning', 'text': 'w'})] + ['Uncaught ReferenceError'] + [
+            _json.dumps({'level': 'error', 'text': 'e{}'.format(_i)}) for _i in range(ios.CONSOLE_LINES - 3)]
+        _quiet = [_json.dumps({'level': 'log', 'text': 'q{}'.format(_i)}) for _i in range(5)]
+        _lines = ios.console_text(_loud + _quiet).splitlines()
+        assert len(_lines) == ios.CONSOLE_LINES
+        assert _lines[:2] == ['[warning] w', 'Uncaught ReferenceError'] and _lines[-1] == '[log] q4'
+        assert '[log] q3' not in _lines                       # one line of room left: the latest of the rest
+
+    def test_the_console_artifact(self, on_device):
+        from test.testios.fake_driver import CONSOLE, WEBVIEW
+        on_device.logs['safariConsole'].extend(CONSOLE)
+        on_device.in_context = WEBVIEW
+        _a = {_x['kind']: _x for _x in ios.keep_evidence('t::case')}['console-log']
+        assert _a['group'] == WEBVIEW and _a['path'].endswith('.console.log')
+        with open(_a['path'], encoding='utf-8') as _f:
+            assert _f.read() == _a['text'] + '\n'
+        on_device.logs['safariConsole'].extend(CONSOLE)
+        on_device.in_context = 'NATIVE_APP'                   # back in the app when it failed
+        _a = {_x['kind']: _x for _x in ios.keep_evidence('t::case')}['console-log']
+        assert _a['group'] == 'webview'
+
+    def test_the_device_log_by_process_pid_and_bundle(self, on_device):
+        ios.app_started(ios.current())
+        on_device.logs['syslog'].extend(SYSLOG + ['Nov 24 12:00:03 sim runningboardd[9] <Notice>: {} launched'.format(BUNDLE),
+                                                  'Nov 24 12:00:04 sim kernel[0] <Notice>: pid [4242] exited',
+                                                  'Nov 24 12:00:05 sim Shop[5555] <Notice>: restarted'])
+        _text = {_x['kind']: _x for _x in ios.keep_evidence('t::case')}['device-log']['text']
+        # each line here is the app's by one mark alone: its bundle id, its pid, its executable name
+        assert 'launched' in _text and 'pid [4242] exited' in _text and 'Shop[5555] <Notice>: restarted' in _text
+        assert 'OtherApp' not in _text
