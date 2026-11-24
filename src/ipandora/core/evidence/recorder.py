@@ -123,7 +123,7 @@ class CaseEvidence:
     faults: List[Dict[str, Any]] = field(default_factory=list)
     """Faults the case injected (core/faults.py): what, where, from when to when. Read by triage."""
     app_events: List[Dict[str, str]] = field(default_factory=list)
-    """Android: the app's crashes and ANRs while the case ran (core/android.py). Read by triage."""
+    """Android and iOS: the app's crashes, ANRs and watchdog kills while the case ran (core/android.py, core/ios.py). Read by triage."""
     trace_id: str = ''
     """The W3C trace id of this case's requests (core/tracing.py); set on first use."""
     trace_shown: bool = False
@@ -279,7 +279,7 @@ class Recorder:
             _current.faults.append(record)
 
     def add_app_event(self, event: Dict[str, str]) -> None:
-        """A crash or ANR of the app under test while this case ran (core/android.py)."""
+        """A crash, ANR or watchdog kill of the app under test while this case ran (core/android.py, core/ios.py)."""
         _current = self.current()
         if _current is None:
             return
