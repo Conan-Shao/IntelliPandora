@@ -258,14 +258,16 @@ def _locator_finding(failures, message: str = '', asserted: bool = False):
     _what = '{} "{}"'.format(_identity.get('role', '?'), _identity.get('name', '?'))
     if _f.get('platform') in ('android', 'ios'):
         # core/android.py, core/ios.py: looked for by name in the element tree at the moment of failure --
-        # or, for a lookup made inside an app's web view (core/ios.py), in the page's HTML
+        # or, for a lookup made inside an app's web view or a website in Safari (core/ios.py), in the page's HTML
         _web = _f.get('context') == 'web'
-        _in, _look, _thing = ((' App 内网页的 HTML 里', '网页的 HTML', '元素') if _web
-                              else ('界面的控件树里', '控件树', '控件'))
+        _in, _look, _thing, _product = (
+            ('网页的 HTML 里', '网页的 HTML', '元素', '网站') if _web and _f.get('browser')
+            else (' App 内网页的 HTML 里', '网页的 HTML', '元素', 'App ') if _web
+            else ('界面的控件树里', '控件树', '控件', 'App '))
         if _f.get('verdict') == 'stale_selector':
             return (Category.HARNESS, Confidence.MEDIUM,
                     '选择器 {} 什么也没找到，但当时{}有同名{} {}：多半是选择器写错或过时'
-                    '（属性、层级或序号不对），App 没有问题。请看{}'.format(_selector, _in, _thing, _what, _look))
+                    '（属性、层级或序号不对），{}没有问题。请看{}'.format(_selector, _in, _thing, _what, _product, _look))
         return (Category.UNKNOWN, Confidence.LOW,
                 '待确认：选择器 {} 什么也没找到，当时{}也没有同名{}。可能{}被删掉或改了名，'
                 '也可能界面还没走到这一步。请看截图和{}'.format(_selector, _in, _thing, _thing, _look))

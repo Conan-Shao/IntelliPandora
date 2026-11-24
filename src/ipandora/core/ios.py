@@ -57,6 +57,13 @@ well, read in the native context and switched back. The web view must be
 inspectable: from iOS 16.4 the app sets `isInspectable = true` on it, in its
 debug build.
 
+**A website in Safari**: `browser: Safari` in place of `bundle_id` starts
+Safari with the session (Appium's `browserName`), and the test is in the
+page from the start -- `ios.get(url)`, then lookups as in any WebDriver
+test. Before each case the framework clears the cookies of the page the
+previous case left and opens a blank page. Evidence and attribution are
+the web view's, above; a verdict names the website, not an app.
+
 Installed by `ipandora[ios]`. Needs an Appium server with the XCUITest
 driver, on a Mac with Xcode, and a simulator or a device. The server is not
 a Python dependency: see docs/guide/ios.md.
@@ -88,7 +95,8 @@ MISSED_KEPT = 20
 """Lookups that found nothing, remembered per case."""
 
 DEFAULT_SERVER = 'http://127.0.0.1:4723'
-KEYS = ('server', 'udid', 'bundle_id', 'app_path', 'device_name', 'platform_version', 'capabilities', 'keep_app')
+KEYS = ('server', 'udid', 'bundle_id', 'app_path', 'browser', 'device_name', 'platform_version', 'capabilities',
+        'keep_app')
 
 NAMED_BY = ('accessibility id', 'id', 'name', 'link text', 'partial link text')
 """Locator strategies whose value is the element's name, as the element tree (or the page) spells it."""
@@ -101,6 +109,8 @@ HTML_NAMES = ('id', 'name', 'aria-label', 'data-testid', 'data-test', 'placehold
 """Attributes of an HTML element that name it, as a locator in the page would."""
 CONSOLE_LINES = 200
 """Lines of the web view's JavaScript console kept with a failed case."""
+BROWSERS = ('Safari',)
+"""What `ios.browser` can name: the XCUITest driver drives Safari, no other browser."""
 
 WATCHDOG = 0x8BADF00D
 """The termination code of an app the system killed for not responding ("ate bad food")."""
@@ -132,6 +142,13 @@ def settings() -> Dict[str, Any]:
         raise ValueError('`ios` in the config: unknown key(s) {}'.format(', '.join(_unknown)))
     if _s.get('capabilities') is not None and not isinstance(_s['capabilities'], dict):
         raise ValueError('`ios.capabilities` is a mapping of capability name to value')
+    if _s.get('browser'):
+        if str(_s['browser']) not in BROWSERS:
+            raise ValueError('`ios.browser`: {!r} -- the XCUITest driver drives {}'.format(
+                _s['browser'], ', '.join(BROWSERS)))
+        if _s.get('bundle_id') or _s.get('app_path'):
+            raise ValueError('`ios.browser` tests a website in Safari: leave out bundle_id and app_path, '
+                             'which name an app')
     return dict(_s)
 
 
@@ -149,6 +166,8 @@ class Session:
     pid: str = ''
     context: str = NATIVE
     """The context lookups go to: NATIVE_APP, or the web view the test switched into."""
+    browser: bool = False
+    """A website in Safari (`ios.browser`), not an app."""
     missed: List[Dict[str, Any]] = field(default_factory=list)
     """Lookups that found nothing during the case, latest last (at most MISSED_KEPT)."""
 
@@ -192,7 +211,32 @@ def _current_context(driver) -> str:
         return NATIVE
 
 
-def begin(driver, udid: str, bundle_id: str, nodeid: str) -> Session:
+def fresh_start(driver, browser: bool = False) -> None:
+    """
+    Where a case starts. An app's case: in the native context -- the case
+    before may have ended in a web view of the app that is now restarted,
+    a context gone with it. A website's case: in Safari's page, the cookies
+    of the page the case before left cleared, on a blank page. Not a full
+    reset: cookies of other sites, and the page's storage, stay. A step that
+    fails is logged, not raised: the case's own first step will say more.
+    """
+    try:
+        _now = _current_context(driver)
+        if not browser:
+            if _now != NATIVE:
+                driver.switch_to.context(NATIVE)
+            return
+        if _now == NATIVE:
+            _web = [_c for _c in (driver.contexts or []) if _c != NATIVE]
+            if _web:
+                driver.switch_to.context(_web[-1])
+        driver.delete_all_cookies()
+        driver.get('about:blank')
+    except Exception as exc:  # noqa: BLE001
+        _log.warning('could not start the case clean (%s): %s', 'Safari' if browser else 'native context', exc)
+
+
+def begin(driver, udid: str, bundle_id: str, nodeid: str, browser: bool = False) -> Session:
     """
     The case starts. The device log, the crash reports and the web console
     are read once and thrown away, so that what is read at a failure is this
@@ -201,7 +245,8 @@ def begin(driver, udid: str, bundle_id: str, nodeid: str) -> Session:
     """
     for _type in ('syslog', 'crashlog', 'safariConsole'):
         _entries(driver, _type)
-    _s = Session(driver=driver, udid=udid, bundle_id=bundle_id, nodeid=nodeid, context=_current_context(driver))
+    _s = Session(driver=driver, udid=udid, bundle_id=bundle_id, nodeid=nodeid, context=_current_context(driver),
+                 browser=browser)
     with _lock:
         _sessions[threading.get_ident()] = _s
     return _s
@@ -412,15 +457,19 @@ def same_name_html(page: str, names: List[str]) -> List[Dict[str, str]]:
     return _named.found
 
 
-def diagnose(selector_text: str, names: List[str], page_source: str, web: bool = False) -> Dict[str, Any]:
+def diagnose(selector_text: str, names: List[str], page_source: str, web: bool = False,
+             browser: bool = False) -> Dict[str, Any]:
     """
     A lookup found nothing: an element of that name on screen (stale locator), or not (unknown).
-    `web`: the lookup was made in a web view, and `page_source` is its HTML.
+    `web`: the lookup was made in a web view, and `page_source` is its HTML; `browser`: that page is a
+    website in Safari, not an app's.
     """
     _found = same_name_html(page_source, names) if web else same_name(page_source, names)
     _entry: Dict[str, Any] = {'selector': selector_text, 'platform': PLATFORM, 'names': list(names)}
     if web:
         _entry['context'] = 'web'
+    if browser:
+        _entry['browser'] = True
     if _found:
         _entry.update(verdict=STALE, identity={'role': _found[0]['role'], 'name': _found[0]['name']},
                       found=len(_found))
@@ -626,7 +675,8 @@ def keep_evidence(nodeid: str, failure: str = '', lookup_failed: bool = False) -
     if _lookup is not None and _evidence is not None:
         _web = bool(_lookup.get('web'))
         _evidence.locator_failures.append(dict(diagnose(_lookup['selector'], _lookup['names'],
-                                                        _html if _web else _xml, web=_web), asserted=_asserted))
+                                                        _html if _web else _xml, web=_web, browser=_s.browser),
+                                               asserted=_asserted))
     _events = crash_events(_entries(_s.driver, 'crashlog'), _s.bundle_id)
     _text = redact_text(relevant(_entries(_s.driver, 'syslog'), _s.bundle_id, _s.process, _s.pid))
     if _text:
@@ -666,6 +716,9 @@ def options(settings_: Dict[str, Any], rootpath: str = '.'):
         _o.device_name = str(settings_['device_name'])
     if settings_.get('platform_version'):
         _o.platform_version = str(settings_['platform_version'])
+    if settings_.get('browser'):
+        # a website: Safari starts with the session, and the session is in its page
+        _o.browser_name = str(settings_['browser'])
     if settings_.get('bundle_id'):
         _o.bundle_id = str(settings_['bundle_id'])
     _app = settings_.get('app_path')
@@ -701,10 +754,14 @@ class Fixtures:
 
     @pytest.fixture
     def ios(self, ios_driver, request):
-        """The device for this case, held for it alone, its app terminated and brought to the front."""
+        """
+        The device for this case, held for it alone: its app terminated and brought to the front, in the
+        native context; or, for a website (`ios.browser`), Safari on a blank page.
+        """
         from ipandora.core.runner import plugin
         _s = settings()
         _bundle = str(_s.get('bundle_id') or '')
+        _browser = bool(_s.get('browser'))
         _caps = getattr(ios_driver, 'capabilities', None) or {}
         _udid = str(_s.get('udid') or os.environ.get('IOS_UDID') or _caps.get('udid')
                     or _caps.get('appium:udid') or 'default')
@@ -715,7 +772,8 @@ class Fixtures:
                 plugin.RESOURCE_WAIT_MARKER, 'device:{}'.format(_udid), _timeout), pytrace=False)
         try:
             # the log window opens before the app starts: a crash on launch is this case's
-            _session = begin(ios_driver, _udid, _bundle, request.node.nodeid)
+            fresh_start(ios_driver, _browser)
+            _session = begin(ios_driver, _udid, _bundle, request.node.nodeid, browser=_browser)
             if _bundle:
                 ios_driver.terminate_app(_bundle)
                 ios_driver.activate_app(_bundle)
@@ -732,4 +790,4 @@ class Fixtures:
 
 __all__ = ['Fixtures', 'Session', 'crash_events', 'diagnose', 'same_name', 'same_name_html', 'console_text', 'names_of', 'relevant', 'keep_evidence',
            'install', 'uninstall', 'asserted_lookup', 'available', 'settings', 'options', 'active', 'current', 'begin',
-           'app_started', 'end', 'STALE', 'UNKNOWN', 'CRASH', 'HANG', 'PLATFORM', 'DEFAULT_SERVER', 'NATIVE']
+           'app_started', 'end', 'fresh_start', 'STALE', 'UNKNOWN', 'CRASH', 'HANG', 'PLATFORM', 'DEFAULT_SERVER', 'NATIVE']

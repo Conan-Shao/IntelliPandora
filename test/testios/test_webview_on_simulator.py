@@ -3,9 +3,10 @@
 @File  : test_webview_on_simulator.py
 @Time  : 2026-11-24
 
-H5 inside an app on a real simulator (M6d, docs/design/decisions/14 §6): a
-test that switches into a web view, and the evidence and verdicts of
-core/ios.py for what fails there, through a whole run.
+Web pages on a real simulator (M6d, docs/design/decisions/14 §6), through
+a whole run each: H5 inside an app -- a test that switches into a web view
+-- and a website in Safari (`ios.browser`), with the evidence and verdicts
+of core/ios.py for what fails there.
 
 The simulator has no system app with a WKWebView of its own; Safari, driven
 as an app (bundle id com.apple.mobilesafari) with `includeSafariInWebviews`,
@@ -133,5 +134,65 @@ def test_a_run_in_a_web_view(tmp_path, monkeypatch, page):
     with open(_kinds['hierarchy']['path'], encoding='utf-8') as _f:
         assert 'XCUIElementType' in _f.read()                 # the native tree, read in the native context
     # the page's console.error, when Safari hands its console to Appium
+    if 'console-log' in _kinds:
+        assert 'price is undefined' in _kinds['console-log']['text']
+
+
+SITE_SUITE = '''
+from appium.webdriver.common.appiumby import AppiumBy
+
+
+def test_the_site_opens(ios):
+    ios.get('%(url)s')
+    assert ios.find_element(AppiumBy.CSS_SELECTOR, '#pay-now').text == 'Pay now'
+
+
+def test_each_case_starts_on_a_blank_page(ios):
+    assert ios.current_url in ('about:blank', ''), ios.current_url
+
+
+def test_a_stale_selector_on_the_site(ios):
+    ios.get('%(url)s')
+    ios.find_element(AppiumBy.CSS_SELECTOR, '#pay-now.primary').click()
+
+
+def test_an_element_gone_from_the_site(ios):
+    ios.get('%(url)s')
+    ios.find_element(AppiumBy.LINK_TEXT, 'Refund').click()
+'''
+
+
+def test_a_run_on_a_website_in_safari(tmp_path, monkeypatch, page):
+    from ipandora.core.runner import run
+    from ipandora.core.schedule import config
+    from ipandora.core.schedule.runtime import Runtime
+    from ipandora.core.triage import triage
+    _server_up()
+    monkeypatch.setattr(Runtime, 'settings', config.deep_merge(Runtime.settings, {'ios': {
+        'server': SERVER, 'udid': os.environ.get('IOS_UDID', ''), 'browser': 'Safari',
+        'capabilities': {'appium:showSafariConsoleLog': True, 'appium:webviewConnectTimeout': 30000,
+                         'appium:wdaLaunchTimeout': 600000, 'appium:wdaConnectionTimeout': 600000,
+                         'appium:newCommandTimeout': 600}}}))
+    monkeypatch.setenv('IPANDORA_LOCK_DIR', str(tmp_path / 'locks'))
+    _suite = tmp_path / 'suite'
+    _suite.mkdir()
+    (_suite / 'test_site.py').write_text(textwrap.dedent(SITE_SUITE % {'url': page}), encoding='utf-8')
+    _result = run(str(_suite), persist=False, quiet=True, baseline='')
+    _by = {_c.nodeid.split('::')[-1]: _c for _c in _result.cases}
+    for _passing in ('test_the_site_opens', 'test_each_case_starts_on_a_blank_page'):
+        assert _by[_passing].outcome == 'passed', _by[_passing].message
+    _verdicts = {_f.nodeid.split('::')[-1]: _f for _f in triage(_result).findings}
+    assert set(_verdicts) == {'test_a_stale_selector_on_the_site', 'test_an_element_gone_from_the_site'}, {
+        _k: _v.reason for _k, _v in _verdicts.items()}
+    _stale = _verdicts['test_a_stale_selector_on_the_site']
+    assert (_stale.category, _stale.confidence) == ('harness', 'medium'), '{}\n{}'.format(
+        _stale.reason, _by['test_a_stale_selector_on_the_site'].message)
+    assert '网站没有问题' in _stale.reason
+    assert _verdicts['test_an_element_gone_from_the_site'].category == 'unknown', \
+        _verdicts['test_an_element_gone_from_the_site'].reason
+    _kinds = {_a['kind']: _a for _a in _by['test_a_stale_selector_on_the_site'].artifacts}
+    assert {'screenshot', 'webview'} <= set(_kinds), list(_kinds)
+    with open(_kinds['webview']['path'], encoding='utf-8') as _f:
+        assert 'pay-now' in _f.read()
     if 'console-log' in _kinds:
         assert 'price is undefined' in _kinds['console-log']['text']

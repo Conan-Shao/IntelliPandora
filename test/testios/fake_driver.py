@@ -93,11 +93,13 @@ class FakeDriver(WebDriver):
     """
     Elements named in `present` (by their locator value) are found; nothing
     else is. In the web view (`WEBVIEW`), `present_web` and the page's HTML
-    take their place, as a real web context's page_source is its HTML.
+    take their place, as a real web context's page_source is its HTML. A
+    session started with `browserName: Safari` starts in the web view.
     """
 
     def __init__(self, server='http://127.0.0.1:4723', options=None, present=('title', 'sign_in'),
                  present_web=('#cart-title',)):
+        _caps = options.to_capabilities() if options is not None else {}
         # no super().__init__(): it would connect to a server
         self.locator_converter = AppiumLocatorConverter()
         self._web_element_cls = WebElement
@@ -112,7 +114,8 @@ class FakeDriver(WebDriver):
         self.present_web = set(present_web)
         self.source = PAGE_SOURCE
         self.html = PAGE_HTML
-        self.in_context = 'NATIVE_APP'
+        # a Safari session (`browserName`) is in the page from the start
+        self.in_context = WEBVIEW if _caps.get('browserName') == 'Safari' else 'NATIVE_APP'
         self._switch_to = MobileSwitchTo(self)
         self.logs = {'syslog': [], 'crashlog': [], 'safariConsole': []}
         self.caps = {'platformName': 'iOS', 'udid': UDID}
