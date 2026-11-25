@@ -548,7 +548,13 @@ class TestWhatMutationTestingFound:
         on_device.dump_hierarchy = _broken
         with pytest.raises(UiObjectNotFoundError):
             on_device(text='Login').click()
-        assert recorder.current().locator_failures[-1]['verdict'] == 'unknown'
+        _f = recorder.current().locator_failures[-1]
+        assert _f['verdict'] == 'unknown' and _f['unchecked'] is True
+        # CR30: not "no widget of that name in the tree" -- the tree was never read
+        from ipandora.core.triage import classify
+        _reason = classify('t', 'failed', 'UiObjectNotFoundError', locator_failures=[_f]).reason
+        assert '没能取到控件树' in _reason and '也没有' not in _reason
+        assert 'unchecked' not in android.diagnose('x', ['Login'], HIERARCHY)
 
 
 class TestAnAssertOnALookup:

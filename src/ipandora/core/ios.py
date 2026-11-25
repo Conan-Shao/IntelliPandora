@@ -457,19 +457,23 @@ def same_name_html(page: str, names: List[str]) -> List[Dict[str, str]]:
     return _named.found
 
 
-def diagnose(selector_text: str, names: List[str], page_source: str, web: bool = False,
+def diagnose(selector_text: str, names: List[str], page_source: Optional[str], web: bool = False,
              browser: bool = False) -> Dict[str, Any]:
     """
     A lookup found nothing: an element of that name on screen (stale locator), or not (unknown).
     `web`: the lookup was made in a web view, and `page_source` is its HTML; `browser`: that page is a
-    website in Safari, not an app's.
+    website in Safari, not an app's. `page_source` None: it could not be read -- unknown, and unchecked:
+    "no element of that name" would be a claim nothing was looked at for (CR30).
     """
-    _found = same_name_html(page_source, names) if web else same_name(page_source, names)
     _entry: Dict[str, Any] = {'selector': selector_text, 'platform': PLATFORM, 'names': list(names)}
     if web:
         _entry['context'] = 'web'
     if browser:
         _entry['browser'] = True
+    if page_source is None:
+        _entry.update(verdict=UNKNOWN, unchecked=True)
+        return _entry
+    _found = same_name_html(page_source, names) if web else same_name(page_source, names)
     if _found:
         _entry.update(verdict=STALE, identity={'role': _found[0]['role'], 'name': _found[0]['name']},
                       found=len(_found))
@@ -490,7 +494,7 @@ def _record_missed(by: Any, value: Any, raised: bool) -> None:
     if _session.missed and _session.missed[-1]['selector'] == _selector:
         _session.missed.pop()
     _session.missed.append({'selector': _selector, 'names': names_of(by, value), 'raised': raised,
-                            'web': _session.context != NATIVE})
+                            'web': _session.context != NATIVE, 'context': _session.context})
     del _session.missed[:-MISSED_KEPT]
 
 
@@ -615,6 +619,38 @@ def _slug(text: str) -> str:
     return re.sub(r'[^A-Za-z0-9_.-]+', '_', text)[-100:]
 
 
+def _source_in(driver, context: str, now: str) -> str:
+    """
+    page_source in `context`, switching there from `now` and back when they
+    differ. A switch back that fails does not lose what was read: the page
+    may be gone -- the app crashed in it -- and the case has failed anyway.
+    """
+    if context == now:
+        return driver.page_source or ''
+    driver.switch_to.context(context)
+    try:
+        return driver.page_source or ''
+    finally:
+        try:
+            driver.switch_to.context(now)
+        except Exception as exc:  # noqa: BLE001
+            _log.debug('could not switch back to %s: %s', now, exc)
+
+
+def _keep_page(driver, context: str, now: str, base: str, out: List[Dict[str, Any]]) -> Optional[str]:
+    """The HTML of the web view `context`, kept as a `webview` artifact; None when it cannot be read."""
+    try:
+        _html = _source_in(driver, context, now)
+        _path = '{}-{}.html'.format(base, _slug(context))
+        with open(_path, 'w', encoding='utf-8') as _f:
+            _f.write(_html)
+    except Exception as exc:  # noqa: BLE001 -- evidence must never break the run
+        _log.debug('no page of %s: %s', context, exc)
+        return None
+    out.append({'kind': 'webview', 'path': os.path.abspath(_path), 'group': context})
+    return _html
+
+
 def keep_evidence(nodeid: str, failure: str = '', lookup_failed: bool = False) -> List[Dict[str, Any]]:
     """
     The screenshot, element tree and device log of the case failing on this
@@ -639,25 +675,14 @@ def keep_evidence(nodeid: str, failure: str = '', lookup_failed: bool = False) -
     except Exception as exc:  # noqa: BLE001 -- evidence must never break the run
         _log.debug('no screenshot of %s: %s', nodeid, exc)
     _context = _current_context(_s.driver)
-    _html = ''
+    # in a web view page_source is its HTML; the native tree is read in the native context, then back.
+    # None: not read -- the page or the tree is gone, or the server could not give it
+    _pages: Dict[str, Optional[str]] = {}
     if _context != NATIVE:
-        # in a web view page_source is its HTML; the native tree is read in the native context, then back
-        try:
-            _html = _s.driver.page_source or ''
-            with open(_base + '.html', 'w', encoding='utf-8') as _f:
-                _f.write(_html)
-            _out.append({'kind': 'webview', 'path': os.path.abspath(_base + '.html'), 'group': _context})
-        except Exception as exc:  # noqa: BLE001
-            _log.debug('no page of %s: %s', nodeid, exc)
-    _xml = ''
+        _pages[_context] = _keep_page(_s.driver, _context, _context, _base, _out)
+    _xml: Optional[str] = None
     try:
-        if _context != NATIVE:
-            _s.driver.switch_to.context(NATIVE)
-        try:
-            _xml = _s.driver.page_source or ''
-        finally:
-            if _context != NATIVE:
-                _s.driver.switch_to.context(_context)
+        _xml = _source_in(_s.driver, NATIVE, _context)
         with open(_base + '.xml', 'w', encoding='utf-8') as _f:
             _f.write(_xml)
         _out.append({'kind': 'hierarchy', 'path': os.path.abspath(_base + '.xml'), 'group': _group})
@@ -674,9 +699,16 @@ def keep_evidence(nodeid: str, failure: str = '', lookup_failed: bool = False) -
     _evidence = recorder.current()
     if _lookup is not None and _evidence is not None:
         _web = bool(_lookup.get('web'))
-        _evidence.locator_failures.append(dict(diagnose(_lookup['selector'], _lookup['names'],
-                                                        _html if _web else _xml, web=_web, browser=_s.browser),
-                                               asserted=_asserted))
+        _source = _xml
+        if _web:
+            # the web view the lookup was made in: `els = find_elements(css)`, back to the app, `assert els`
+            # fails in the native context, and the page to look in is the one the lookup saw (CR30)
+            _in = str(_lookup.get('context') or '')
+            if _in and _in != NATIVE and _in not in _pages:
+                _pages[_in] = _keep_page(_s.driver, _in, _context, _base, _out)
+            _source = _pages.get(_in)
+        _evidence.locator_failures.append(dict(diagnose(_lookup['selector'], _lookup['names'], _source, web=_web,
+                                                        browser=_s.browser), asserted=_asserted))
     _events = crash_events(_entries(_s.driver, 'crashlog'), _s.bundle_id)
     _text = redact_text(relevant(_entries(_s.driver, 'syslog'), _s.bundle_id, _s.process, _s.pid))
     if _text:

@@ -415,7 +415,7 @@
           {%- elif a.kind == 'trace' %}<div class="trace">回放（逐步重现失败过程）<code>{{ a.command }}</code></div>
           {%- elif a.kind == 'device-log' %}<details class="step" open><summary><span class="tag">设备 {{ a.group }}</span> 用例期间的设备日志（App 自己的日志行和崩溃） <code>{{ a.path }}</code></summary><pre class="hdr">{{ a.text }}</pre></details>
           {%- elif a.kind == 'hierarchy' %}<div class="trace">失败时界面的控件树<code>{{ a.path }}</code></div>
-          {%- elif a.kind == 'webview' %}<div class="trace">失败时 App 内网页（{{ a.group }}）的 HTML<code>{{ a.path }}</code></div>
+          {%- elif a.kind == 'webview' %}<div class="trace">失败时网页（{{ a.group }}）的 HTML<code>{{ a.path }}</code></div>
           {%- elif a.kind == 'console-log' %}<details class="step" open><summary><span class="tag">网页 {{ a.group }}</span> 用例期间的 JavaScript 控制台（错误和警告在前） <code>{{ a.path }}</code></summary><pre class="hdr">{{ a.text }}</pre></details>
           {%- elif a.kind == 'service-log' %}<details class="step" open><summary><span class="tag">服务 {{ a.group }}</span> 用例期间的日志 <code>{{ a.path }}</code></summary><pre class="hdr">{{ a.text }}</pre></details>
           {%- else %}<div class="trace">{{ a.kind }}<code>{{ a.path }}</code></div>{% endif %}

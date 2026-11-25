@@ -138,7 +138,7 @@ class TestALookupThatFindsNothing:
         with pytest.raises(NoSuchElementException):
             on_device.find_element(AppiumBy.ACCESSIBILITY_ID, 'Checkout')
         assert ios.current().missed == [{'selector': 'accessibility id=Checkout', 'names': ['Checkout'],
-                                         'raised': True, 'web': False}]
+                                         'raised': True, 'web': False, 'context': 'NATIVE_APP'}]
 
     def test_an_empty_find_elements_is_remembered_not_raised(self, on_device):
         assert on_device.find_elements(AppiumBy.ACCESSIBILITY_ID, 'Allow') == []
@@ -981,3 +981,56 @@ class TestWhatMutationTestingFoundInThePage:
         # each line here is the app's by one mark alone: its bundle id, its pid, its executable name
         assert 'launched' in _text and 'pid [4242] exited' in _text and 'Shop[5555] <Notice>: restarted' in _text
         assert 'OtherApp' not in _text
+
+
+class TestWhatCR30Found:
+    """docs/design/reviews/30-CR30.md"""
+
+    def test_a_web_lookup_is_checked_in_its_own_page_after_the_test_went_back(self, on_device):
+        from test.testios.fake_driver import WEBVIEW
+        # els = find_elements(css) in the page, back to the app, `assert els`: fails in the native context
+        on_device.switch_to.context(WEBVIEW)
+        assert not on_device.find_elements(AppiumBy.CSS_SELECTOR, 'input[name="coupon"].big')
+        on_device.switch_to.context('NATIVE_APP')
+        del on_device.calls[:]
+        _out = ios.keep_evidence('t::case', failure='assert []\n +  where [] = find_elements('
+                                                    '\'css selector\', \'input[name="coupon"].big\')')
+        _f, = recorder.current().locator_failures
+        assert (_f['verdict'], _f['context'], _f['identity']) == ('stale_selector', 'web',
+                                                                   {'role': 'input', 'name': 'coupon'})
+        assert [_a['group'] for _a in _out if _a['kind'] == 'webview'] == [WEBVIEW]
+        assert [_c for _c in on_device.calls if _c[0] == 'context'] == [('context', WEBVIEW), ('context', 'NATIVE_APP')]
+        assert on_device.in_context == 'NATIVE_APP'
+
+    def test_a_page_that_cannot_be_read_is_not_said_to_lack_the_element(self, on_device):
+        from test.testios.fake_driver import WEBVIEW
+        on_device.switch_to.context(WEBVIEW)
+        with pytest.raises(NoSuchElementException):
+            on_device.find_element(AppiumBy.CSS_SELECTOR, '#refund')
+        on_device.broken.add('getPageSource')
+        _out = ios.keep_evidence('t::case', lookup_failed=True)
+        _f, = recorder.current().locator_failures
+        assert (_f['verdict'], _f['unchecked']) == ('unknown', True)
+        assert not [_a for _a in _out if _a['kind'] in ('webview', 'hierarchy')]
+        _reason = classify('t', 'failed', 'NoSuchElementException', locator_failures=[_f]).reason
+        assert '没能取到网页的 HTML' in _reason and '也没有' not in _reason
+        _native = ios.diagnose('id=x', ['x'], None)
+        assert _native['unchecked'] is True and '没能取到控件树' in classify(
+            't', 'failed', 'NoSuchElementException', locator_failures=[_native]).reason
+
+    def test_the_native_tree_is_kept_when_the_page_is_gone(self, on_device):
+        from appium.webdriver.mobilecommand import MobileCommand
+        from test.testios.fake_driver import WEBVIEW
+        on_device.switch_to.context(WEBVIEW)
+        _execute = on_device.execute
+
+        def execute(command, params=None):
+            # the app crashed in the page: the native context answers, the web view is gone
+            if command == MobileCommand.SWITCH_TO_CONTEXT and (params or {}).get('name') == WEBVIEW:
+                raise RuntimeError('No such context found')
+            return _execute(command, params)
+        on_device.execute = execute
+        _kinds = {_a['kind']: _a for _a in ios.keep_evidence('t::case')}
+        assert {'webview', 'hierarchy'} <= set(_kinds)
+        with open(_kinds['hierarchy']['path'], encoding='utf-8') as _f:
+            assert 'XCUIElementTypeButton' in _f.read()

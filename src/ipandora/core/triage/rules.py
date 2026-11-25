@@ -264,6 +264,10 @@ def _locator_finding(failures, message: str = '', asserted: bool = False):
             ('网页的 HTML 里', '网页的 HTML', '元素', '网站') if _web and _f.get('browser')
             else (' App 内网页的 HTML 里', '网页的 HTML', '元素', 'App ') if _web
             else ('界面的控件树里', '控件树', '控件', 'App '))
+        if _f.get('unchecked'):
+            return (Category.UNKNOWN, Confidence.LOW,
+                    '待确认：选择器 {} 什么也没找到，而失败时没能取到{}（页面已经不在，或服务没有返回），'
+                    '分不清是选择器写错还是{}真的没了。请看截图'.format(_selector, _look, _thing))
         if _f.get('verdict') == 'stale_selector':
             return (Category.HARNESS, Confidence.MEDIUM,
                     '选择器 {} 什么也没找到，但当时{}有同名{} {}：多半是选择器写错或过时'
