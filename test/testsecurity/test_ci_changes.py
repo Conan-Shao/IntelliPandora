@@ -93,6 +93,31 @@ class TestInCI:
                      HEAD_SHA=_head) == {_k: 'false' for _k in NONE}
         assert _base
 
+    def test_a_moved_file_counts_where_it_was(self, monkeypatch, capsys, tmp_path):
+        # CR31: git diff detects renames by default and lists only the new path, so moving
+        # core/android.py into a subdirectory skipped the Android acceptance job
+        def git(*args):
+            return subprocess.run(['git', *args], cwd=tmp_path, check=True, capture_output=True, text=True,
+                                  env=dict(os.environ, GIT_CONFIG_GLOBAL='/dev/null', GIT_CONFIG_NOSYSTEM='1',
+                                           GIT_AUTHOR_NAME='t', GIT_AUTHOR_EMAIL='t@example.invalid',
+                                           GIT_COMMITTER_NAME='t', GIT_COMMITTER_EMAIL='t@example.invalid')
+                                  ).stdout.strip()
+        git('init', '-q', '-b', 'main')
+        (tmp_path / 'src' / 'ipandora' / 'core').mkdir(parents=True)
+        (tmp_path / 'src' / 'ipandora' / 'core' / 'android.py').write_text(''.join(
+            'line {}\n'.format(_i) for _i in range(50)))
+        git('add', '.')
+        git('commit', '-qm', 'base')
+        _base = git('rev-parse', 'HEAD')
+        git('checkout', '-qb', 'pr')
+        (tmp_path / 'src' / 'ipandora' / 'core' / 'mobile').mkdir()
+        git('mv', 'src/ipandora/core/android.py', 'src/ipandora/core/mobile/android.py')
+        git('commit', '-qm', 'move')
+        monkeypatch.chdir(tmp_path)
+        assert 'src/ipandora/core/android.py' in ci_changes.changed(_base, git('rev-parse', 'HEAD'))
+        assert _main(monkeypatch, capsys, GITHUB_EVENT_NAME='pull_request', BASE_SHA=_base,
+                     HEAD_SHA=git('rev-parse', 'HEAD'))['android'] == 'true'
+
 
 @pytest.fixture(scope='module')
 def ci():

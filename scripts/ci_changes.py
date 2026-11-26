@@ -68,10 +68,15 @@ def everything() -> dict:
 
 
 def changed(base: str, head: str):
-    """Files changed between the merge base of `base` and `head`, and `head`; None when git cannot tell."""
+    """
+    Files changed between the merge base of `base` and `head`, and `head`; None when git cannot tell.
+    A moved file counts at both paths: with rename detection, git lists only where it went, and
+    moving core/android.py elsewhere skipped the Android job (CR31).
+    """
     try:
         # bandit B603 B607: git, with the two commits CI names, no shell
-        _done = subprocess.run(['git', 'diff', '--name-only', '{}...{}'.format(base, head)],  # nosec B603 B607
+        _done = subprocess.run(['git', 'diff', '--name-only', '--no-renames',  # nosec B603 B607
+                                '{}...{}'.format(base, head)],
                                capture_output=True, text=True, timeout=60)
     except (OSError, subprocess.SubprocessError):
         return None
