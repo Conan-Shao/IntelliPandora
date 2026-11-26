@@ -15,6 +15,10 @@ from ipandora.core.report.redact import redact, redact_body
 EMBEDDED = ('screenshot', 'golden', 'actual', 'diff')
 """Artifact kinds shown as images in the report."""
 
+QUOTED = ('service-log', 'device-log', 'console-log')
+"""Artifact kinds whose text is quoted in the report, redacted. A kind left out here showed an empty
+section: the web view's console was (CR31)."""
+
 MAX_EMBEDDED_SCREENSHOT = 2 * 1024 * 1024
 """Bytes. Larger screenshots are linked by path instead of embedded."""
 from ipandora.core.triage import triage as run_triage
@@ -75,7 +79,7 @@ def _artifact(artifact: dict) -> dict:
             pass
     elif _kind == 'trace':
         _out['command'] = 'playwright show-trace "{}"'.format(_path)
-    elif _kind in ('service-log', 'device-log'):
+    elif _kind in QUOTED:
         # quoted in the report: the run's files do not travel with it
         from ipandora.core.report.redact import redact_text
         _out['text'] = redact_text(str(artifact.get('text') or ''))

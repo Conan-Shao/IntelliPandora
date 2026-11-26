@@ -365,3 +365,19 @@ class TestCurlReproduction:
         command = to_curl({'method': 'POST', 'url': 'https://x.test',
                            'request_headers': {}, 'request_body': '{"a": 1}'})
         assert '--data' in command and '-X POST' in command
+
+
+class TestQuotedLogs:
+    """
+    CR31: the evidence that is quoted in the report, not linked -- the run's files do not travel with
+    it. The web view's JavaScript console (core/ios.py) was dropped by the builder: its section in the
+    report came out empty.
+    """
+
+    @pytest.mark.parametrize('kind', ['device-log', 'service-log', 'console-log'])
+    def test_each_is_quoted_redacted_and_escaped(self, kind):
+        _text = '[error] <img src=x onerror=alert(1)> token=abc123secret'
+        _html = to_html(build(run_with(case('s.py::a', 'failed', 'boom', artifacts=[
+            {'kind': kind, 'path': '/tmp/x.log', 'group': 'g', 'text': _text}]))))
+        assert 'onerror=alert(1)&gt;' in _html and '<img src=x' not in _html
+        assert 'abc123secret' not in _html and 'token=' + MASK in _html
