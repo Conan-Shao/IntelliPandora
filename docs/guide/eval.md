@@ -278,6 +278,7 @@ def grade(task, result):
 - **决定用例怎么运行的文件**（conftest.py、pytest.ini、pyproject.toml、setup.cfg、tox.ini、sitecustomize.py、`*.pth`）里的代码运行在报告结果的进程里，可以改写结果。给了 `base` 时默认检查 agent 没有改它们（`harness_untouched`）；任务确实需要改 conftest 时加 `--allow-harness-changes`。
 - 每个目标文件先探测一次用例确实加载了它：换成一导入就失败的文件，用例还通过，就报"用例没有从工作目录加载它"，而不是给出一个 0% 的得分。
 - **在 Inspect 的沙箱里**：工作目录在容器里。沙箱镜像里装上 intellipandora，评分器里执行 `ipandora eval code /work --base <提交> --allow 'src/**' --tests tests/test_x.py --targets src/x.py --json`，再用 `coding.from_json(result.stdout)` 还原成判定。命令行同样可以单独用，任何一条不通过时退出码为 1。
+- 工作目录（连同它的 `.git/config`）是 agent 写的。评分器跑 git 时关掉仓库自己配置里所有会执行程序的项——`core.fsmonitor`、clean/smudge 过滤器、textconv、外部 diff——钩子也不会运行。只查改动范围、不运行 agent 代码的评分（`--base` 加 `--allow`/`--forbid`），可以放心在本机跑；要运行 agent 写的用例的（`--tests`、`eval f2p`），那些用例本身就是代码，仍然要在沙箱里跑。
 
 
 编码类 agent 要在容器里跑，要在沙箱里运行 Claude Code、Codex CLI 这类命令行 agent：这些交给 Inspect 和 [inspect_swe](https://meridianlabs-ai.github.io/inspect_swe)，框架不重做。框架做两件事：把 Inspect 的日志读成评测结果，把评分器包成 Inspect 的 scorer。需要 `pip install "intellipandora[inspect]"`（Python 3.11 及以上）。

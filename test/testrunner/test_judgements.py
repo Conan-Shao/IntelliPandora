@@ -485,3 +485,35 @@ class TestRecordingEdges:
         finally:
             sys.modules.pop('zz_fake_framework_mod', None)
             sys.modules.pop('zz_fake_project_mod', None)
+
+
+class TestTheBaselineHoldsNoCredential:
+    """
+    CR31: the baseline is committed (`--update-baseline` writes it back, the change shows in the
+    PR's diff), and a claim quotes the expected value it was compared with -- a token read from the
+    config, for one. It was written as it was.
+    """
+    SECRET = 'sk_live_4eC39HqLyjWDarjtT1zdp7dc'  # pragma: allowlist secret -- the shape of Stripe's documented example
+
+    def _case(self, claim, outcome='passed', message=''):
+        return CaseResult(nodeid='t.py::test_key', outcome=outcome, message=message,
+                          checks=[{'name': claim, 'claim': claim, 'ok': True, 'kind': 'assert'}])
+
+    def test_a_claim_is_redacted_before_it_is_written(self, tmp_path):
+        _claim = "data.api_key == '{}'".format(self.SECRET)
+        _path = inventory.save(str(tmp_path / 'judgements.json'),
+                               inventory.build(RunResult(run_id='r', cases=[self._case(_claim)])))
+        _text = open(_path, encoding='utf-8').read()
+        assert self.SECRET not in _text and "data.api_key == '***REDACTED***'" in _text
+        _skipped = inventory.case_entry(self._case('x', 'skipped', 'needs token={}'.format(self.SECRET)))
+        assert self.SECRET not in _skipped['reason']
+
+    def test_an_older_baseline_compares_the_same(self, tmp_path):
+        # written before this change, with the value in the clear: no spurious "changed" after it
+        _claim = "data.api_key == '{}'".format(self.SECRET)
+        _path = tmp_path / 'judgements.json'
+        _path.write_text(json.dumps({'version': 1, 'selector': '', 'cases': {
+            't.py::test_key': {'state': 'passed', 'claims': [_claim]}}}), encoding='utf-8')
+        _old = inventory.load(str(_path))
+        assert self.SECRET not in json.dumps(_old)
+        assert inventory.compare(_old, RunResult(run_id='r', cases=[self._case(_claim)])) == []

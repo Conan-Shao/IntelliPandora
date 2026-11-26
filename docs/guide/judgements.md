@@ -248,6 +248,8 @@ git add conf/judgements.json             # 和用例一起提交
 ipandora run tests --fail-on-weakened    # CI：判定比基线弱就失败
 ```
 
+基线要提交进仓库，所以写入前判定文字先按报告的规则脱敏：判定里引用的期望值如果是凭据（比如从配置里读出的令牌），写成 `***REDACTED***`。同样的文字脱敏结果相同，比较照常进行。
+
 和基线比，会标出这些变化：
 
 ```

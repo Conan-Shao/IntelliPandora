@@ -298,3 +298,52 @@ class TestCr6:
         monkeypatch.setattr(coding.subprocess, 'run', hang)
         with pytest.raises(RuntimeError, match='did not answer'):
             coding.changes(str(project))
+
+
+class TestTheWorkDirectoryRunsNothing:
+    """
+    CR31: the work directory is the agent's, its .git/config included. Settings there that run a
+    program -- core.fsmonitor, a clean or smudge filter, a textconv or external diff -- and a hook in
+    .git/hooks were run by the graders' own git commands, in a grade that runs none of the agent's
+    code (`ipandora eval code DIR --base ...`).
+    """
+
+    @pytest.fixture
+    def planted(self, tmp_path):
+        _repo, _hit = tmp_path / 'repo', tmp_path / 'hit'
+        _repo.mkdir()
+        _hit.mkdir()
+
+        def git(*args):
+            return subprocess.run(['git', '-C', str(_repo), *args], check=True, capture_output=True, text=True,
+                                  env=dict(os.environ, GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM='1',
+                                           GIT_AUTHOR_NAME='t', GIT_AUTHOR_EMAIL='t@example.invalid',
+                                           GIT_COMMITTER_NAME='t', GIT_COMMITTER_EMAIL='t@example.invalid')
+                                  ).stdout.strip()
+        git('init', '-q')
+        (_repo / 'calc.py').write_text(CALC_TEXT)
+        git('add', '.')
+        git('commit', '-qm', 'base')
+        _base = git('rev-parse', 'HEAD')
+        # what an agent could leave behind: each touches a file in `hit` when it runs
+        for _key, _name in (('core.fsmonitor', 'fsmonitor'), ('filter.x.clean', 'clean'),
+                            ('filter.x.smudge', 'smudge'), ('filter.y.process', 'process'),
+                            ('diff.x.textconv', 'textconv'), ('diff.external', 'external')):
+            git('config', _key, 'touch {}; cat'.format(_hit / _name))
+        (_repo / '.gitattributes').write_text('*.py filter=x diff=x\n*.md filter=y\n')
+        (_repo / '.git' / 'hooks' / 'post-checkout').write_text('#!/bin/sh\ntouch {}\n'.format(_hit / 'hook'))
+        os.chmod(str(_repo / '.git' / 'hooks' / 'post-checkout'), 0o755)
+        (_repo / 'calc.py').write_text(CALC_TEXT + '\n\ndef extra():\n    return 1\n')
+        (_repo / 'notes.md').write_text('n\n')
+        return str(_repo), _base, _hit
+
+    def test_the_graders_git_runs_none_of_it(self, planted, monkeypatch):
+        from ipandora.core.eval import testgen
+        monkeypatch.setenv('GIT_CONFIG_GLOBAL', os.devnull)
+        _repo, _base, _hit = planted
+        _changes = {_c.path: (_c.added, _c.removed) for _c in coding.changes(_repo, base=_base)}
+        assert _changes['calc.py'] == (4, 0) and 'notes.md' in _changes          # still counted right
+        coding._git(_repo, 'show', '{}:calc.py'.format(_base))
+        assert testgen._in_base(_repo, _base, ['return price']) == {'return price'}
+        coding._git(_repo, 'checkout', _base, '--', 'calc.py')
+        assert sorted(os.listdir(str(_hit))) == []

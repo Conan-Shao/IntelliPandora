@@ -17,8 +17,19 @@ KEEP_RUNS = 50
 
 
 def runs_dir() -> str:
+    """
+    The directory of saved runs, created for its owner alone (0700). A run keeps its evidence as it
+    was -- request headers and bodies, the credentials in them -- and was readable by anyone on the
+    machine (CR31). The default directory is tightened if an earlier version made it 0755; one named
+    by IPANDORA_RUNS_DIR is the user's to set.
+    """
     _dir = os.environ.get('IPANDORA_RUNS_DIR', DEFAULT_RUNS_DIR)
-    os.makedirs(_dir, exist_ok=True)
+    os.makedirs(_dir, mode=0o700, exist_ok=True)
+    if _dir == DEFAULT_RUNS_DIR:
+        try:
+            os.chmod(_dir, 0o700)
+        except OSError:
+            pass
     return _dir
 
 
@@ -39,7 +50,12 @@ def save(result: RunResult) -> str:
     """
     _file = _path(result.run_id)
     try:
-        with open(_file, 'w', encoding='utf-8') as fh:
+        # 0600 whatever the umask, and for a file an earlier version left 0644 (O_CREAT's mode is
+        # only for a new file)
+        _fd = os.open(_file, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        if hasattr(os, 'fchmod'):           # not on Windows before Python 3.13, nor needed there
+            os.fchmod(_fd, 0o600)
+        with os.fdopen(_fd, 'w', encoding='utf-8') as fh:
             json.dump(result.to_dict(), fh, ensure_ascii=False, indent=2)
     except OSError as exc:
         # A run that cannot be archived is still a valid run; do not fail it.

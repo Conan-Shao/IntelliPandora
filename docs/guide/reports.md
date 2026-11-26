@@ -27,7 +27,7 @@ explain(result.run_id)   # 完整 traceback，按需取
 
 - **选择器匹配不到东西时 `ok` 是 `False`** —— 打错一个字不会被当成"全部通过"
 - **stdout 归调用方所有**：如果你自己在 stdout 上跑协议（比如 MCP stdio），传 `quiet=True`，并调 `ipandora.utils.log.log_to_stderr()`
-- 运行记录存在 `~/.ipandora/runs`（`IPANDORA_RUNS_DIR` 可改），保留最近 50 次
+- 运行记录存在 `~/.ipandora/runs`（`IPANDORA_RUNS_DIR` 可改），保留最近 50 次。记录里是原始证据（请求头、请求体里的凭据都在），所以文件只有本人可读（0600），默认目录是 0700
 - pytest 在**当前进程内**执行，测试模块会被导入且保持导入状态；需要完全干净的环境请用新进程
 
 ## 失败归因
@@ -96,7 +96,7 @@ HTML 和 JSON 出自同一份数据。**脱敏在 `build()` 时完成，不在�
 
 评测报告（`ipandora eval run`）和导出给人工标注的样本同样脱敏：agent 的输出、轨迹、评分器和评委的说明都会掩码，成本里的数字保留。交给模型做根因分析的提示里，用例 id 的参数部分整个隐藏（`test_login[参数已隐藏]`）：参数可能就是密码，而密码没有可识别的形状。
 
-同样的掩码也用在交给 agent 的内容上：MCP 的 `run_tests` 摘要和 `explain_failure` 的失败消息、traceback，以及开启 LLM 归因时发给模型的提示。这些内容通常会被发往模型服务商，所以和报告一样处理，并且先掩码再截断。框架自己的运行存档（`~/.ipandora/runs`）只在本机，保留原文。
+同样的掩码也用在交给 agent 的内容上：MCP 的 `run_tests` 摘要和 `explain_failure` 的失败消息、traceback，以及开启 LLM 归因时发给模型的提示。这些内容通常会被发往模型服务商，所以和报告一样处理，并且先掩码再截断。框架自己的运行存档（`~/.ipandora/runs`）只在本机，保留原文，只有本人可读。
 
 **报告会显示"什么都没证明"的部分**：
 

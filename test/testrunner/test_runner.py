@@ -6,6 +6,8 @@
 """
 import json
 
+import os
+
 import pytest
 
 from ipandora.core.runner import explain, run
@@ -173,6 +175,27 @@ class TestRunStore:
         # run_id reaches the filesystem, so it must not be able to escape
         with pytest.raises(ValueError):
             store.load(bad)
+
+    def test_only_the_owner_can_read_a_run(self, tmp_path, monkeypatch):
+        # CR31: a run keeps its evidence as it was -- request headers and bodies, credentials in
+        # them -- and was written 0644 in a 0755 directory: anyone on a shared machine could read it
+        import stat
+        from ipandora.core.runner.result import CaseResult, RunResult
+        monkeypatch.setenv('IPANDORA_RUNS_DIR', str(tmp_path / 'fresh' / 'runs'))
+        _old = os.umask(0o022)
+        try:
+            _case = CaseResult(nodeid='t.py::t', outcome='failed', exchanges=[
+                {'request_headers': {'Authorization': 'Bearer abcdefgh12345678'}}])
+            _file = store.save(RunResult(run_id='r1', cases=[_case]))
+            (tmp_path / 'fresh' / 'runs' / 'r2.json').write_text('{}')     # one written before
+            os.chmod(str(tmp_path / 'fresh' / 'runs' / 'r2.json'), 0o644)
+            store.save(RunResult(run_id='r2'))
+        finally:
+            os.umask(_old)
+        assert stat.S_IMODE(os.stat(_file).st_mode) == 0o600
+        assert stat.S_IMODE(os.stat(str(tmp_path / 'fresh' / 'runs' / 'r2.json')).st_mode) == 0o600
+        assert stat.S_IMODE(os.stat(str(tmp_path / 'fresh' / 'runs')).st_mode) == 0o700
+        assert store.load('r1').cases[0].exchanges          # still the whole run, for explain()
 
     def test_roundtrip_preserves_results(self, sample_suite):
         original = run(sample_suite, persist=True)
