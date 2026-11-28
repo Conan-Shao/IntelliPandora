@@ -373,7 +373,7 @@ def web_names(by: Any, value: Any) -> List[str]:
     return []
 
 
-def _record_web_missed(view: Any, by: Any, value: Any, raised: bool) -> None:
+def _record_web_missed(view: Any, by: Any, value: Any) -> None:
     """A lookup in an attached WebView that found nothing. The same lookup again -- a wait polling it -- replaces it."""
     _s = current()
     if _s is None:
@@ -381,7 +381,7 @@ def _record_web_missed(view: Any, by: Any, value: Any, raised: bool) -> None:
     _selector = '{}={}'.format(by, value)
     if _s.missed_web and _s.missed_web[-1]['selector'] == _selector:
         _s.missed_web.pop()
-    _s.missed_web.append({'selector': _selector, 'names': web_names(by, value), 'raised': raised,
+    _s.missed_web.append({'selector': _selector, 'names': web_names(by, value),
                           'view': next((_i for _i, _v in enumerate(_s.web) if _v is view), -1)})
     del _s.missed_web[:-EMPTY_KEPT]
 
@@ -406,13 +406,13 @@ def webview_class():
                 try:
                     return super().find_element(by, value)
                 except NoSuchElementException:
-                    _record_web_missed(self, by, value, raised=True)
+                    _record_web_missed(self, by, value)
                     raise
 
             def find_elements(self, by=By.ID, value=None):
                 _found = super().find_elements(by, value)
                 if not _found:
-                    _record_web_missed(self, by, value, raised=False)
+                    _record_web_missed(self, by, value)
                 return _found
         _WEBVIEW_CLASS = WebView
     return _WEBVIEW_CLASS

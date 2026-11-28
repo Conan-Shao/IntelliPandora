@@ -64,11 +64,14 @@ class TestAttaching:
                 raise WebDriverException('unknown error: Failed to get sockets matching: @webview_devtools_remote_.*')
             return fake_webview.webview(options)
         monkeypatch.setattr(android, '_connect', connect)
-        monkeypatch.setattr(android.time, 'sleep', lambda s: None)
+        _slept = []
+        monkeypatch.setattr(android.time, 'sleep', _slept.append)
         _s = android.Session(device=FakeDevice('emulator-5554'), serial='emulator-5554', package=PACKAGE)
-        _view = android.attach_webview(_s, '/opt/chromedriver', timeout=30)
-        assert _tries == ['/opt/chromedriver'] * 3 and _s.web == [_view]
-        assert _view.options.to_capabilities()['goog:chromeOptions']['androidPackage'] == PACKAGE
+        _view = android.attach_webview(_s, '/opt/chromedriver', timeout=30, process=PACKAGE + ':web')
+        assert _tries == ['/opt/chromedriver'] * 3 and _s.web == [_view] and _slept == [1, 1]
+        _chrome = _view.options.to_capabilities()['goog:chromeOptions']
+        assert (_chrome['androidPackage'], _chrome['androidDeviceSerial'], _chrome['androidProcess']) == (
+            PACKAGE, 'emulator-5554', PACKAGE + ':web')
 
     def test_no_webview_in_time_says_why(self, monkeypatch):
         def connect(path, options):
@@ -98,6 +101,7 @@ class TestAttaching:
         (By.PARTIAL_LINK_TEXT, 'Refu', ['Refu']),
         (By.XPATH, '//button[text()="Pay now"]', ['Pay now']),
         (By.TAG_NAME, 'button', []),
+        (By.ID, None, []),
         (By.CSS_SELECTOR, '', []),
     ])
     def test_what_a_lookup_calls_the_element(self, by, value, names):
@@ -106,18 +110,24 @@ class TestAttaching:
 
 class TestTheEvidence:
 
-    def test_a_lookup_that_raised_is_looked_for_in_the_page(self, on_device):
+    def test_a_lookup_that_raised_is_looked_for_in_the_page(self, on_device, tmp_path):
         with pytest.raises(NoSuchElementException):
             on_device.find_element(By.CSS_SELECTOR, 'button[aria-label="Pay"].primary')
         _out = android.keep_evidence('t::case', lookup_failed=True)
         _f, = recorder.current().locator_failures
-        assert (_f['verdict'], _f['context'], _f['platform'], _f['identity']) == (
-            'stale_selector', 'web', 'android', {'role': 'button', 'name': 'Pay'})
+        assert (_f['verdict'], _f['context'], _f['platform'], _f['identity'], _f['found']) == (
+            'stale_selector', 'web', 'android', {'role': 'button', 'name': 'Pay'}, 1)
+        assert _f['selector'] == 'css selector=button[aria-label="Pay"].primary'
         _finding = classify('t', 'failed', 'NoSuchElementException', locator_failures=[_f])
         assert (_finding.category, _finding.confidence) == ('harness', 'medium')
         assert '当时 App 内网页的 HTML 里有同名元素 button "Pay"' in _finding.reason
         _kinds = {_a['kind']: _a for _a in _out}
         assert _kinds['webview']['group'] == 'webview' and _kinds['webview']['path'].endswith('-webview.html')
+        assert _kinds['webview']['path'].startswith(str(tmp_path) + '/t_case-')
+        _c = _kinds['console-log']
+        assert _c['group'] == 'webview' and _c['path'] == _kinds['webview']['path'][:-len('.html')] + '.console.log'
+        with open(_c['path'], encoding='utf-8') as _f3:
+            assert _f3.read() == _c['text'] + '\n'
         with open(_kinds['webview']['path'], encoding='utf-8') as _f2:
             assert 'pay-now' in _f2.read()
         _console = _kinds['console-log']['text'].splitlines()
@@ -139,6 +149,13 @@ class TestTheEvidence:
                                                  '\'css selector\', \'input[name="coupon"].big\')')
         _f, = recorder.current().locator_failures
         assert (_f['verdict'], _f['names'], _f['asserted']) == ('stale_selector', ['coupon'], True)
+
+    def test_an_assert_naming_a_link_in_single_quotes(self, on_device):
+        assert not on_device.find_elements(By.LINK_TEXT, 'Checkout')
+        assert not on_device.find_elements(By.LINK_TEXT, 'Allow')
+        android.keep_evidence('t::case', failure="assert []\n +  where [] = find_elements('link text', 'Checkout')")
+        _f, = recorder.current().locator_failures
+        assert (_f['verdict'], _f['names'], _f['asserted']) == ('stale_selector', ['Checkout'], True)
 
     def test_a_failure_that_is_not_about_a_lookup(self, on_device):
         assert not on_device.find_elements(By.LINK_TEXT, 'Allow')
@@ -166,6 +183,13 @@ class TestTheEvidence:
         _f, = recorder.current().locator_failures
         assert _f['verdict'] == 'stale_selector'
         assert sorted(_a['group'] for _a in _out if _a['kind'] == 'webview') == ['webview-1', 'webview-2']
+
+    def test_a_lookup_that_finds_is_not_remembered(self, on_device):
+        assert on_device.find_element(By.ID, 'cart-title') is not None
+        assert on_device.find_elements(By.ID, 'cart-title')
+        assert android.current().missed_web == []
+        assert on_device.calls[-2:] == [('find', 'css selector', '[id="cart-title"]'),
+                                        ('finds', 'css selector', '[id="cart-title"]')]
 
     def test_a_wait_polling_one_lookup_is_remembered_once(self, on_device):
         for _ in range(5):

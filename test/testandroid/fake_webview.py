@@ -81,6 +81,8 @@ def webview(options=None, present=('[id="cart-title"]',), html=PAGE_HTML, log=No
             if driver_command == Command.GET_PAGE_SOURCE:
                 return {'value': self.html}
             if driver_command == Command.GET_LOG:
+                if params.get('type') != 'browser':
+                    raise RuntimeError('log type {!r} is not the page console'.format(params.get('type')))
                 # chromedriver hands each entry out once
                 _entries, self.log = self.log, []
                 return {'value': _entries}
