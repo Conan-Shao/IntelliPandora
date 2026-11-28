@@ -517,3 +517,15 @@ class TestTheBaselineHoldsNoCredential:
         _old = inventory.load(str(_path))
         assert self.SECRET not in json.dumps(_old)
         assert inventory.compare(_old, RunResult(run_id='r', cases=[self._case(_claim)])) == []
+
+    def test_what_goes_into_the_baseline(self):
+        # pinned after mutation testing: a gap is not a judgement, a claim falls back to the name,
+        # a check with neither is left out, and a skip reason with no credential stays as it was
+        _case = CaseResult(nodeid='t.py::t', outcome='passed', checks=[
+            {'name': 'status is 2xx', 'claim': '', 'ok': True, 'kind': 'assert'},
+            {'name': '', 'claim': '', 'ok': True, 'kind': 'assert'},
+            {'name': 'refund', 'claim': 'refund path', 'ok': True, 'kind': 'gap'},
+            {'name': 'x', 'claim': 'data.fee <= 100', 'ok': True}])
+        assert inventory.case_entry(_case) == {'state': 'passed', 'claims': ['data.fee <= 100', 'status is 2xx']}
+        assert inventory.case_entry(self._case('x', 'skipped', 'needs the staging account')) == {
+            'state': 'skipped', 'claims': [], 'reason': 'needs the staging account'}

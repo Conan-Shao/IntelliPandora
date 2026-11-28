@@ -197,6 +197,28 @@ class TestRunStore:
         assert stat.S_IMODE(os.stat(str(tmp_path / 'fresh' / 'runs')).st_mode) == 0o700
         assert store.load('r1').cases[0].exchanges          # still the whole run, for explain()
 
+    def test_a_run_saved_again_is_written_whole(self, tmp_path, monkeypatch):
+        # pinned after mutation testing: without truncating, a shorter run left the end of the longer one
+        from ipandora.core.runner.result import CaseResult, RunResult
+        monkeypatch.setenv('IPANDORA_RUNS_DIR', str(tmp_path / 'runs'))
+        store.save(RunResult(run_id='r1', cases=[CaseResult(nodeid='t.py::t{}'.format(_i), outcome='passed')
+                                                 for _i in range(20)]))
+        store.save(RunResult(run_id='r1'))
+        assert store.load('r1').cases == []
+
+    def test_the_default_directory_is_tightened_one_named_is_left_alone(self, tmp_path, monkeypatch):
+        import stat
+        _default, _named = tmp_path / 'home' / 'runs', tmp_path / 'mine'
+        _default.mkdir(parents=True)
+        _named.mkdir()
+        os.chmod(str(_default), 0o755)
+        os.chmod(str(_named), 0o755)
+        monkeypatch.setattr(store, 'DEFAULT_RUNS_DIR', str(_default))
+        monkeypatch.delenv('IPANDORA_RUNS_DIR', raising=False)
+        assert store.runs_dir() == str(_default) and stat.S_IMODE(os.stat(str(_default)).st_mode) == 0o700
+        monkeypatch.setenv('IPANDORA_RUNS_DIR', str(_named))
+        assert store.runs_dir() == str(_named) and stat.S_IMODE(os.stat(str(_named)).st_mode) == 0o755
+
     def test_roundtrip_preserves_results(self, sample_suite):
         original = run(sample_suite, persist=True)
         restored = store.load(original.run_id)

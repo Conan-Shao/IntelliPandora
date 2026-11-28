@@ -347,3 +347,19 @@ class TestTheWorkDirectoryRunsNothing:
         assert testgen._in_base(_repo, _base, ['return price']) == {'return price'}
         coding._git(_repo, 'checkout', _base, '--', 'calc.py')
         assert sorted(os.listdir(str(_hit))) == []
+
+    def test_each_layer_is_there_on_its_own(self, planted):
+        # two layers stop a textconv or an external diff: the setting cleared by name, and the
+        # flag on the command. Either would do; each is pinned so removing one is seen
+        _repo, _base, _hit = planted
+        _diff = coding.git_argv('git', _repo, 'diff', '--numstat', _base)
+        _sub = _diff.index('diff')
+        assert _diff[_sub + 1:_sub + 3] == ['--no-ext-diff', '--no-textconv'] and _diff[-2:] == ['--numstat', _base]
+        _grep = coding.git_argv('git', _repo, 'grep', '-F', 'x')
+        assert _grep[_grep.index('grep') + 1] == '--no-textconv' and '--no-ext-diff' not in _grep
+        _ls = coding.git_argv('git', _repo, 'ls-files')
+        assert _ls[-1] == 'ls-files'
+        _set = [_diff[_i + 1] for _i, _a in enumerate(_diff[:_sub]) if _a == '-c']
+        assert {'core.fsmonitor=false', 'core.hooksPath=' + os.devnull, 'core.pager=cat', 'diff.external=',
+                'filter.x.clean=', 'filter.x.smudge=', 'filter.y.process=', 'diff.x.textconv='} <= set(_set)
+        assert coding.git_argv('git', str(_hit), 'status')[:3] == ['git', '-C', str(_hit)]   # not a repository
