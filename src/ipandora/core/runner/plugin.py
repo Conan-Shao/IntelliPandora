@@ -484,11 +484,12 @@ def _keep_device_evidence(item, excinfo=None) -> None:
             _failure = '{}\n{}'.format(excinfo.value, excinfo.traceback[-1].statement)
         except Exception:  # noqa: BLE001 -- no statement: the message alone
             _failure = str(excinfo.value)
+    # a Selenium lookup that raised or a wait that ran out: on iOS any lookup, on Android one in a WebView
+    _lookup = excinfo is not None and type(excinfo.value).__name__ in _LOOKUP_ERRORS
     try:
         if android.active():
-            android.keep_evidence(item.nodeid, _failure)
+            android.keep_evidence(item.nodeid, _failure, lookup_failed=_lookup)
         if ios.active():
-            _lookup = excinfo is not None and type(excinfo.value).__name__ in _LOOKUP_ERRORS
             ios.keep_evidence(item.nodeid, _failure, lookup_failed=_lookup)
     except Exception as exc:  # noqa: BLE001 -- evidence must never break the run
         logger.warning('could not keep the device evidence of %s: %s', item.nodeid, exc)

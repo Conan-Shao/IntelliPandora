@@ -1,0 +1,253 @@
+# -*- coding: utf-8 -*-
+"""
+@File  : test_webview.py
+@Time  : 2026-11-28
+
+H5 inside an Android app (docs/design/decisions/14, M5d): Selenium's Chrome
+driver attached through chromedriver to the app's WebView, and the evidence
+and verdicts of core/android.py for what fails there. chromedriver is a
+stand-in (fake_webview.py) whose only part not from Selenium is the answer to
+each command.
+"""
+import textwrap
+
+import pytest
+
+pytest.importorskip('uiautomator2', reason='the `android` extra is not installed')
+pytest.importorskip('selenium', reason='Selenium is not installed')
+
+from selenium.common.exceptions import NoSuchElementException, WebDriverException  # noqa: E402
+from selenium.webdriver.common.by import By  # noqa: E402
+
+from ipandora.core import android  # noqa: E402
+from ipandora.core.evidence import recorder  # noqa: E402
+from ipandora.core.triage import classify  # noqa: E402
+
+from test.testandroid import fake_webview  # noqa: E402
+from test.testandroid.fake_device import PACKAGE, FakeDevice  # noqa: E402
+
+
+@pytest.fixture
+def on_device(monkeypatch, tmp_path):
+    """A case in progress on the stand-in device, its evidence slot open, a WebView attached."""
+    from ipandora.core.assertion.visual import ARTIFACTS_VAR
+    monkeypatch.setenv(ARTIFACTS_VAR, str(tmp_path))
+    assert android.install()
+    _d = FakeDevice('emulator-5554')
+    recorder.begin('t::case')
+    _s = android.begin(_d, 'emulator-5554', PACKAGE, 't::case')
+    monkeypatch.setattr(android, '_connect', lambda path, options: fake_webview.webview(options))
+    _view = android.attach_webview(_s, '/opt/chromedriver', timeout=0)
+    yield _view
+    android.end()
+    recorder.end('t::case')
+
+
+class TestAttaching:
+
+    def test_the_options_name_the_running_app(self):
+        _caps = android.webview_options(PACKAGE, 'emulator-5554', PACKAGE + ':web').to_capabilities()
+        assert _caps['goog:chromeOptions']['androidPackage'] == PACKAGE
+        assert _caps['goog:chromeOptions']['androidUseRunningApp'] is True
+        assert _caps['goog:chromeOptions']['androidDeviceSerial'] == 'emulator-5554'
+        assert _caps['goog:chromeOptions']['androidProcess'] == PACKAGE + ':web'
+        assert _caps['goog:loggingPrefs'] == {'browser': 'ALL'}
+        _bare = android.webview_options(PACKAGE).to_capabilities()['goog:chromeOptions']
+        assert 'androidDeviceSerial' not in _bare and 'androidProcess' not in _bare
+
+    def test_it_waits_for_the_webview_to_come_up(self, monkeypatch):
+        _tries = []
+
+        def connect(path, options):
+            _tries.append(path)
+            if len(_tries) < 3:
+                raise WebDriverException('unknown error: Failed to get sockets matching: @webview_devtools_remote_.*')
+            return fake_webview.webview(options)
+        monkeypatch.setattr(android, '_connect', connect)
+        monkeypatch.setattr(android.time, 'sleep', lambda s: None)
+        _s = android.Session(device=FakeDevice('emulator-5554'), serial='emulator-5554', package=PACKAGE)
+        _view = android.attach_webview(_s, '/opt/chromedriver', timeout=30)
+        assert _tries == ['/opt/chromedriver'] * 3 and _s.web == [_view]
+        assert _view.options.to_capabilities()['goog:chromeOptions']['androidPackage'] == PACKAGE
+
+    def test_no_webview_in_time_says_why(self, monkeypatch):
+        def connect(path, options):
+            raise WebDriverException('unknown error: Failed to get sockets matching: @webview_devtools_remote_.*')
+        monkeypatch.setattr(android, '_connect', connect)
+        _s = android.Session(device=FakeDevice('emulator-5554'), serial='emulator-5554', package=PACKAGE)
+        with pytest.raises(RuntimeError) as _e:
+            android.attach_webview(_s, '/opt/chromedriver', timeout=0)
+        assert str(_e.value).startswith('no WebView of {} to attach to in 0s (is it on screen, and debuggable?)'.format(
+            PACKAGE)) and 'webview_devtools_remote' in str(_e.value)
+        assert _s.web == []
+        with pytest.raises(ValueError, match='android.package'):
+            android.attach_webview(android.Session(device=None, serial='x'), '/opt/chromedriver', timeout=0)
+
+    def test_only_the_webview_drivers_are_watched(self):
+        from selenium.webdriver import Chrome
+        assert issubclass(android.webview_class(), Chrome)
+        assert android.webview_class().find_element is not Chrome.find_element
+        assert 'find_element' not in vars(Chrome)        # Selenium's own class is left as it is
+
+    @pytest.mark.parametrize('by, value, names', [
+        (By.CSS_SELECTOR, 'button[aria-label="Pay"].primary', ['Pay']),
+        (By.CSS_SELECTOR, '#pay-now > span', ['pay-now']),
+        (By.ID, 'pay-now', ['pay-now']),
+        (By.NAME, 'coupon', ['coupon']),
+        (By.LINK_TEXT, 'Refund', ['Refund']),
+        (By.PARTIAL_LINK_TEXT, 'Refu', ['Refu']),
+        (By.XPATH, '//button[text()="Pay now"]', ['Pay now']),
+        (By.TAG_NAME, 'button', []),
+        (By.CSS_SELECTOR, '', []),
+    ])
+    def test_what_a_lookup_calls_the_element(self, by, value, names):
+        assert android.web_names(by, value) == names
+
+
+class TestTheEvidence:
+
+    def test_a_lookup_that_raised_is_looked_for_in_the_page(self, on_device):
+        with pytest.raises(NoSuchElementException):
+            on_device.find_element(By.CSS_SELECTOR, 'button[aria-label="Pay"].primary')
+        _out = android.keep_evidence('t::case', lookup_failed=True)
+        _f, = recorder.current().locator_failures
+        assert (_f['verdict'], _f['context'], _f['platform'], _f['identity']) == (
+            'stale_selector', 'web', 'android', {'role': 'button', 'name': 'Pay'})
+        _finding = classify('t', 'failed', 'NoSuchElementException', locator_failures=[_f])
+        assert (_finding.category, _finding.confidence) == ('harness', 'medium')
+        assert '当时 App 内网页的 HTML 里有同名元素 button "Pay"' in _finding.reason
+        _kinds = {_a['kind']: _a for _a in _out}
+        assert _kinds['webview']['group'] == 'webview' and _kinds['webview']['path'].endswith('-webview.html')
+        with open(_kinds['webview']['path'], encoding='utf-8') as _f2:
+            assert 'pay-now' in _f2.read()
+        _console = _kinds['console-log']['text'].splitlines()
+        assert _console[0].startswith('[info] http://127.0.0.1:8000/cart 10:2 "cart loaded"')
+        assert _console[1].startswith('[error] http://127.0.0.1:8000/cart 42:7 Uncaught TypeError')
+        assert 'abc123secret' not in _kinds['console-log']['text']           # redacted
+
+    def test_an_element_gone_from_the_page(self, on_device):
+        with pytest.raises(NoSuchElementException):
+            on_device.find_element(By.LINK_TEXT, 'Refund')
+        android.keep_evidence('t::case', lookup_failed=True)
+        _f, = recorder.current().locator_failures
+        assert (_f['verdict'], _f['names'], _f['asserted']) == ('unknown', ['Refund'], False)
+
+    def test_an_assert_naming_a_lookup(self, on_device):
+        assert not on_device.find_elements(By.CSS_SELECTOR, 'input[name="coupon"].big')
+        assert not on_device.find_elements(By.LINK_TEXT, 'Allow')                # an optional dialog, not named
+        android.keep_evidence('t::case', failure='assert []\n +  where [] = find_elements('
+                                                 '\'css selector\', \'input[name="coupon"].big\')')
+        _f, = recorder.current().locator_failures
+        assert (_f['verdict'], _f['names'], _f['asserted']) == ('stale_selector', ['coupon'], True)
+
+    def test_a_failure_that_is_not_about_a_lookup(self, on_device):
+        assert not on_device.find_elements(By.LINK_TEXT, 'Allow')
+        _out = android.keep_evidence('t::case', failure='assert 2 == 3')
+        assert recorder.current().locator_failures == []
+        assert {_a['kind'] for _a in _out} >= {'webview', 'console-log'}       # the page is kept all the same
+
+    def test_a_page_that_cannot_be_read(self, on_device):
+        from selenium.webdriver.remote.command import Command
+        with pytest.raises(NoSuchElementException):
+            on_device.find_element(By.CSS_SELECTOR, '#refund')
+        on_device.broken.add(Command.GET_PAGE_SOURCE)
+        _out = android.keep_evidence('t::case', lookup_failed=True)
+        _f, = recorder.current().locator_failures
+        assert (_f['verdict'], _f['unchecked']) == ('unknown', True)
+        assert 'webview' not in {_a['kind'] for _a in _out}
+        assert '没能取到网页的 HTML' in classify('t', 'failed', 'x', locator_failures=[_f]).reason
+
+    def test_each_lookup_is_judged_in_its_own_webview(self, on_device, monkeypatch):
+        # the second WebView (another screen) does not have the coupon field; the first does
+        _second = android.attach_webview(android.current(), '/opt/chromedriver', timeout=0)
+        _second.html = '<html><body><p>Thanks</p></body></html>'
+        assert not on_device.find_elements(By.CSS_SELECTOR, 'input[name="coupon"].big')
+        _out = android.keep_evidence('t::case', failure='"coupon"')
+        _f, = recorder.current().locator_failures
+        assert _f['verdict'] == 'stale_selector'
+        assert sorted(_a['group'] for _a in _out if _a['kind'] == 'webview') == ['webview-1', 'webview-2']
+
+    def test_a_wait_polling_one_lookup_is_remembered_once(self, on_device):
+        for _ in range(5):
+            on_device.find_elements(By.CSS_SELECTOR, '#refund')
+        on_device.find_elements(By.CSS_SELECTOR, '#later')
+        assert [_m['selector'] for _m in android.current().missed_web] == ['css selector=#refund',
+                                                                            'css selector=#later']
+        for _i in range(android.EMPTY_KEPT + 5):
+            on_device.find_elements(By.CSS_SELECTOR, '#x{}'.format(_i))
+        assert len(android.current().missed_web) == android.EMPTY_KEPT
+
+    def test_outside_a_case_nothing_is_remembered(self, on_device):
+        android.end()
+        assert not on_device.find_elements(By.CSS_SELECTOR, '#refund')
+        assert android.current() is None
+
+
+SUITE = '''
+import pytest
+from selenium.webdriver.common.by import By
+
+
+def test_the_page_is_there(android, android_webview):
+    assert android(text='Welcome').exists          # the native screen first, as uiautomator2 has it
+    web = android_webview()
+    assert web.find_elements(By.ID, 'cart-title')
+
+
+def test_a_stale_selector_in_the_page(android, android_webview):
+    android_webview().find_element(By.CSS_SELECTOR, 'button[aria-label="Pay"].primary').click()
+
+
+def test_an_element_gone_from_the_page(android, android_webview):
+    android_webview().find_element(By.LINK_TEXT, 'Refund').click()
+
+
+def test_no_chromedriver_there(android, android_webview):
+    import os
+    os.remove(%(chromedriver)r)
+    android_webview()
+'''
+
+CONFTEST = '''
+import uiautomator2
+
+from ipandora.core import android
+from test.testandroid import fake_webview
+from test.testandroid.fake_device import FakeDevice
+
+uiautomator2.connect = lambda serial=None: FakeDevice(serial or 'emulator-5554')
+android._connect = lambda path, options: fake_webview.webview(options)
+'''
+
+
+class TestARunWithAWebView:
+
+    def test_the_verdicts_the_evidence_and_the_sessions_ended(self, tmp_path, monkeypatch):
+        import uiautomator2
+        from ipandora.core.runner import run
+        from ipandora.core.schedule import config
+        from ipandora.core.schedule.runtime import Runtime
+        from ipandora.core.triage import triage
+        (tmp_path / 'chromedriver').write_text('#!/bin/sh\n')
+        monkeypatch.setattr(Runtime, 'settings', config.deep_merge(Runtime.settings, {'android': {
+            'serial': 'emulator-5554', 'package': PACKAGE, 'chromedriver': str(tmp_path / 'chromedriver')}}))
+        monkeypatch.setenv('IPANDORA_LOCK_DIR', str(tmp_path / 'locks'))
+        monkeypatch.setattr(uiautomator2, 'connect', uiautomator2.connect)       # restored after the run
+        monkeypatch.setattr(android, '_connect', android._connect)
+        _s = tmp_path / 'suite'
+        _s.mkdir()
+        (_s / 'test_cart.py').write_text(textwrap.dedent(SUITE) % {'chromedriver': str(tmp_path / 'chromedriver')},
+                                         encoding='utf-8')
+        (_s / 'conftest.py').write_text(textwrap.dedent(CONFTEST), encoding='utf-8')
+        del fake_webview.VIEWS[:]
+        _result = run(str(_s), persist=False, quiet=True, baseline='')
+        _by = {_c.nodeid.split('::')[-1]: _c for _c in _result.cases}
+        assert _by['test_the_page_is_there'].outcome == 'passed', _by['test_the_page_is_there'].message
+        _verdicts = {_f.nodeid.split('::')[-1]: (_f.category, _f.confidence) for _f in triage(_result).findings}
+        assert _verdicts['test_a_stale_selector_in_the_page'] == ('harness', 'medium')
+        assert _verdicts['test_an_element_gone_from_the_page'] == ('unknown', 'low')
+        assert 'android.chromedriver: no such file' in _by['test_no_chromedriver_there'].message
+        _kinds = {_a['kind'] for _a in _by['test_a_stale_selector_in_the_page'].artifacts}
+        assert {'screenshot', 'hierarchy', 'webview', 'console-log'} <= _kinds
+        # one WebView session a case, each quit when its case ended
+        assert len(fake_webview.VIEWS) == 3 and all(('quit',) in _v.calls for _v in fake_webview.VIEWS)

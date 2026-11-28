@@ -328,7 +328,7 @@ class TestARun:
 def test_the_fixtures_do_not_take_names_other_plugins_use():
     # pytest-playwright's session fixture `device` (browser emulation): taking the name broke every web case
     _names = {_n for _n in vars(android.Fixtures) if not _n.startswith('_')}
-    assert _names == {'android', 'android_device'}
+    assert _names == {'android', 'android_device', 'android_webview'}
     try:
         import pytest_playwright.pytest_playwright as _pw
     except ImportError:

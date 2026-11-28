@@ -102,8 +102,9 @@ setup(
         # often, so bounded to the 0.3 line. See docs/security/components.md.
         'inspect': ['inspect_ai>=0.3.283,<0.4; python_version >= "3.11"'],
         # Android (docs/design/decisions/14 §5, M5): uiautomator2, used as it is. It brings
-        # adbutils, which bundles adb. See docs/security/components.md.
-        'android': ['uiautomator2>=3.7.1,<4'],
+        # adbutils, which bundles adb. Selenium's Chrome driver, through the user's
+        # chromedriver, for H5 inside the app (M5d). See docs/security/components.md.
+        'android': ['uiautomator2>=3.7.1,<4', 'selenium>=4.51.0,<5'],
         # iOS (docs/design/decisions/14 §6, M6): the Appium client, speaking W3C
         # WebDriver to an Appium server with the XCUITest driver that the user
         # runs on a Mac. The server is Node.js and not a Python dependency. See

@@ -1246,7 +1246,9 @@ rpds-py==2026.9.1 ; python_full_version >= '3.11' \
 selenium==4.51.0 \
     --hash=sha256:5531e99df3c60a298c4bef38de825aec4aa8ca238438ac21511d650b58dbdd87 \
     --hash=sha256:6bec9bd8d9b6599f850b0f6e9fb06d44d2e4245adccd11ae02c9d5cde7596276
-    # via appium-python-client
+    # via
+    #   intellipandora (setup.py)
+    #   appium-python-client
 setuptools==84.2.1 \
     --hash=sha256:3ff8b3b5492a0aa66960f4419365a86b84e013070d4313e4d4a6894f5d64d6bc \
     --hash=sha256:ca140b45d5325a9478f880e351484f62fef15f336462e449ca0c03c873d589c2
