@@ -82,7 +82,9 @@ LOG_LINES = 300
 EMPTY_KEPT = 20
 """Empty lookups remembered per case."""
 
-KEYS = ('serial', 'package', 'app_path', 'clear_data', 'keep_app', 'chromedriver')
+KEYS = ('serial', 'package', 'app_path', 'clear_data', 'keep_app', 'chromedriver', 'browser')
+BROWSERS = {'Chrome': 'com.android.chrome'}
+"""What `android.browser` can name, and its package: a website in the phone's own browser."""
 WEBVIEW_TIMEOUT = 30.0
 """Seconds android_webview's attach() waits for the app's WebView to come up."""
 MISMATCH = re.compile(r'only supports Chrome version|Current browser version is', re.I)
@@ -117,6 +119,13 @@ def settings() -> Dict[str, Any]:
     _unknown = sorted(set(_s) - set(KEYS))
     if _unknown:
         raise ValueError('`android` in the config: unknown key(s) {}'.format(', '.join(_unknown)))
+    if _s.get('browser'):
+        if str(_s['browser']) not in BROWSERS:
+            raise ValueError('`android.browser`: {!r} -- chromedriver drives {} on Android'.format(
+                _s['browser'], ', '.join(BROWSERS)))
+        if _s.get('package') or _s.get('app_path'):
+            raise ValueError('`android.browser` tests a website in the phone\'s browser: leave out package and '
+                             'app_path, which name an app')
     return dict(_s)
 
 
@@ -134,6 +143,8 @@ class Session:
     pids: List[str] = field(default_factory=list)
     empty: List[Dict[str, Any]] = field(default_factory=list)
     """Lookups that came back empty during the case, latest last (at most EMPTY_KEPT): what an assert may be about."""
+    browser: str = ''
+    """A website in the phone's browser (`android.browser`), not an app: its package."""
     web: List[Any] = field(default_factory=list)
     """The app's WebViews the case attached to (android_webview), in order: Selenium drivers."""
     missed_web: List[Dict[str, Any]] = field(default_factory=list)
@@ -185,8 +196,9 @@ def _pids(device, package: str) -> List[str]:
         return []
 
 
-def begin(device, serial: str, package: str, nodeid: str) -> Session:
-    _s = Session(device=device, serial=serial, package=package, nodeid=nodeid, since=_device_time(device),
+def begin(device, serial: str, package: str, nodeid: str, browser: str = '') -> Session:
+    _s = Session(device=device, serial=serial, package=package, nodeid=nodeid, browser=browser,
+                 since=_device_time(device),
                  pids=_pids(device, package))
     with _lock:
         _sessions[threading.get_ident()] = _s
@@ -420,12 +432,18 @@ def webview_class():
     return _WEBVIEW_CLASS
 
 
-def webview_options(package: str, serial: str = '', process: str = ''):
-    """chromedriver's options for the WebView of `package`, already running on `serial`, with its console kept."""
+def webview_options(package: str, serial: str = '', process: str = '', browser: bool = False):
+    """
+    chromedriver's options for the WebView of `package`, already running on
+    `serial`, with its console kept. `browser`: `package` is the phone's
+    browser, which chromedriver starts afresh -- its data cleared, as
+    chromedriver does unless told to keep it: each case starts with no cookies.
+    """
     from selenium.webdriver.chrome.options import Options
     _o = Options()
     _o.add_experimental_option('androidPackage', package)
-    _o.add_experimental_option('androidUseRunningApp', True)
+    if not browser:
+        _o.add_experimental_option('androidUseRunningApp', True)
     if serial:
         _o.add_experimental_option('androidDeviceSerial', serial)
     if process:
@@ -448,12 +466,14 @@ def attach_webview(session: Session, chromedriver: str, timeout: float = WEBVIEW
     quit when the case ends.
     """
     from selenium.common.exceptions import NoSuchDriverException, WebDriverException
-    if not session.package:
-        raise ValueError('android_webview needs `android.package`: the app whose WebView to attach to')
+    if not session.package and not session.browser:
+        raise ValueError('android_webview needs `android.package` (the app whose WebView to attach to) '
+                         'or `android.browser`')
     _deadline = time.monotonic() + timeout
     while True:
         try:
-            _driver = _connect(chromedriver, webview_options(session.package, session.serial, process))
+            _driver = _connect(chromedriver, webview_options(session.browser or session.package, session.serial,
+                                                             process, browser=bool(session.browser)))
             break
         except NoSuchDriverException as exc:
             raise RuntimeError('chromedriver {} could not be started: {}'.format(chromedriver, exc)) from None
@@ -472,10 +492,15 @@ def attach_webview(session: Session, chromedriver: str, timeout: float = WEBVIEW
     return _driver
 
 
-def diagnose_web(selector_text: str, names: List[str], page: Optional[str]) -> Dict[str, Any]:
-    """A lookup in a WebView found nothing: an element of that name in its HTML (stale), or not (unknown)."""
+def diagnose_web(selector_text: str, names: List[str], page: Optional[str], browser: bool = False) -> Dict[str, Any]:
+    """
+    A lookup in a WebView found nothing: an element of that name in its HTML (stale), or not (unknown).
+    `browser`: the page is a website in the phone's browser, and the verdict names the website.
+    """
     from ipandora.core.webpage import same_name_html
     _entry: Dict[str, Any] = {'selector': selector_text, 'platform': PLATFORM, 'names': list(names), 'context': 'web'}
+    if browser:
+        _entry['browser'] = True
     if page is None:
         _entry.update(verdict=UNKNOWN, unchecked=True)
         return _entry
@@ -652,8 +677,8 @@ def keep_evidence(nodeid: str, failure: str = '', lookup_failed: bool = False) -
     if _web is not None and _evidence is not None:
         _view = _web.get('view', -1)
         _page = _pages[_view] if 0 <= _view < len(_pages) else None
-        _evidence.locator_failures.append(dict(diagnose_web(_web['selector'], _web['names'], _page),
-                                               asserted=_asserted_web))
+        _evidence.locator_failures.append(dict(diagnose_web(_web['selector'], _web['names'], _page,
+                                                            browser=bool(_s.browser)), asserted=_asserted_web))
     _events = []
     try:
         _logcat = _shell(_s.device, ['logcat', '-d', '-v', 'threadtime', '-b', 'main,system,crash']
@@ -700,6 +725,8 @@ class Fixtures:
         from ipandora.core.runner import plugin
         _s = settings()
         _package = str(_s.get('package') or '')
+        # a website (`android.browser`): no app to start or stop; android_webview starts the browser
+        _browser = BROWSERS.get(str(_s.get('browser') or ''), '')
         _serial = str(getattr(android_device, 'serial', '') or _s.get('serial') or 'default')
         _held = plugin.ResourceLock(plugin.lock_path('device:{}'.format(_serial)))
         _timeout = float(os.environ.get(plugin.RESOURCE_TIMEOUT_VAR) or plugin.DEFAULT_RESOURCE_TIMEOUT)
@@ -708,7 +735,7 @@ class Fixtures:
                 plugin.RESOURCE_WAIT_MARKER, 'device:{}'.format(_serial), _timeout), pytrace=False)
         try:
             # the log window opens before the app starts: a crash on launch is this case's
-            _session = begin(android_device, _serial, _package, request.node.nodeid)
+            _session = begin(android_device, _serial, _package, request.node.nodeid, browser=_browser)
             if _package:
                 if _s.get('clear_data'):
                     android_device.app_clear(_package)
@@ -729,8 +756,9 @@ class Fixtures:
         A function attaching Selenium's Chrome driver to the WebView of the app
         on screen: `web = android_webview()`, then Selenium as it is. Waits up to
         `timeout` seconds for the WebView; `process` names the app's process
-        when the WebView is not in the main one. Every driver is quit when the
-        case ends.
+        when the WebView is not in the main one. With `android.browser`, it
+        starts the phone's browser afresh instead. Every driver is quit when
+        the case ends.
         """
         _s = settings()
         _session = current()
@@ -760,4 +788,4 @@ class Fixtures:
 __all__ = ['Fixtures', 'Session', 'app_events', 'diagnose', 'same_name', 'relevant', 'keep_evidence', 'install',
            'uninstall', 'asserted_lookup', 'available', 'settings', 'active', 'current', 'begin', 'end', 'STALE', 'UNKNOWN', 'CRASH',
            'ANR', 'PLATFORM', 'KEYS', 'web_names', 'webview_class', 'webview_options', 'attach_webview', 'diagnose_web',
-           'asserted_web_lookup']
+           'asserted_web_lookup', 'BROWSERS']

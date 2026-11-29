@@ -296,3 +296,91 @@ class TestARunWithAWebView:
         assert {'screenshot', 'hierarchy', 'webview', 'console-log'} <= _kinds
         # one WebView session a case, each quit when its case ended
         assert len(fake_webview.VIEWS) == 3 and all(('quit',) in _v.calls for _v in fake_webview.VIEWS)
+
+
+class TestAWebsiteInChrome:
+    """`android.browser: Chrome`: a website in the phone's own browser, started afresh for each case."""
+
+    def test_the_config_is_checked(self, monkeypatch):
+        from ipandora.core.schedule.runtime import Runtime
+        for _bad, _message in (
+                ({'browser': 'Firefox'}, "`android.browser`: 'Firefox' -- chromedriver drives Chrome on Android"),
+                ({'browser': 'Chrome', 'package': PACKAGE},
+                 "`android.browser` tests a website in the phone's browser: leave out package and app_path, "
+                 "which name an app"),
+                ({'browser': 'Chrome', 'app_path': 'shop.apk'}, None)):
+            monkeypatch.setitem(Runtime.settings, 'android', _bad)
+            with pytest.raises(ValueError) as _e:
+                android.settings()
+            assert _message is None or str(_e.value) == _message
+        monkeypatch.setitem(Runtime.settings, 'android', {'browser': 'Chrome', 'serial': 'emulator-5554'})
+        assert android.settings()['browser'] == 'Chrome'
+
+    def test_chrome_is_started_not_attached_to(self, monkeypatch):
+        _chrome = android.webview_options('com.android.chrome', 'emulator-5554', browser=True).to_capabilities()
+        assert _chrome['goog:chromeOptions']['androidPackage'] == 'com.android.chrome'
+        assert 'androidUseRunningApp' not in _chrome['goog:chromeOptions']        # afresh: its data cleared
+        monkeypatch.setattr(android, '_connect', lambda path, options: fake_webview.webview(options))
+        _s = android.Session(device=FakeDevice('emulator-5554'), serial='emulator-5554',
+                             browser=android.BROWSERS['Chrome'])
+        _view = android.attach_webview(_s, '/opt/chromedriver', timeout=0)
+        _opts = _view.options.to_capabilities()['goog:chromeOptions']
+        assert _opts['androidPackage'] == 'com.android.chrome' and 'androidUseRunningApp' not in _opts
+
+    def test_the_verdict_names_the_website(self):
+        _f = android.diagnose_web('css selector=#pay-now.primary', ['pay-now'], fake_webview.PAGE_HTML, browser=True)
+        assert _f['browser'] is True
+        _finding = classify('t', 'failed', 'NoSuchElementException', locator_failures=[_f])
+        assert '当时网页的 HTML 里有同名元素' in _finding.reason and '网站没有问题' in _finding.reason
+        assert 'App' not in _finding.reason
+        assert 'browser' not in android.diagnose_web('id=x', ['x'], '')
+
+
+SITE_SUITE = '''
+from selenium.webdriver.common.by import By
+
+
+def test_the_site_opens(android_webview):
+    web = android_webview()
+    web.get('https://shop.example/cart')
+    assert web.find_elements(By.ID, 'cart-title')
+
+
+def test_a_stale_selector_on_the_site(android_webview):
+    web = android_webview()
+    web.get('https://shop.example/cart')
+    web.find_element(By.CSS_SELECTOR, '[data-testid="pay"].primary').click()
+'''
+
+
+class TestARunOnAWebsiteInChrome:
+
+    def test_no_app_a_fresh_chrome_each_case_and_the_website_named(self, tmp_path, monkeypatch):
+        import uiautomator2
+        from ipandora.core.runner import run
+        from ipandora.core.schedule import config
+        from ipandora.core.schedule.runtime import Runtime
+        from ipandora.core.triage import triage
+        from test.testandroid import fake_device
+        (tmp_path / 'chromedriver').write_text('#!/bin/sh\n')
+        monkeypatch.setattr(Runtime, 'settings', config.deep_merge(Runtime.settings, {'android': {
+            'serial': 'emulator-5554', 'browser': 'Chrome', 'chromedriver': str(tmp_path / 'chromedriver')}}))
+        monkeypatch.setenv('IPANDORA_LOCK_DIR', str(tmp_path / 'locks'))
+        monkeypatch.setattr(uiautomator2, 'connect', uiautomator2.connect)
+        monkeypatch.setattr(android, '_connect', android._connect)
+        _s = tmp_path / 'suite'
+        _s.mkdir()
+        (_s / 'test_site.py').write_text(textwrap.dedent(SITE_SUITE), encoding='utf-8')
+        (_s / 'conftest.py').write_text(textwrap.dedent(CONFTEST), encoding='utf-8')
+        del fake_webview.VIEWS[:]
+        del fake_device.DEVICES[:]
+        _result = run(str(_s), persist=False, quiet=True, baseline='')
+        _by = {_c.nodeid.split('::')[-1]: _c for _c in _result.cases}
+        assert _by['test_the_site_opens'].outcome == 'passed', _by['test_the_site_opens'].message
+        _finding, = triage(_result).findings
+        assert (_finding.category, _finding.confidence) == ('harness', 'medium') and '网站没有问题' in _finding.reason
+        # a fresh Chrome for each case, quit at its end; no app started or stopped
+        assert [_v.options.to_capabilities()['goog:chromeOptions']['androidPackage'] for _v in fake_webview.VIEWS] == [
+            'com.android.chrome'] * 2
+        assert all(('quit',) in _v.calls for _v in fake_webview.VIEWS)
+        assert not [_c for _c in fake_device.DEVICES[0].calls if _c[0] in ('start', 'stop', 'clear')]
