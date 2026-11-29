@@ -86,6 +86,27 @@ class TestAttaching:
         with pytest.raises(ValueError, match='android.package'):
             android.attach_webview(android.Session(device=None, serial='x'), '/opt/chromedriver', timeout=0)
 
+    @pytest.mark.parametrize('error, says', [
+        (WebDriverException('session not created: This version of ChromeDriver only supports Chrome version 120\n'
+                            'Current browser version is 118.0.5993.80'), 'does not match the WebView'),
+        (None, 'could not be started'),
+    ])
+    def test_a_chromedriver_that_cannot_work_fails_at_once(self, monkeypatch, error, says):
+        # CR32: every WebDriverException was taken for "no WebView yet": a chromedriver of the wrong
+        # version waited the whole timeout on every case, and the message said to check the screen
+        from selenium.common.exceptions import NoSuchDriverException
+        _tries = []
+
+        def connect(path, options):
+            _tries.append(path)
+            raise error or NoSuchDriverException('Unable to obtain driver for chrome')
+        monkeypatch.setattr(android, '_connect', connect)
+        monkeypatch.setattr(android.time, 'sleep', lambda s: pytest.fail('waited'))
+        _s = android.Session(device=FakeDevice('emulator-5554'), serial='emulator-5554', package=PACKAGE)
+        with pytest.raises(RuntimeError) as _e:
+            android.attach_webview(_s, '/opt/chromedriver', timeout=30)
+        assert _tries == ['/opt/chromedriver'] and says in str(_e.value) and '/opt/chromedriver' in str(_e.value)
+
     def test_only_the_webview_drivers_are_watched(self):
         from selenium.webdriver import Chrome
         assert issubclass(android.webview_class(), Chrome)

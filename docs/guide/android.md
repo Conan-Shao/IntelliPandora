@@ -53,7 +53,7 @@ def test_pay_in_the_cart_page(android, android_webview):
     assert android(text='支付成功').wait(timeout=10)   # 回到原生界面，照常用 android
 ```
 
-- **chromedriver 要自己准备**，写在 `android.chromedriver`（或环境变量 `CHROMEDRIVER`），相对路径从项目根目录算。它的大版本要和设备上 WebView 的大版本一致：`adb shell dumpsys package com.google.android.webview | grep versionName` 看 WebView 版本，到 [Chrome for Testing](https://googlechromelabs.github.io/chrome-for-testing/) 下载对应版本的 chromedriver。框架总是把这个路径交给 Selenium，所以 Selenium 不会在运行时自己去下载驱动。没配就报错。
+- **chromedriver 要自己准备**，写在 `android.chromedriver`（或环境变量 `CHROMEDRIVER`），相对路径从项目根目录算。它的大版本要和设备上 WebView 的大版本一致：`adb shell dumpsys package com.google.android.webview | grep versionName` 看 WebView 版本，到 [Chrome for Testing](https://googlechromelabs.github.io/chrome-for-testing/) 下载对应版本的 chromedriver。框架总是把这个路径交给 Selenium，所以 Selenium 不会在运行时自己去下载驱动。没配就报错；版本对不上时 chromedriver 当场就会说，框架立刻报错并说明，不会等满超时。
 - **WebView 要能被调试**：App 的调试包里调用 `WebView.setWebContentsDebuggingEnabled(true)`。模拟器（userdebug 系统）上所有 WebView 本来就能调试。
 - **等多久、哪个进程**：`android_webview(timeout=60)` 等更久；WebView 不在 App 的主进程里时，用 `android_webview(process='com.example.shop:web')` 指明。
 - 用例结束时框架关掉这些网页会话。同一条用例可以接多次（比如换了一个网页）。

@@ -85,6 +85,8 @@ EMPTY_KEPT = 20
 KEYS = ('serial', 'package', 'app_path', 'clear_data', 'keep_app', 'chromedriver')
 WEBVIEW_TIMEOUT = 30.0
 """Seconds android_webview's attach() waits for the app's WebView to come up."""
+MISMATCH = re.compile(r'only supports Chrome version|Current browser version is', re.I)
+"""chromedriver's words for a WebView of another version: no wait makes that attach."""
 
 NAME_KEYS = ('text', 'textContains', 'textStartsWith', 'description', 'descriptionContains',
              'descriptionStartsWith', 'resourceId')
@@ -445,16 +447,23 @@ def attach_webview(session: Session, chromedriver: str, timeout: float = WEBVIEW
     opening. The driver is the case's: evidence is taken from it, and it is
     quit when the case ends.
     """
-    from selenium.common.exceptions import WebDriverException
+    from selenium.common.exceptions import NoSuchDriverException, WebDriverException
     if not session.package:
         raise ValueError('android_webview needs `android.package`: the app whose WebView to attach to')
-    _deadline, _last = time.monotonic() + timeout, None
+    _deadline = time.monotonic() + timeout
     while True:
         try:
             _driver = _connect(chromedriver, webview_options(session.package, session.serial, process))
             break
+        except NoSuchDriverException as exc:
+            raise RuntimeError('chromedriver {} could not be started: {}'.format(chromedriver, exc)) from None
         except WebDriverException as exc:
-            _last = exc
+            # a chromedriver of another version than the WebView will never attach: say so now, rather than
+            # wait out the timeout on every case and point at the screen (CR32)
+            if MISMATCH.search(str(getattr(exc, 'msg', '') or exc)):
+                raise RuntimeError('chromedriver {} does not match the WebView on the device -- take the chromedriver '
+                                   'of the WebView\'s major version (docs/guide/android.md): {}'.format(
+                                       chromedriver, str(getattr(exc, 'msg', '') or exc).strip()[:300])) from None
             if time.monotonic() >= _deadline:
                 raise RuntimeError('no WebView of {} to attach to in {:g}s (is it on screen, and debuggable?): {}'.format(
                     session.package, timeout, str(getattr(exc, 'msg', '') or exc).strip()[:300])) from None
