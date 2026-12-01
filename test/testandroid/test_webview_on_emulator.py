@@ -14,8 +14,10 @@ emulator -- a userdebug system -- every WebView is debuggable. The page is
 served by this test on the host; the emulator reaches the host as 10.0.2.2.
 chromedriver is $CHROMEDRIVER, matching the image's WebView version.
 
-Not yet run in CI (Actions are off while this is written): skipped unless
-IPANDORA_REQUIRE_EMULATOR or IPANDORA_ANDROID_DEVICE is set, and CHROMEDRIVER.
+CI runs it on its emulator (test/testandroid/on_emulator.sh), with the
+chromedriver pinned for the image's WebView (test/testandroid/chromedriver.py).
+Elsewhere it is skipped unless IPANDORA_REQUIRE_EMULATOR or
+IPANDORA_ANDROID_DEVICE is set, and CHROMEDRIVER.
 """
 import http.server
 import os
