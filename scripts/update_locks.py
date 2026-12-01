@@ -71,13 +71,9 @@ NPM_PROJECTS = ('bench/android', 'bench/ios')
 # cooldown (docs/design/decisions/15: taken, and written down). Used only while
 # it is later than the default; once the default passes it, it does nothing.
 NPM_SECURITY_CUTOFF = {
-    # appium 3.8.0 / driver 8.7.0 (the newest past the cooldown) pulled in
-    # shell-quote <1.11 (GHSA-pqg4-j6r4-53mv, critical), proxy-addr <2.0.8
-    # (GHSA-jqcg-44mw-7w3h, critical), axios <1.20, body-parser <2.4 and
-    # follow-redirects 1.16.0/1.16.1. appium 3.9.0 (2026-10-27) and driver
-    # 8.7.3 (2026-10-28) fix all of them. What this lets in younger than 14
-    # days is listed in docs/security/components.md.
-    'bench/android': '2026-10-29T00:00:00Z',
+    # None now. bench/android had 2026-10-29 (appium 3.9.0 for shell-quote
+    # GHSA-pqg4-j6r4-53mv and others), passed by the default cutoff and
+    # removed with the move to Appium 4 (2026-12-01).
 }
 
 

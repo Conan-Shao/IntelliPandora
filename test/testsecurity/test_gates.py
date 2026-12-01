@@ -560,9 +560,9 @@ def test_the_repository_npm_lock_passes():
     assert cc.check_npm_locks()[0] == []
 
 
-def test_the_npm_security_cutoff_only_ever_moves_the_cutoff_later():
+def test_the_npm_security_cutoff_only_ever_moves_the_cutoff_later(monkeypatch):
     import update_locks
-    assert update_locks.NPM_SECURITY_CUTOFF['bench/android'] == '2026-10-29T00:00:00Z'
+    monkeypatch.setattr(update_locks, 'NPM_SECURITY_CUTOFF', {'bench/android': '2026-10-29T00:00:00Z'})
     assert update_locks.npm_cutoff('bench/android', '2026-10-24T00:00:00Z') == '2026-10-29T00:00:00Z'
     assert update_locks.npm_cutoff('bench/android', '2026-11-20T00:00:00Z') == '2026-11-20T00:00:00Z'
     assert update_locks.npm_cutoff('elsewhere', '2026-10-24T00:00:00Z') == '2026-10-24T00:00:00Z'

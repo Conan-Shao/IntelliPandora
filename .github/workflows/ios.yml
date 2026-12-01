@@ -75,7 +75,7 @@ jobs:
       - name: Start the Appium server
         run: |
           cd bench/ios
-          APPIUM_HOME="$PWD" nohup npx --no-install appium --address 127.0.0.1 --port 4723 --log-no-colors \
+          APPIUM_HOME="$PWD" nohup npx --no-install appium --address 127.0.0.1 --port 4723 --log-no-colors --log-level debug \
             > "$RUNNER_TEMP/appium.log" 2>&1 &
           for _ in $(seq 60); do
             curl -sf http://127.0.0.1:4723/status && exit 0
