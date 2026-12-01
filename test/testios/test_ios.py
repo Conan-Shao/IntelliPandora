@@ -68,6 +68,15 @@ class TestTheCrashReports:
         assert ios.crash_events([CRASH_IPS], '') == []                  # no app configured: no app's crash
         assert ios.crash_events(['not a report', '{"bundleID": 3}\nnot json'], BUNDLE) == []
 
+    def test_a_process_the_framework_ended_is_not_this_cases(self):
+        assert ios.crash_events([CRASH_IPS], BUNDLE, ended={'4242'}) == []
+        assert ios.crash_events([CRASH_TEXT], BUNDLE, ended=['4242']) == []
+        # another process of the app -- the one the case started, or one it restarted -- still counts
+        assert [_e['kind'] for _e in ios.crash_events([CRASH_IPS], BUNDLE, ended={'4241', '4243'})] == ['crash']
+        assert [_e['kind'] for _e in ios.crash_events([CRASH_TEXT], BUNDLE, ended={'424'})] == ['crash']
+        # a report without a pid: the app's, as before
+        assert [_e['kind'] for _e in ios.crash_events([HANG_IPS], BUNDLE, ended={'4242'})] == ['hang']
+
     def test_the_bundle_id_from_the_body(self):
         _ips = '{"app_name": "Shop"}\n{"bundleInfo": {"CFBundleIdentifier": "%s"}, ' \
                '"exception": {"type": "EXC_BAD_ACCESS", "signal": "SIGSEGV"}}' % BUNDLE
@@ -371,7 +380,7 @@ def test_an_optional_dialog_is_not_what_failed(ios):
 
 def test_the_app_crashed(ios):
     from test.testios.fake_driver import CRASH_IPS
-    ios.logs['crashlog'].append(CRASH_IPS)
+    ios.logs['crashlog'].append(CRASH_IPS.replace('"pid": 4242', '"pid": {}'.format(ios.app_pid)))
     ios.find_element(AppiumBy.ACCESSIBILITY_ID, 'Pay').click()
 '''
 
@@ -436,6 +445,110 @@ class TestARun:
         _lock = ResourceLock(lock_path('device:{}'.format(UDID)))
         assert _lock.acquire(0.1)
         _lock.release()
+
+
+GUARD_SUITE = '''
+import time
+
+from appium.webdriver.common.appiumby import AppiumBy
+
+
+def test_first(ios):
+    assert ios.find_element(AppiumBy.ID, 'title')
+
+
+def test_a_stale_locator_after_the_app_was_ended(ios):
+    ios.find_element(AppiumBy.ACCESSIBILITY_ID, 'Login').click()
+
+
+def test_a_crash_after_the_case_restarted_the_app(ios):
+    from test.testios.fake_driver import CRASH_IPS
+    ios.terminate_app('com.example.shop')
+    ios.activate_app('com.example.shop')
+    ios.logs['crashlog'].append(CRASH_IPS.replace('"pid": 4242', '"pid": {}'.format(ios.app_pid)))
+    ios.find_element(AppiumBy.ACCESSIBILITY_ID, 'Pay').click()
+'''
+
+
+class TestTheFrameworksOwnEnding:
+    """
+    On the simulator, Safari ended between cases left an EXC_GUARD crash report, read in the next case's
+    window: the next case was judged a crash of the app (first CI run, M6d). What the framework ends is not
+    the case's crash; what the case itself does to the app still is.
+    """
+
+    def test_a_report_the_framework_left_is_not_the_next_cases_crash(self, tmp_path, monkeypatch):
+        from appium import webdriver
+        from ipandora.core.runner import run
+        from ipandora.core.schedule import config
+        from ipandora.core.schedule.runtime import Runtime
+        from ipandora.core.triage import triage
+        from test.testios import fake_driver
+        monkeypatch.setattr(Runtime, 'settings', config.deep_merge(Runtime.settings, {'ios': {
+            'server': 'http://mac.example:4723', 'udid': UDID, 'bundle_id': BUNDLE}}))
+        monkeypatch.setenv('IPANDORA_LOCK_DIR', str(tmp_path / 'locks'))
+        monkeypatch.setattr(webdriver, 'Remote', webdriver.Remote)
+        _s = tmp_path / 'suite'
+        _s.mkdir()
+        (_s / 'test_shop.py').write_text(textwrap.dedent(GUARD_SUITE), encoding='utf-8')
+        (_s / 'conftest.py').write_text(textwrap.dedent(CONFTEST + '''
+_made = FakeDriver
+
+
+def _guarded(server, options=None):
+    _d = _made(server, options)
+    _d.guard_on_terminate = True
+    return _d
+
+
+webdriver.Remote = _guarded
+'''), encoding='utf-8')
+        del fake_driver.DRIVERS[:]
+        _result = run(str(_s), persist=False, quiet=True, baseline='')
+        _by = {_c.nodeid.split('::')[-1]: _c for _c in _result.cases}
+        assert _by['test_first'].outcome == 'passed', _by['test_first'].message
+        _verdicts = {_f.nodeid.split('::')[-1]: (_f.category, _f.confidence) for _f in triage(_result).findings}
+        assert _verdicts == {'test_a_stale_locator_after_the_app_was_ended': ('harness', 'medium'),
+                             'test_a_crash_after_the_case_restarted_the_app': ('defect', 'high')}, _verdicts
+        assert _by['test_a_stale_locator_after_the_app_was_ended'].app_events == []
+        _events = _by['test_a_crash_after_the_case_restarted_the_app'].app_events
+        assert [_e['detail'] for _e in _events] == [
+            'NSInvalidArgumentException: -[Cart total]: unrecognized selector sent to instance 0x6000'], _events
+        # the guard reports were there to be read: the stand-in did leave them
+        _d = fake_driver.DRIVERS[0]
+        assert _d.launches == 4 and _d.app_pid == 0
+        # and the session's record is gone with the session
+        assert ios.ended_pids(UDID) == frozenset()
+
+    def test_the_test_ending_its_app_is_recorded_only_in_a_case(self):
+        from appium.webdriver.webdriver import WebDriver
+        assert ios.install()
+        _d = FakeDriver()
+        _d.terminate_app(BUNDLE)                                   # no case running: nothing to record against
+        assert ios.ended_pids(UDID) == frozenset()
+        _d.activate_app(BUNDLE)
+        _s = ios.begin(_d, UDID, BUNDLE, 't::case')
+        try:
+            _d.terminate_app('com.other.app')                     # another app: the one in front is not it
+            assert ios.ended_pids(UDID) == frozenset()
+            FakeDriver().terminate_app(BUNDLE)                    # another session's driver
+            assert ios.ended_pids(UDID) == frozenset()
+            _pid = _d.app_pid
+            assert _d.terminate_app(BUNDLE) is True               # the client's own answer comes back
+            assert ios.ended_pids(UDID) == frozenset({str(_pid)}) and _s.udid == UDID
+            # no pid to name: nothing recorded -- an empty one would pass over every report without a pid
+            ios.ended(UDID, '')
+            ios.ended(UDID, None)
+            assert ios.ended_pids(UDID) == frozenset({str(_pid)})
+        finally:
+            ios.end()
+            with ios._lock:
+                ios._ended.clear()
+        ios.uninstall()
+        try:
+            assert 'terminate_app' not in WebDriver.__dict__      # inherited: put back by deleting
+        finally:
+            assert ios.install()
 
 
 def test_the_fixtures_do_not_take_names_other_plugins_use():
@@ -564,7 +677,7 @@ class TestWhatMutationTestingFound:
 
     def test_install_once_and_a_method_of_the_class_itself_is_put_back(self):
         assert ios.install() and ios.install()
-        assert len(ios._originals) == 5                           # patched once, not wrapped twice
+        assert len(ios._originals) == 6                           # patched once, not wrapped twice
 
         class _Own:
             def find_element(self):

@@ -37,7 +37,9 @@ What the framework adds, as for Android (core/android.py):
    the app's own lines, and every crash report.
 4. **Attribution.** A crash report of the app written while the case ran --
    it crashed, or the system's watchdog killed it for hanging -- is a
-   product defect, by rule. A lookup that found nothing is looked for by
+   product defect, by rule -- unless the process is one ended on purpose,
+   by the framework between cases or by the test's own `terminate_app`.
+   A lookup that found nothing is looked for by
    name in the element tree at the moment of failure: an element of that
    name is there -- the locator is wrong or stale, the test's problem; none
    is -- "待确认", it may be gone, or the screen may not have got there.
@@ -78,7 +80,7 @@ import tempfile
 import threading
 import time
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, Iterable, List, Optional
 
 import pytest
 
@@ -170,6 +172,22 @@ class Session:
     """A website in Safari (`ios.browser`), not an app."""
     missed: List[Dict[str, Any]] = field(default_factory=list)
     """Lookups that found nothing during the case, latest last (at most MISSED_KEPT)."""
+
+
+_ended: Dict[str, set] = {}
+"""Per device, the pids of the app's processes the framework itself ended -- before a case, or after it."""
+
+
+def ended(udid: str, pid: Any) -> None:
+    """The framework ends the app's process `pid` on `udid`: a crash report it leaves is not a case's crash."""
+    if pid:
+        with _lock:
+            _ended.setdefault(udid, set()).add(str(pid))
+
+
+def ended_pids(udid: str) -> frozenset:
+    with _lock:
+        return frozenset(_ended.get(udid, ()))
 
 
 def current() -> Optional[Session]:
@@ -295,13 +313,18 @@ def _uncaught(texts: List[str]) -> str:
     return next((_t.strip() for _t in texts if _t.strip()), '')
 
 
-def crash_events(reports: List[str], bundle_id: str) -> List[Dict[str, str]]:
+def crash_events(reports: List[str], bundle_id: str, ended: Iterable[str] = ()) -> List[Dict[str, str]]:
     """
     Crashes and watchdog kills of `bundle_id` in crash reports, .ips (JSON) or
     the older text form: {'kind': crash|hang, 'package', 'detail'} -- the
     uncaught exception's reason, or the exception type and signal. Another
-    app's report is not this case's evidence.
+    app's report is not this case's evidence, and neither is the report of a
+    process in `ended`, one ended on purpose -- by the framework between
+    cases, or by the test with `terminate_app`: on the simulator, Safari
+    ended between cases left an EXC_GUARD report, read in the next case's
+    window -- a crash of the case's app, by name (first CI run, M6d).
     """
+    _ended = {str(_p) for _p in ended or ()}
     _out = []
     for _report in reports or []:
         _parsed = _ips(_report)
@@ -309,6 +332,8 @@ def crash_events(reports: List[str], bundle_id: str) -> List[Dict[str, str]]:
             _header, _body = _parsed
             _id = _header.get('bundleID') or (_body.get('bundleInfo') or {}).get('CFBundleIdentifier')
             if not bundle_id or _id != bundle_id:
+                continue
+            if str(_body.get('pid', '')) in _ended:
                 continue
             _termination = _body.get('termination') or {}
             _exception = _body.get('exception') or {}
@@ -323,6 +348,9 @@ def crash_events(reports: List[str], bundle_id: str) -> List[Dict[str, str]]:
             continue
         _m = re.search(r'^(?:Identifier|Bundle Identifier):\s*(\S+)', _report or '', re.M)
         if not bundle_id or not _m or _m.group(1) != bundle_id:
+            continue
+        _pid = re.search(r'^Process:\s*.*\[(\d+)\]\s*$', _report, re.M)
+        if _pid and _pid.group(1) in _ended:
             continue
         _hang = '8badf00d' in (_report or '').lower()
         _type = re.search(r'^Exception Type:\s*(.+)$', _report, re.M)
@@ -553,6 +581,18 @@ def install() -> bool:
             _session.context = str(context_name or NATIVE)
         return _done
     _patch(MobileSwitchTo, 'context', _context, context)
+
+    _terminate_app = WebDriver.terminate_app
+
+    def terminate_app(self, app_id, **options):
+        # the test ending its own app, in the case: a crash report that process leaves is not a crash
+        _session = current()
+        if _session is not None and _session.driver is self:
+            _info = _app_info(self)
+            if _info.get('bundleId') == app_id:
+                ended(_session.udid, _info.get('pid'))
+        return _terminate_app(self, app_id, **options)
+    _patch(WebDriver, 'terminate_app', _terminate_app, terminate_app)
     return True
 
 
@@ -709,7 +749,7 @@ def keep_evidence(nodeid: str, failure: str = '', lookup_failed: bool = False) -
             _source = _pages.get(_in)
         _evidence.locator_failures.append(dict(diagnose(_lookup['selector'], _lookup['names'], _source, web=_web,
                                                         browser=_s.browser), asserted=_asserted))
-    _events = crash_events(_entries(_s.driver, 'crashlog'), _s.bundle_id)
+    _events = crash_events(_entries(_s.driver, 'crashlog'), _s.bundle_id, ended_pids(_s.udid))
     _text = redact_text(relevant(_entries(_s.driver, 'syslog'), _s.bundle_id, _s.process, _s.pid))
     if _text:
         try:
@@ -779,6 +819,9 @@ class Fixtures:
         try:
             yield _driver
         finally:
+            # the pids the framework ended belong to this session: a later one's processes may reuse them
+            with _lock:
+                _ended.clear()
             try:
                 _driver.quit()
             except Exception as exc:  # noqa: BLE001 -- the session may already be gone
@@ -807,19 +850,20 @@ class Fixtures:
             fresh_start(ios_driver, _browser)
             _session = begin(ios_driver, _udid, _bundle, request.node.nodeid, browser=_browser)
             if _bundle:
+                # ended while the case is current: the process is recorded as ended on purpose (install())
                 ios_driver.terminate_app(_bundle)
                 ios_driver.activate_app(_bundle)
                 app_started(_session)
             yield ios_driver
         finally:
-            end()
             try:
                 if _bundle and not _s.get('keep_app'):
                     ios_driver.terminate_app(_bundle)
             finally:
+                end()
                 _held.release()
 
 
 __all__ = ['Fixtures', 'Session', 'crash_events', 'diagnose', 'same_name', 'same_name_html', 'console_text', 'names_of', 'relevant', 'keep_evidence',
            'install', 'uninstall', 'asserted_lookup', 'available', 'settings', 'options', 'active', 'current', 'begin',
-           'app_started', 'end', 'fresh_start', 'STALE', 'UNKNOWN', 'CRASH', 'HANG', 'PLATFORM', 'DEFAULT_SERVER', 'NATIVE']
+           'app_started', 'end', 'ended', 'ended_pids', 'fresh_start', 'STALE', 'UNKNOWN', 'CRASH', 'HANG', 'PLATFORM', 'DEFAULT_SERVER', 'NATIVE']
