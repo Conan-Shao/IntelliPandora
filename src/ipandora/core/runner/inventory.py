@@ -78,8 +78,18 @@ def default_path() -> str:
 # building and storing
 # --------------------------------------------------------------------------
 
+def _clear(text: str) -> str:
+    """
+    What may be written into the baseline. It is committed, and a claim quotes the expected value
+    it was compared with -- a token read from the config, for one -- so a credential in it is masked
+    as the report masks it (CR31). The same text masks the same way: comparing still works.
+    """
+    from ipandora.core.report.redact import redact_text
+    return redact_text(text or '')
+
+
 def _claims(case) -> List[str]:
-    return sorted({(_c.get('claim') or _c.get('name') or '')
+    return sorted({_clear(_c.get('claim') or _c.get('name') or '')
                    for _c in case.checks if _c.get('kind', 'assert') != 'gap'} - {''})
 
 
@@ -95,7 +105,7 @@ def case_entry(case) -> Optional[Dict[str, Any]]:
             return {'state': S_UNVERIFIED, 'claims': []}
         return {'state': S_PASSED, 'claims': _claims(case)}
     if case.outcome == SKIPPED:
-        return {'state': S_SKIPPED, 'claims': [], 'reason': case.message or ''}
+        return {'state': S_SKIPPED, 'claims': [], 'reason': _clear(case.message)}
     return None
 
 
@@ -117,6 +127,12 @@ def load(path: str) -> Optional[Dict[str, Any]]:
         _data = json.load(_f)
     if not isinstance(_data, dict) or not isinstance(_data.get('cases'), dict):
         raise ValueError('{} is not a judgement inventory'.format(path))
+    # a baseline written before claims were masked: masked here too, so the same claim compares
+    # equal instead of every such claim reading as changed
+    for _entry in _data['cases'].values():
+        if isinstance(_entry, dict) and isinstance(_entry.get('claims'), list):
+            _entry['claims'] = sorted({_clear(_c) if isinstance(_c, str) else _c for _c in _entry['claims']},
+                                      key=str)
     return _data
 
 

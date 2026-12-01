@@ -552,8 +552,9 @@ def _in_base(workdir: str, base: str, lines: Sequence[str]) -> set:
         if not _exe:
             return set()
         # bandit B603: a fixed argument list with the git found on PATH; no shell
-        _done = subprocess.run([_exe, '-C', workdir, 'grep', '--no-color', '-h', '-I', '-F', '-f', _patterns,  # nosec B603
-                                base, '--'], capture_output=True, text=True, errors='replace', timeout=120)
+        _done = subprocess.run(coding.git_argv(_exe, workdir, 'grep', '--no-color', '-h', '-I', '-F',  # nosec B603
+                                               '-f', _patterns, base, '--'),
+                               capture_output=True, text=True, errors='replace', timeout=120)
     except (OSError, subprocess.TimeoutExpired):
         return set()
     finally:

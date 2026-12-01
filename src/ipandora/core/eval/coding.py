@@ -81,13 +81,51 @@ def parse_numstat(text: str) -> List[FileChange]:
     return _out
 
 
+RUNS_A_COMMAND = re.compile(
+    r'^(?:(?:filter|diff|merge)\..+\.(?:clean|smudge|process|textconv|command|driver)'
+    r'|core\.(?:fsmonitor|hookspath|pager|editor|sshcommand|askpass)'
+    r'|diff\.external|credential\..*helper|gpg\..*program|sequence\.editor|interactive\.difffilter)$', re.I)
+"""Git settings that run a program. The work directory's own .git/config is the agent's to write."""
+
+_ALWAYS_OFF = ('-c', 'core.fsmonitor=false', '-c', 'core.hooksPath=' + os.devnull, '-c', 'core.pager=cat',
+               '-c', 'diff.external=')
+_NO_DRIVERS = {'diff': ('--no-ext-diff', '--no-textconv'), 'show': ('--no-ext-diff', '--no-textconv'),
+               'log': ('--no-ext-diff', '--no-textconv'), 'grep': ('--no-textconv',)}
+
+
+def git_argv(exe: str, repo: str, *args: str) -> List[str]:
+    """
+    The command line for git in a work directory an agent has written, with every setting of its
+    own that runs a program switched off (CR31). Its .git/config could set core.fsmonitor, a clean
+    or smudge filter, a textconv or external diff, and a hook in .git/hooks, each run by the
+    `diff`, `ls-files`, `checkout` and `grep` the graders use -- in a grade that runs none of the
+    agent's code (`ipandora eval code DIR --base ...`), on the grader's own machine. `-c` on the
+    command line wins over the repository's config; the settings it names are cleared, the hooks
+    looked for in a directory that does not exist.
+    """
+    _off = list(_ALWAYS_OFF)
+    try:
+        # bandit B603: a fixed argument list with the git found on PATH; reading config runs nothing
+        _listed = subprocess.run([exe, '-C', repo, '-c', 'core.fsmonitor=false', 'config', '--local',  # nosec B603
+                                  '--includes', '--null', '--list'], capture_output=True, text=True, timeout=30)
+        _names = [_e.split('\n', 1)[0] for _e in _listed.stdout.split('\0')] if _listed.returncode == 0 else []
+    except (OSError, subprocess.SubprocessError):
+        _names = []
+    for _name in sorted(set(_names)):
+        if RUNS_A_COMMAND.match(_name) and _name.lower() not in ('core.fsmonitor', 'core.hookspath', 'core.pager',
+                                                                 'diff.external'):
+            _off += ['-c', '{}='.format(_name)]
+    _sub = list(args[:1]) + list(_NO_DRIVERS.get(args[0], ())) + list(args[1:]) if args else []
+    return [exe, '-C', repo, *_off, *_sub]
+
+
 def _git(repo: str, *args: str) -> str:
     _exe = shutil.which('git')
     if not _exe:
         raise RuntimeError('git is not installed: changes() reads the work directory with git')
     try:
         # bandit B603: a fixed argument list with the git found on PATH; no shell
-        _done = subprocess.run([_exe, '-C', repo, *args], capture_output=True, text=True,  # nosec B603
+        _done = subprocess.run(git_argv(_exe, repo, *args), capture_output=True, text=True,  # nosec B603
                                timeout=60)
     except subprocess.TimeoutExpired:
         raise RuntimeError('git {} did not answer in 60s in {}'.format(' '.join(args), repo)) from None
