@@ -120,8 +120,14 @@ def test_a_run_in_a_web_view(tmp_path, monkeypatch, page):
     def _why(_name):
         # what a crash verdict rests on: the reports' processes, and the device log around them
         _log = next((_a.get('text', '') for _a in _by[_name].artifacts if _a['kind'] == 'device-log'), '')
-        return '{}\n--- {} failed with:\n{}\n--- app events: {}\n--- device log:\n{}'.format(
-            _verdicts[_name].reason, _name, _by[_name].message, _by[_name].app_events, _log[-6000:])
+        _reports = []
+        for _a in _by[_name].artifacts:
+            if _a['kind'] == 'crash-report':
+                with open(_a['path'], encoding='utf-8') as _f:
+                    _reports.append(_f.read()[:3000])
+        return '{}\n--- {} failed with:\n{}\n--- app events: {}\n--- crash reports:\n{}\n--- device log:\n{}'.format(
+            _verdicts[_name].reason, _name, _by[_name].message, _by[_name].app_events, '\n'.join(_reports),
+            _log[-6000:])
     assert set(_verdicts) == {'test_a_stale_selector_in_the_page', 'test_an_element_gone_from_the_page'}, {
         _k: _v.reason for _k, _v in _verdicts.items()}
     assert (_verdicts['test_a_stale_selector_in_the_page'].category,

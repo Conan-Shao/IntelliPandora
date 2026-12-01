@@ -68,12 +68,11 @@ HANG_IPS = json.dumps({'app_name': 'Shop', 'bundleID': BUNDLE, 'bug_type': '309'
                     'indicator': 'scene-update watchdog transgression'},
 })
 
-GUARD_IPS = json.dumps({'app_name': 'Shop', 'bundleID': BUNDLE, 'bug_type': '309'}) + '\n' + json.dumps({
-    'procName': 'Shop', 'pid': 0,
+GUARD_IPS = json.dumps({'app_name': 'MobileSafari', 'bundleID': BUNDLE, 'bug_type': '309'}) + '\n' + json.dumps({
+    'procName': 'MobileSafari', 'pid': 4242,
     'exception': {'type': 'EXC_GUARD', 'subtype': 'GUARD_TYPE_MACH_PORT'},
-    'termination': {'namespace': 'GUARD', 'code': 2305843035917058050},
 })
-"""What Safari left on the simulator when it was ended between cases (first CI run, M6d); pid set per report."""
+"""An EXC_GUARD report, as Safari on the simulator wrote while the page went on working (M6d on CI)."""
 
 CRASH_TEXT = '''Incident Identifier: 0D3B
 Process:             Shop [4242]
@@ -128,12 +127,6 @@ class FakeDriver(WebDriver):
         self.caps = {'platformName': 'iOS', 'udid': UDID}
         self.broken = set()
         """Commands that fail, to check each piece of evidence is taken on its own."""
-        self.app_pid = 4242
-        """The app's process: in front from the start; 0 once terminated; a new pid at each launch."""
-        self.launches = 0
-        self.guard_on_terminate = False
-        """Ending the app leaves a crash report -- written late, after the next case's logs were emptied."""
-        self._late = []
         DRIVERS.append(self)
 
     @property
@@ -176,22 +169,9 @@ class FakeDriver(WebDriver):
         if driver_command == Command.W3C_EXECUTE_SCRIPT:
             _script, _args = params.get('script'), (params.get('args') or [{}])
             if _script == 'mobile: activeAppInfo':
-                if not self.app_pid:
-                    return {'value': {'name': 'SpringBoard', 'pid': 60, 'bundleId': 'com.apple.springboard'}}
-                return {'value': {'name': 'Shop', 'pid': self.app_pid, 'bundleId': BUNDLE}}
+                return {'value': {'name': 'Shop', 'pid': 4242, 'bundleId': BUNDLE}}
             _app = (_args[0] or {}).get('bundleId') or (_args[0] or {}).get('appId')
-            _verb = _script.split(': ', 1)[-1]
-            self.calls.append((_verb, _app))
-            if _verb == 'terminateApp' and self.app_pid and _app == BUNDLE:
-                if self.guard_on_terminate:
-                    self._late.append(GUARD_IPS.replace('"pid": 0', '"pid": {}'.format(self.app_pid)))
-                self.app_pid = 0
-            elif _verb in ('activateApp', 'launchApp') and not self.app_pid and _app == BUNDLE:
-                self.launches += 1
-                self.app_pid = 4242 + self.launches
-                # the report of the process ended before arrives now: after the case's logs were emptied
-                self.logs['crashlog'].extend(self._late)
-                self._late = []
+            self.calls.append((_script.split(': ', 1)[-1], _app))
             return {'value': True}
         if driver_command == Command.QUIT:
             self.calls.append(('quit',))
