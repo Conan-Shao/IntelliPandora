@@ -24,9 +24,12 @@ import zipfile
 
 PINNED = {
     # major: (chromedriver version, sha256 of the linux64 zip)
+    113: ('113.0.5672.63', '126151e17b5e42a39d6945f1df2b675d08ad2c79b469a84ecca3aa32f9b9a127'),
 }
 """chromedriver for each WebView major version CI has met. A new one: the version from
-`latest-versions-per-milestone.json` of Chrome for Testing, and the zip's sha256 computed once."""
+`latest-versions-per-milestone.json` of Chrome for Testing (before 115, LATEST_RELEASE_<major> of the
+old site), and the zip's sha256 computed once and checked against the storage's own MD5 (x-goog-hash).
+113: the android-34 google_apis image's WebView 113.0.5672.136 (2026-12-01)."""
 
 CFT = 'https://storage.googleapis.com/chrome-for-testing-public/{v}/linux64/chromedriver-linux64.zip'
 LEGACY = 'https://chromedriver.storage.googleapis.com/{v}/chromedriver_linux64.zip'
