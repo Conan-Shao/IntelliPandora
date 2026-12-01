@@ -4,7 +4,7 @@
   "description": "Appium server and its XCUITest driver for the iOS acceptance job only (test/testios); not part of the framework, not installed for users. Admitted in docs/security/components.md.",
   "license": "Apache-2.0",
   "dependencies": {
-    "appium": "3.9.0",
-    "appium-xcuitest-driver": "12.22.8"
+    "appium": "4.0.0",
+    "appium-xcuitest-driver": "13.1.1"
   }
 }
