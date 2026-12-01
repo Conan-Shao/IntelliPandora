@@ -9,8 +9,14 @@ set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 out=${1:?usage: build.sh OUT.apk}
 sdk=${ANDROID_HOME:?ANDROID_HOME is not set}
-tools=$(ls -d "$sdk"/build-tools/* | sort -V | tail -n 1)
-jar=$(ls -d "$sdk"/platforms/android-* | sort -V | tail -n 1)/android.jar
+# the newest release build tools, no preview; the platform the manifest targets (34) when the
+# runner has it, else the newest release one -- the first run here took android-37.2-beta3
+tools=$(ls -d "$sdk"/build-tools/* | grep -E '/[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1)
+platform="$sdk/platforms/android-34"
+if [ ! -f "$platform/android.jar" ]; then
+  platform=$(ls -d "$sdk"/platforms/android-* | grep -E '/android-[0-9]+$' | sort -V | tail -n 1)
+fi
+jar="$platform/android.jar"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
