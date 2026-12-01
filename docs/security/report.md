@@ -5,7 +5,7 @@
 >
 > 组件如何准入见 [`docs/design/decisions/15`](../design/decisions/15-第三方组件安全准入与漏洞扫描.md)，已准入的组件见 [组件登记表](components.md)，已登记的漏洞例外见 [例外登记](exceptions.md)。
 
-状态日期：2026-11-24
+状态日期：2026-12-01
 
 ## 结论
 
@@ -15,20 +15,22 @@
 | 依赖漏洞 | `requirements/ci-noai.txt`：框架 + 可选组 android、grpc、ios、kafka、mcp、parallel、test、visual、web，不含 AI 组 | 通过：73 个包，0 个已知漏洞 |
 | 依赖漏洞 | `requirements/tools.txt`：构建与工具链（不安装到用户环境） | 通过：69 个包，0 个已知漏洞 |
 | 依赖漏洞 | `requirements/bench.txt`：Android 对比作业专用：框架的 android 组 + Appium 客户端（不安装到用户环境） | 通过：40 个包，0 个已知漏洞 |
-| 依赖漏洞 | `bench/android/package-lock.json`：Android 对比作业专用：Appium 服务端与 UiAutomator2 驱动（npm，不安装到用户环境） | 通过：286 个包，2 个已知漏洞（均已登记例外） |
-| 依赖漏洞 | `bench/ios/package-lock.json`：iOS 验收作业专用：Appium 服务端与 XCUITest 驱动（npm，不安装到用户环境） | 通过：294 个包，2 个已知漏洞（均已登记例外） |
+| 依赖漏洞 | `bench/android/package-lock.json`：Android 对比作业专用：Appium 服务端与 UiAutomator2 驱动（npm，不安装到用户环境） | 通过：286 个包，3 个已知漏洞（均已登记例外） |
+| 依赖漏洞 | `bench/ios/package-lock.json`：iOS 验收作业专用：Appium 服务端与 XCUITest 驱动（npm，不安装到用户环境） | 通过：294 个包，3 个已知漏洞（均已登记例外） |
 | 自身代码 | `src/`，bandit 静态扫描 | 通过：0 个未处理问题，35 处经评估标注（理由见下） |
 | 许可证 | 运行环境 133 个分发包、工具链与对比作业 109 个（含间接依赖） | 通过：其余在白名单内，text-unidecode 经人工审查（见下） |
 | npm 锁文件 | 306 个包（含间接依赖）：哈希、来源、许可证 | 通过：全部来自 npm 官方仓库、带 sha512；许可证在白名单内，BlueOak-1.0.0、CC-BY-3.0、MIT or GPL-2.0、WTFPL 经人工审查（见下） |
 | 组件登记 | 39 个直接依赖与 CI 动作 | 通过：与代码声明一致 |
-| 漏洞例外 | 例外登记表 | 通过：2 条 |
+| 漏洞例外 | 例外登记表 | 通过：3 条 |
 
 ## 漏洞明细
 
 | 编号 | 组件 | 版本 | 修复版本 | 锁文件 | 处理 |
 |---|---|---|---|---|---|
-| GHSA-3g3m-2fjr-6pw4 | glob | 13.0.6 | 不在 >=9.0.0 <=14.0.1 内的版本 | `bench/android/package-lock.json` | 已登记例外，2026-12-07 到期：只在 Android 对比作业（`android-bench.yml`）和 iOS 验收作业里用到，不随框架分发。2026-11-24 起 `bench/ios` 也用同样的理由：XCUITest 驱动 12.x 打包的是同一版本，要等它出新版。漏洞是传入的 AbortSignal 超时后遍历不停；Appium 只用自己代码里写死的模式查找本机文件，不接收外部模式，也不在 CI 上以不可信输入调用。驱动包内那一份是打包进去的，覆盖不到，要等 8.x 出新版。2026-11-07 评估 |
-| GHSA-3g3m-2fjr-6pw4 | glob | 13.0.6 | 不在 >=9.0.0 <=14.0.1 内的版本 | `bench/ios/package-lock.json` | 已登记例外，2026-12-07 到期：只在 Android 对比作业（`android-bench.yml`）和 iOS 验收作业里用到，不随框架分发。2026-11-24 起 `bench/ios` 也用同样的理由：XCUITest 驱动 12.x 打包的是同一版本，要等它出新版。漏洞是传入的 AbortSignal 超时后遍历不停；Appium 只用自己代码里写死的模式查找本机文件，不接收外部模式，也不在 CI 上以不可信输入调用。驱动包内那一份是打包进去的，覆盖不到，要等 8.x 出新版。2026-11-07 评估 |
+| GHSA-3g3m-2fjr-6pw4 | glob | 13.0.6 | 不在 >=9.0.0 <13.0.7 内的版本 | `bench/android/package-lock.json` | 已登记例外，2026-12-07 到期：只在 Android 对比作业（`android-bench.yml`）和 iOS 验收作业里用到，不随框架分发。2026-11-24 起 `bench/ios` 也用同样的理由：XCUITest 驱动 12.x 打包的是同一版本，要等它出新版。漏洞是传入的 AbortSignal 超时后遍历不停；Appium 只用自己代码里写死的模式查找本机文件，不接收外部模式，也不在 CI 上以不可信输入调用。驱动包内那一份是打包进去的，覆盖不到，要等 8.x 出新版。2026-11-07 评估 |
+| GHSA-3g3m-2fjr-6pw4 | glob | 13.0.6 | 不在 >=9.0.0 <13.0.7 内的版本 | `bench/ios/package-lock.json` | 已登记例外，2026-12-07 到期：只在 Android 对比作业（`android-bench.yml`）和 iOS 验收作业里用到，不随框架分发。2026-11-24 起 `bench/ios` 也用同样的理由：XCUITest 驱动 12.x 打包的是同一版本，要等它出新版。漏洞是传入的 AbortSignal 超时后遍历不停；Appium 只用自己代码里写死的模式查找本机文件，不接收外部模式，也不在 CI 上以不可信输入调用。驱动包内那一份是打包进去的，覆盖不到，要等 8.x 出新版。2026-11-07 评估 |
+| GHSA-qxr8-q827-836c | glob | 13.0.6 | 不在 >=13.0.5 <=14.0.5 内的版本 | `bench/android/package-lock.json` | 已登记例外，2026-12-07 到期：2026-12-01 公告，影响 13.0.5 至 14.0.5，修复版 14.0.6 当天发布；驱动包内打包的那一份覆盖不到。漏洞是 `ignore` 参数里的模式没有花括号展开上限，攻击者能控制 ignore 模式时可耗尽 CPU。Appium 和驱动传给 glob 的 ignore 模式都写死在它们自己的代码里，不来自请求；服务只监听 `127.0.0.1`，存活于一次 CI 作业，只接收我们自己脚本的命令。Appium 4 一线的 `@appium/support` 8.x 不再依赖 glob，升级后这一条和 GHSA-3g3m-2fjr-6pw4 一起删除。2026-12-01 评估 |
+| GHSA-qxr8-q827-836c | glob | 13.0.6 | 不在 >=13.0.5 <=14.0.5 内的版本 | `bench/ios/package-lock.json` | 已登记例外，2026-12-07 到期：2026-12-01 公告，影响 13.0.5 至 14.0.5，修复版 14.0.6 当天发布；驱动包内打包的那一份覆盖不到。漏洞是 `ignore` 参数里的模式没有花括号展开上限，攻击者能控制 ignore 模式时可耗尽 CPU。Appium 和驱动传给 glob 的 ignore 模式都写死在它们自己的代码里，不来自请求；服务只监听 `127.0.0.1`，存活于一次 CI 作业，只接收我们自己脚本的命令。Appium 4 一线的 `@appium/support` 8.x 不再依赖 glob，升级后这一条和 GHSA-3g3m-2fjr-6pw4 一起删除。2026-12-01 评估 |
 | GHSA-g3hv-75wg-m249 | minimatch | 10.2.6 | 不在 >=7.0.0 <11.0.1 内的版本 | `bench/android/package-lock.json` | 已登记例外，2026-12-07 到期：同上。拒绝服务要攻击者能控制匹配模式；Appium 服务只监听 `127.0.0.1`，存活于一次 CI 作业，只接收我们自己脚本的命令。2026-11-07 评估 |
 | GHSA-g3hv-75wg-m249 | minimatch | 10.2.6 | 不在 >=7.0.0 <11.0.1 内的版本 | `bench/ios/package-lock.json` | 已登记例外，2026-12-07 到期：同上。拒绝服务要攻击者能控制匹配模式；Appium 服务只监听 `127.0.0.1`，存活于一次 CI 作业，只接收我们自己脚本的命令。2026-11-07 评估 |
 
