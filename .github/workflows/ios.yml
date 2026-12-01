@@ -51,7 +51,7 @@ jobs:
           (cd bench/ios && npm ci --omit=optional --ignore-scripts --no-audit --no-fund)
           (cd bench/ios && APPIUM_HOME="$PWD" npx --no-install appium driver list --installed)
 
-      # The newest iPhone on the newest iOS runtime the image has.
+      # An iPhone on the newest iOS runtime the image has (the last one simctl lists for it).
       - name: Boot a simulator
         run: |
           udid=$(xcrun simctl list devices available -j | python3 -c '
