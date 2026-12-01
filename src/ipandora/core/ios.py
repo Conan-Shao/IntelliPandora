@@ -316,8 +316,9 @@ def _uncaught(texts: List[str]) -> str:
 def crash_events(reports: List[str], bundle_id: str, ended: Iterable[str] = ()) -> List[Dict[str, str]]:
     """
     Crashes and watchdog kills of `bundle_id` in crash reports, .ips (JSON) or
-    the older text form: {'kind': crash|hang, 'package', 'detail'} -- the
-    uncaught exception's reason, or the exception type and signal. Another
+    the older text form: {'kind': crash|hang, 'package', 'detail', 'pid'} --
+    the uncaught exception's reason, or the exception type and signal; the
+    process id when the report names it. Another
     app's report is not this case's evidence, and neither is the report of a
     process in `ended`, one ended on purpose -- by the framework between
     cases, or by the test with `terminate_app`: on the simulator, Safari
@@ -333,7 +334,8 @@ def crash_events(reports: List[str], bundle_id: str, ended: Iterable[str] = ()) 
             _id = _header.get('bundleID') or (_body.get('bundleInfo') or {}).get('CFBundleIdentifier')
             if not bundle_id or _id != bundle_id:
                 continue
-            if str(_body.get('pid', '')) in _ended:
+            _pid = str(_body.get('pid', ''))
+            if _pid in _ended:
                 continue
             _termination = _body.get('termination') or {}
             _exception = _body.get('exception') or {}
@@ -344,19 +346,22 @@ def crash_events(reports: List[str], bundle_id: str, ended: Iterable[str] = ()) 
                 str(_x) for _x in (_exception.get('type'), _exception.get('signal')) if _x)
             if _hang and not _detail:
                 _detail = str(_termination.get('indicator') or 'watchdog')
-            _out.append({'kind': HANG if _hang else CRASH, 'package': bundle_id, 'detail': _detail})
+            _out.append(dict({'kind': HANG if _hang else CRASH, 'package': bundle_id, 'detail': _detail},
+                             **({'pid': _pid} if _pid else {})))
             continue
         _m = re.search(r'^(?:Identifier|Bundle Identifier):\s*(\S+)', _report or '', re.M)
         if not bundle_id or not _m or _m.group(1) != bundle_id:
             continue
-        _pid = re.search(r'^Process:\s*.*\[(\d+)\]\s*$', _report, re.M)
-        if _pid and _pid.group(1) in _ended:
+        _m = re.search(r'^Process:\s*.*\[(\d+)\]\s*$', _report, re.M)
+        _pid = _m.group(1) if _m else ''
+        if _pid in _ended:
             continue
         _hang = '8badf00d' in (_report or '').lower()
         _type = re.search(r'^Exception Type:\s*(.+)$', _report, re.M)
         _detail = _uncaught([_report]) if 'Terminating app due to uncaught exception' in _report \
             else (_type.group(1).strip() if _type else '')
-        _out.append({'kind': HANG if _hang else CRASH, 'package': bundle_id, 'detail': _detail})
+        _out.append(dict({'kind': HANG if _hang else CRASH, 'package': bundle_id, 'detail': _detail},
+                         **({'pid': _pid} if _pid else {})))
     return _out
 
 

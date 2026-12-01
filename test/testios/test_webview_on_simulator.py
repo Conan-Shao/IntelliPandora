@@ -118,7 +118,10 @@ def test_a_run_in_a_web_view(tmp_path, monkeypatch, page):
     _verdicts = {_f.nodeid.split('::')[-1]: _f for _f in triage(_result).findings}
 
     def _why(_name):
-        return '{}\n--- {} failed with:\n{}'.format(_verdicts[_name].reason, _name, _by[_name].message)
+        # what a crash verdict rests on: the reports' processes, and the device log around them
+        _log = next((_a.get('text', '') for _a in _by[_name].artifacts if _a['kind'] == 'device-log'), '')
+        return '{}\n--- {} failed with:\n{}\n--- app events: {}\n--- device log:\n{}'.format(
+            _verdicts[_name].reason, _name, _by[_name].message, _by[_name].app_events, _log[-6000:])
     assert set(_verdicts) == {'test_a_stale_selector_in_the_page', 'test_an_element_gone_from_the_page'}, {
         _k: _v.reason for _k, _v in _verdicts.items()}
     assert (_verdicts['test_a_stale_selector_in_the_page'].category,

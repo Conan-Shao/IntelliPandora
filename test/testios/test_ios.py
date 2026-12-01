@@ -46,7 +46,8 @@ class TestTheCrashReports:
     def test_an_uncaught_exception(self):
         assert ios.crash_events([CRASH_IPS], BUNDLE) == [{
             'kind': 'crash', 'package': BUNDLE,
-            'detail': 'NSInvalidArgumentException: -[Cart total]: unrecognized selector sent to instance 0x6000'}]
+            'detail': 'NSInvalidArgumentException: -[Cart total]: unrecognized selector sent to instance 0x6000',
+            'pid': '4242'}]
 
     def test_the_watchdog_killing_a_hung_app(self):
         assert ios.crash_events([HANG_IPS], BUNDLE) == [
@@ -56,7 +57,7 @@ class TestTheCrashReports:
 
     def test_the_older_text_form(self):
         assert ios.crash_events([CRASH_TEXT], BUNDLE) == [
-            {'kind': 'crash', 'package': BUNDLE, 'detail': 'EXC_BAD_ACCESS (SIGSEGV)'}]
+            {'kind': 'crash', 'package': BUNDLE, 'detail': 'EXC_BAD_ACCESS (SIGSEGV)', 'pid': '4242'}]
         _uncaught = CRASH_TEXT + ("Application Specific Information:\n*** Terminating app due to uncaught exception "
                                   "'NSRangeException', reason: 'index 3 beyond bounds'\n")
         assert ios.crash_events([_uncaught], BUNDLE)[0]['detail'] == 'NSRangeException: index 3 beyond bounds'

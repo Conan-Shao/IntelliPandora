@@ -37,7 +37,9 @@ SETTINGS = 'com.android.settings'
 
 
 def _on_screen(android):
-    assert android(packageName=SETTINGS).wait(timeout=30), 'Settings did not come up'
+    # what is in front instead -- the launcher, a "not responding" dialog -- says why it did not
+    assert android(packageName=SETTINGS).wait(timeout=30), 'Settings did not come up; in front: {}'.format(
+        android.app_current())
     return ET.fromstring(android.dump_hierarchy())
 
 
