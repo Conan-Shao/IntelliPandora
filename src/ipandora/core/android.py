@@ -281,10 +281,16 @@ def same_name(hierarchy_xml: str, names: List[str]) -> List[Dict[str, str]]:
     return _found
 
 
-def diagnose(selector_text: str, names: List[str], hierarchy_xml: str) -> Dict[str, Any]:
-    """A selector found nothing: a widget of that name on screen (stale selector), or not (unknown)."""
-    _found = same_name(hierarchy_xml, names)
+def diagnose(selector_text: str, names: List[str], hierarchy_xml: Optional[str]) -> Dict[str, Any]:
+    """
+    A selector found nothing: a widget of that name on screen (stale selector), or not (unknown).
+    `hierarchy_xml` None: the tree could not be dumped -- unknown and unchecked, not "no such widget" (CR30).
+    """
     _entry: Dict[str, Any] = {'selector': selector_text, 'platform': PLATFORM, 'names': list(names)}
+    if hierarchy_xml is None:
+        _entry.update(verdict=UNKNOWN, unchecked=True)
+        return _entry
+    _found = same_name(hierarchy_xml, names)
     if _found:
         _entry.update(verdict=STALE, identity={'role': _found[0]['role'], 'name': _found[0]['name']},
                       found=len(_found))
@@ -301,7 +307,7 @@ def _record_not_found(selector_text: str, names: List[str]) -> None:
     try:
         _xml = _session.device.dump_hierarchy()
     except Exception:  # noqa: BLE001 -- the diagnosis must never replace the real failure
-        _xml = ''
+        _xml = None
     _evidence.locator_failures.append(diagnose(selector_text, names, _xml))
 
 
@@ -435,7 +441,7 @@ def keep_evidence(nodeid: str, failure: str = '') -> List[Dict[str, Any]]:
         _out.append({'kind': 'screenshot', 'path': os.path.abspath(_base + '.png'), 'group': _s.serial})
     except Exception as exc:  # noqa: BLE001 -- evidence must never break the run
         _log.debug('no screenshot of %s: %s', nodeid, exc)
-    _xml = ''
+    _xml = None
     try:
         _xml = _s.device.dump_hierarchy()
         with open(_base + '.xml', 'w', encoding='utf-8') as _f:

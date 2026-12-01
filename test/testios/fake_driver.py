@@ -10,6 +10,8 @@ import base64
 import json
 
 from appium.webdriver.locator_converter import AppiumLocatorConverter
+from appium.webdriver.mobilecommand import MobileCommand
+from appium.webdriver.switch_to import MobileSwitchTo
 from appium.webdriver.webdriver import WebDriver
 from appium.webdriver.webelement import WebElement
 from selenium.common.exceptions import NoSuchElementException
@@ -27,6 +29,24 @@ PAGE_SOURCE = '''<?xml version="1.0" encoding="UTF-8"?>
     </XCUIElementTypeWindow>
   </XCUIElementTypeApplication>
 </AppiumAUT>'''
+
+WEBVIEW = 'WEBVIEW_4242.1'
+
+PAGE_HTML = '''<!doctype html>
+<html><head><title>Cart</title><script>var Login = 1;</script></head>
+<body>
+  <h1 id="cart-title">Your cart</h1>
+  <button id="pay-now" data-testid="pay" aria-label="Pay">Pay now</button>
+  <a href="/checkout">Checkout</a>
+  <input name="coupon" placeholder="Coupon code">
+</body></html>'''
+
+CONSOLE = [
+    '{"source": "javascript", "level": "log", "text": "cart loaded", "type": "log"}',
+    '{"source": "javascript", "level": "error", "text": "Uncaught TypeError: price is undefined", '
+    '"url": "https://shop.example/app.js", "line": 42}',
+    '{"source": "network", "level": "warning", "text": "Failed to load resource: 404", "url": "https://shop.example/x.png"}',
+]
 
 SYSLOG = [
     'Nov 24 12:00:01 sim Shop[4242] <Notice>: viewDidLoad token=abc',
@@ -47,6 +67,12 @@ HANG_IPS = json.dumps({'app_name': 'Shop', 'bundleID': BUNDLE, 'bug_type': '309'
     'termination': {'namespace': 'FRONTBOARD', 'code': 0x8BADF00D,
                     'indicator': 'scene-update watchdog transgression'},
 })
+
+GUARD_IPS = json.dumps({'app_name': 'MobileSafari', 'bundleID': BUNDLE, 'bug_type': '309'}) + '\n' + json.dumps({
+    'procName': 'MobileSafari', 'pid': 4242,
+    'exception': {'type': 'EXC_GUARD', 'subtype': 'GUARD_TYPE_MACH_PORT'},
+})
+"""An EXC_GUARD report, as Safari on the simulator wrote while the page went on working (M6d on CI)."""
 
 CRASH_TEXT = '''Incident Identifier: 0D3B
 Process:             Shop [4242]
@@ -70,9 +96,16 @@ DRIVERS = []
 
 
 class FakeDriver(WebDriver):
-    """Elements named in `present` (by their locator value) are found; nothing else is."""
+    """
+    Elements named in `present` (by their locator value) are found; nothing
+    else is. In the web view (`WEBVIEW`), `present_web` and the page's HTML
+    take their place, as a real web context's page_source is its HTML. A
+    session started with `browserName: Safari` starts in the web view.
+    """
 
-    def __init__(self, server='http://127.0.0.1:4723', options=None, present=('title', 'sign_in')):
+    def __init__(self, server='http://127.0.0.1:4723', options=None, present=('title', 'sign_in'),
+                 present_web=('#cart-title',)):
+        _caps = options.to_capabilities() if options is not None else {}
         # no super().__init__(): it would connect to a server
         self.locator_converter = AppiumLocatorConverter()
         self._web_element_cls = WebElement
@@ -84,8 +117,13 @@ class FakeDriver(WebDriver):
         self.command_executor = _Executor(self.calls)
         self.server, self.options = server, options
         self.present = set(present)
+        self.present_web = set(present_web)
         self.source = PAGE_SOURCE
-        self.logs = {'syslog': [], 'crashlog': []}
+        self.html = PAGE_HTML
+        # a Safari session (`browserName`) is in the page from the start
+        self.in_context = WEBVIEW if _caps.get('browserName') == 'Safari' else 'NATIVE_APP'
+        self._switch_to = MobileSwitchTo(self)
+        self.logs = {'syslog': [], 'crashlog': [], 'safariConsole': []}
         self.caps = {'platformName': 'iOS', 'udid': UDID}
         self.broken = set()
         """Commands that fail, to check each piece of evidence is taken on its own."""
@@ -102,17 +140,26 @@ class FakeDriver(WebDriver):
         params = params or {}
         if driver_command in self.broken:
             raise RuntimeError('{} failed on the stand-in'.format(driver_command))
+        _present = self.present if self.in_context == 'NATIVE_APP' else self.present_web
+        if driver_command == MobileCommand.GET_CURRENT_CONTEXT:
+            return {'value': self.in_context}
+        if driver_command == MobileCommand.CONTEXTS:
+            return {'value': ['NATIVE_APP', WEBVIEW]}
+        if driver_command == MobileCommand.SWITCH_TO_CONTEXT:
+            self.calls.append(('context', params.get('name')))
+            self.in_context = params.get('name') or 'NATIVE_APP'
+            return {'value': None}
         if driver_command in (Command.FIND_ELEMENT, Command.FIND_CHILD_ELEMENT):
             self.calls.append(('find', params.get('using'), params.get('value')))
-            if params.get('value') in self.present:
+            if params.get('value') in _present:
                 return {'value': WebElement(self, 'el-{}'.format(params['value']))}
             raise NoSuchElementException('An element could not be located on the page using the given '
                                          'search parameters.')
         if driver_command in (Command.FIND_ELEMENTS, Command.FIND_CHILD_ELEMENTS):
             self.calls.append(('finds', params.get('using'), params.get('value')))
-            return {'value': [WebElement(self, 'el-x')] if params.get('value') in self.present else []}
+            return {'value': [WebElement(self, 'el-x')] if params.get('value') in _present else []}
         if driver_command == Command.GET_PAGE_SOURCE:
-            return {'value': self.source}
+            return {'value': self.source if self.in_context == 'NATIVE_APP' else self.html}
         if driver_command == Command.SCREENSHOT:
             return {'value': base64.b64encode(b'\x89PNG fake').decode('ascii')}
         if driver_command == Command.GET_LOG:

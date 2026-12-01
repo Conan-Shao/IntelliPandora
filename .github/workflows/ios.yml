@@ -86,7 +86,7 @@ jobs:
       - name: Acceptance on the simulator
         env:
           IPANDORA_REQUIRE_SIMULATOR: '1'
-        run: pytest test/testios/test_on_simulator.py -v
+        run: pytest test/testios/test_on_simulator.py test/testios/test_webview_on_simulator.py -v
 
       - name: What the Appium server said
         if: failure()
