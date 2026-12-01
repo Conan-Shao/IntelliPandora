@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The hybrid app CI's emulator acceptance drives (test/testandroid/test_webview_on_emulator.py):
+     one activity, one WebView, the page the intent names. Built by build.sh from the SDK's own tools. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="org.ipandora.webview">
+    <uses-sdk android:minSdkVersion="24" android:targetSdkVersion="34" />
+    <uses-permission android:name="android.permission.INTERNET" />
+    <application android:label="ipandora WebView" android:usesCleartextTraffic="true">
+        <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTop">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

@@ -17,10 +17,11 @@ uiautomator2 带来 adbutils，adbutils 的 wheel 里自带 `adb`；也会用 PA
 ```yaml
 android:
   serial: emulator-5554          # 不写：用 $ANDROID_SERIAL；都没有：连着的那一台
-  package: com.example.shop      # 被测 App 的包名
+  package: com.example.shop      # 被测 App 的包名（测手机 Chrome 里的网站时换成 browser: Chrome，见下文）
   app_path: build/shop.apk       # 可选：每次会话开始时装一次，相对项目根目录
   clear_data: false              # true：每条用例前 pm clear，从干净的数据开始
   keep_app: false                # true：用例结束后不停 App
+  chromedriver: tools/chromedriver  # 可选：测 App 内的 H5 时用，版本要和设备上的 WebView 对上（见下文）
 ```
 
 ## 写用例
@@ -36,6 +37,62 @@ def test_login(android):
 - 需要会话范围的设备（比如在 fixture 里先登录一次），用 `android_device`：它不启动、不停止 App，也不加锁。
 - `android(...)`、`android.xpath(...)`、`android.swipe(...)` 等都是 uiautomator2 自己的接口，框架不包一层。
 - fixture 叫 `android` 而不是 `device`：pytest-playwright 已经有一个叫 `device` 的 fixture（浏览器的设备模拟），同名会让 Web 用例全部出错。
+
+## App 内的 H5 页面
+
+uiautomator2 看得到 WebView 里显示的文字，按文字点击照常能用；要用 CSS 选择器、看页面 HTML 和 JavaScript 控制台，就切进网页。`android_webview` 给出一个函数，调用时用 chromedriver 接上正在运行的 App 里的 WebView，返回 Selenium 自己的 WebDriver：
+
+```python
+from selenium.webdriver.common.by import By
+
+
+def test_pay_in_the_cart_page(android, android_webview):
+    android(text='购物车').click()                     # 原生界面：uiautomator2
+    web = android_webview()                            # 等 WebView 出现，最多 30 秒
+    web.find_element(By.CSS_SELECTOR, '[data-testid="pay"]').click()
+    assert android(text='支付成功').wait(timeout=10)   # 回到原生界面，照常用 android
+```
+
+- **chromedriver 要自己准备**，写在 `android.chromedriver`（或环境变量 `CHROMEDRIVER`），相对路径从项目根目录算。它的大版本要和设备上 WebView 的大版本一致：`adb shell dumpsys package com.google.android.webview | grep versionName` 看 WebView 版本，到 [Chrome for Testing](https://googlechromelabs.github.io/chrome-for-testing/) 下载对应版本的 chromedriver。框架总是把这个路径交给 Selenium，所以 Selenium 不会在运行时自己去下载驱动。没配就报错；版本对不上时 chromedriver 当场就会说，框架立刻报错并说明，不会等满超时。
+- **WebView 要能被调试**：App 的调试包里调用 `WebView.setWebContentsDebuggingEnabled(true)`。模拟器（userdebug 系统）上所有 WebView 本来就能调试。
+- **等多久、哪个进程**：`android_webview(timeout=60)` 等更久；WebView 不在 App 的主进程里时，用 `android_webview(process='com.example.shop:web')` 指明。
+- 用例结束时框架关掉这些网页会话。同一条用例可以接多次（比如换了一个网页）。
+
+用例失败时，每个接上的网页会话另外留下：
+
+| 证据 | 内容 |
+|---|---|
+| 网页的 HTML | 失败时网页的完整 HTML，路径写在报告里。原样保存、不脱敏：页面里内联的令牌会留在文件里，只作为私有制品保存 |
+| JavaScript 控制台 | 用例期间的浏览器日志（console 输出、未捕获的异常），错误和警告排在前面，凭据先脱敏，直接引用在报告里。最多 200 行 |
+
+在网页里查找落空（`find_element` 抛出 `NoSuchElementException`、`WebDriverWait` 超时，或者断言里写的 `find_elements` 是空的），在那个网页的 HTML 里按名字找：CSS 选择器里的 `#id` 和 `[name=...]`、`[aria-label=...]`、`[data-testid=...]` 这类属性值，`By.ID`、`By.NAME`、链接文字，XPath 里引号中的值。有同名元素判为定位写错，没有判为待确认，没取到 HTML 就说没取到。规则和 iOS 的 App 内 H5 完全一样。只有 `android_webview` 接上的会话会被记录，用例里别的 Selenium 驱动（比如桌面浏览器）不受影响。
+
+## 手机 Chrome 里的网站
+
+测手机网站本身（不是 App），把 `package` 换成 `browser: Chrome`，同样配上 `chromedriver`（版本对 Chrome 的版本）。这时 `android_webview()` 不是接上某个 App，而是新启动手机上的 Chrome：
+
+```yaml
+android:
+  serial: emulator-5554
+  browser: Chrome                 # 不和 package、app_path 一起写
+  chromedriver: tools/chromedriver
+```
+
+```python
+from selenium.webdriver.common.by import By
+
+
+def test_search(android_webview):
+    web = android_webview()       # 一个干净的 Chrome
+    web.get('https://shop.example/')
+    web.find_element(By.CSS_SELECTOR, 'input[name="q"]').send_keys('shoes')
+    assert web.find_elements(By.CSS_SELECTOR, '[data-testid="result"]')
+```
+
+- **每条用例一个干净的 Chrome**：chromedriver 启动 Chrome 时默认清掉它的应用数据，cookie、本地存储都不会从上一条用例带过来。
+- **证据和归因**和 App 内的 H5 一样，只是归因说的是"网站"而不是"App"。没有被测 App，Chrome 自己崩溃不算网站的缺陷；logcat 里的崩溃行照样留作证据。
+- `android` 照样可用：设备锁、截图和控件树都来自它，要操作 Chrome 自己的原生界面（权限弹窗之类）也用它。
+- 桌面浏览器里的手机模拟（[Web 自动化](web.md)）不等于手机上的 Chrome：输入法、视口、触摸、系统弹窗都可能不一样。要确认手机 Chrome 上的行为，用这里的写法。
 
 ## 设备一次只给一条用例
 

@@ -38,6 +38,17 @@ What the framework adds:
    the test's problem; none is -- "待确认", it may be gone, or the screen may
    not have got there.
 
+**H5 inside the app** (a WebView): uiautomator2 has no web context, so the
+`android_webview` fixture hands the test a function that attaches Selenium's
+own Chrome driver, through chromedriver, to the WebView of the running app
+(`android.chromedriver` names the binary, which must match the device's
+WebView version). From there the test uses Selenium as it is. A case that
+fails also keeps each attached page's HTML and JavaScript console, and a
+lookup made there that found nothing -- a CSS selector, an XPath, a link
+text -- is looked for by name in that HTML (core/webpage.py, as on iOS). The
+WebView must be debuggable: the app's debug build calls
+`WebView.setWebContentsDebuggingEnabled(true)`; on an emulator every WebView is.
+
 The fixture is `android`, not `device`: pytest-playwright already has a
 session fixture named `device` (the browser's device emulation), and taking
 the name broke every web case. `android_device` is the session's Device,
@@ -71,6 +82,14 @@ LOG_LINES = 300
 EMPTY_KEPT = 20
 """Empty lookups remembered per case."""
 
+KEYS = ('serial', 'package', 'app_path', 'clear_data', 'keep_app', 'chromedriver', 'browser')
+BROWSERS = {'Chrome': 'com.android.chrome'}
+"""What `android.browser` can name, and its package: a website in the phone's own browser."""
+WEBVIEW_TIMEOUT = 30.0
+"""Seconds android_webview's attach() waits for the app's WebView to come up."""
+MISMATCH = re.compile(r'only supports Chrome version|Current browser version is', re.I)
+"""chromedriver's words for a WebView of another version: no wait makes that attach."""
+
 NAME_KEYS = ('text', 'textContains', 'textStartsWith', 'description', 'descriptionContains',
              'descriptionStartsWith', 'resourceId')
 """Selector fields that name a widget, as a person would read it on screen or in the layout."""
@@ -96,10 +115,17 @@ def settings() -> Dict[str, Any]:
     from ipandora.common.dictutils import DictUtils
     _s = DictUtils.safe_get(Runtime.settings, 'android') or {}
     if not isinstance(_s, dict):
-        raise ValueError('`android` in the config is a mapping: serial, package, app_path, clear_data')
-    _unknown = sorted(set(_s) - {'serial', 'package', 'app_path', 'clear_data', 'keep_app'})
+        raise ValueError('`android` in the config is a mapping: {}'.format(', '.join(KEYS)))
+    _unknown = sorted(set(_s) - set(KEYS))
     if _unknown:
         raise ValueError('`android` in the config: unknown key(s) {}'.format(', '.join(_unknown)))
+    if _s.get('browser'):
+        if str(_s['browser']) not in BROWSERS:
+            raise ValueError('`android.browser`: {!r} -- chromedriver drives {} on Android'.format(
+                _s['browser'], ', '.join(BROWSERS)))
+        if _s.get('package') or _s.get('app_path'):
+            raise ValueError('`android.browser` tests a website in the phone\'s browser: leave out package and '
+                             'app_path, which name an app')
     return dict(_s)
 
 
@@ -117,6 +143,12 @@ class Session:
     pids: List[str] = field(default_factory=list)
     empty: List[Dict[str, Any]] = field(default_factory=list)
     """Lookups that came back empty during the case, latest last (at most EMPTY_KEPT): what an assert may be about."""
+    browser: str = ''
+    """A website in the phone's browser (`android.browser`), not an app: its package."""
+    web: List[Any] = field(default_factory=list)
+    """The app's WebViews the case attached to (android_webview), in order: Selenium drivers."""
+    missed_web: List[Dict[str, Any]] = field(default_factory=list)
+    """Lookups in those WebViews that found nothing, latest last (at most EMPTY_KEPT)."""
 
 
 def current() -> Optional[Session]:
@@ -164,8 +196,9 @@ def _pids(device, package: str) -> List[str]:
         return []
 
 
-def begin(device, serial: str, package: str, nodeid: str) -> Session:
-    _s = Session(device=device, serial=serial, package=package, nodeid=nodeid, since=_device_time(device),
+def begin(device, serial: str, package: str, nodeid: str, browser: str = '') -> Session:
+    _s = Session(device=device, serial=serial, package=package, nodeid=nodeid, browser=browser,
+                 since=_device_time(device),
                  pids=_pids(device, package))
     with _lock:
         _sessions[threading.get_ident()] = _s
@@ -337,6 +370,186 @@ def asserted_lookup(session: Session, failure: str) -> Optional[Dict[str, Any]]:
     return None
 
 
+# -- the app's WebView (H5) ------------------------------------------------------------------------
+
+def web_names(by: Any, value: Any) -> List[str]:
+    """What a Selenium locator in a page calls the element: an id or name, a link text, an attribute value."""
+    from ipandora.core.webpage import css_names
+    _by, _value = str(by or ''), value if isinstance(value, str) else ''
+    if not _value.strip():
+        return []
+    if _by in ('id', 'name', 'link text', 'partial link text'):
+        return [_value.strip()]
+    if _by == 'css selector':
+        return css_names(_value)
+    if _by == 'xpath':
+        return [_v for _q in re.findall(r'"([^"]+)"|\'([^\']+)\'', _value) for _v in _q if _v]
+    return []
+
+
+def _record_web_missed(view: Any, by: Any, value: Any) -> None:
+    """A lookup in an attached WebView that found nothing. The same lookup again -- a wait polling it -- replaces it."""
+    _s = current()
+    if _s is None:
+        return
+    _selector = '{}={}'.format(by, value)
+    if _s.missed_web and _s.missed_web[-1]['selector'] == _selector:
+        _s.missed_web.pop()
+    _s.missed_web.append({'selector': _selector, 'names': web_names(by, value),
+                          'view': next((_i for _i, _v in enumerate(_s.web) if _v is view), -1)})
+    del _s.missed_web[:-EMPTY_KEPT]
+
+
+_WEBVIEW_CLASS = None
+
+
+def webview_class():
+    """
+    Selenium's Chrome driver, for the app's WebView: its lookups that find
+    nothing are remembered for the verdict. A subclass, so a test's other
+    Selenium drivers -- a desktop browser -- are not touched.
+    """
+    global _WEBVIEW_CLASS
+    if _WEBVIEW_CLASS is None:
+        from selenium.common.exceptions import NoSuchElementException
+        from selenium.webdriver import Chrome
+        from selenium.webdriver.common.by import By
+
+        class WebView(Chrome):
+            def find_element(self, by=By.ID, value=None):
+                try:
+                    return super().find_element(by, value)
+                except NoSuchElementException:
+                    _record_web_missed(self, by, value)
+                    raise
+
+            def find_elements(self, by=By.ID, value=None):
+                _found = super().find_elements(by, value)
+                if not _found:
+                    _record_web_missed(self, by, value)
+                return _found
+        _WEBVIEW_CLASS = WebView
+    return _WEBVIEW_CLASS
+
+
+def webview_options(package: str, serial: str = '', process: str = '', browser: bool = False):
+    """
+    chromedriver's options for the WebView of `package`, already running on
+    `serial`, with its console kept. `browser`: `package` is the phone's
+    browser, which chromedriver starts afresh -- its data cleared, as
+    chromedriver does unless told to keep it: each case starts with no cookies.
+    """
+    from selenium.webdriver.chrome.options import Options
+    _o = Options()
+    _o.add_experimental_option('androidPackage', package)
+    if not browser:
+        _o.add_experimental_option('androidUseRunningApp', True)
+    if serial:
+        _o.add_experimental_option('androidDeviceSerial', serial)
+    if process:
+        _o.add_experimental_option('androidProcess', process)
+    _o.set_capability('goog:loggingPrefs', {'browser': 'ALL'})
+    return _o
+
+
+def _connect(chromedriver: str, options):
+    """A session of the given chromedriver -- named, so Selenium never downloads one -- on the WebView."""
+    from selenium.webdriver.chrome.service import Service
+    return webview_class()(service=Service(executable_path=chromedriver), options=options)
+
+
+def attach_webview(session: Session, chromedriver: str, timeout: float = WEBVIEW_TIMEOUT, process: str = ''):
+    """
+    Attach to the WebView of the session's app, waiting up to `timeout`
+    seconds for one to come up: the screen that shows it may still be
+    opening. The driver is the case's: evidence is taken from it, and it is
+    quit when the case ends.
+    """
+    from selenium.common.exceptions import NoSuchDriverException, WebDriverException
+    if not session.package and not session.browser:
+        raise ValueError('android_webview needs `android.package` (the app whose WebView to attach to) '
+                         'or `android.browser`')
+    _deadline = time.monotonic() + timeout
+    while True:
+        try:
+            _driver = _connect(chromedriver, webview_options(session.browser or session.package, session.serial,
+                                                             process, browser=bool(session.browser)))
+            break
+        except NoSuchDriverException as exc:
+            raise RuntimeError('chromedriver {} could not be started: {}'.format(chromedriver, exc)) from None
+        except WebDriverException as exc:
+            # a chromedriver of another version than the WebView will never attach: say so now, rather than
+            # wait out the timeout on every case and point at the screen (CR32)
+            if MISMATCH.search(str(getattr(exc, 'msg', '') or exc)):
+                raise RuntimeError('chromedriver {} does not match the WebView on the device -- take the chromedriver '
+                                   'of the WebView\'s major version (docs/guide/android.md): {}'.format(
+                                       chromedriver, str(getattr(exc, 'msg', '') or exc).strip()[:300])) from None
+            if time.monotonic() >= _deadline:
+                raise RuntimeError('no WebView of {} to attach to in {:g}s (is it on screen, and debuggable?): {}'.format(
+                    session.package, timeout, str(getattr(exc, 'msg', '') or exc).strip()[:300])) from None
+            time.sleep(1)
+    session.web.append(_driver)
+    return _driver
+
+
+def diagnose_web(selector_text: str, names: List[str], page: Optional[str], browser: bool = False) -> Dict[str, Any]:
+    """
+    A lookup in a WebView found nothing: an element of that name in its HTML (stale), or not (unknown).
+    `browser`: the page is a website in the phone's browser, and the verdict names the website.
+    """
+    from ipandora.core.webpage import same_name_html
+    _entry: Dict[str, Any] = {'selector': selector_text, 'platform': PLATFORM, 'names': list(names), 'context': 'web'}
+    if browser:
+        _entry['browser'] = True
+    if page is None:
+        _entry.update(verdict=UNKNOWN, unchecked=True)
+        return _entry
+    _found = same_name_html(page, names)
+    if _found:
+        _entry.update(verdict=STALE, identity={'role': _found[0]['role'], 'name': _found[0]['name']},
+                      found=len(_found))
+    else:
+        _entry['verdict'] = UNKNOWN
+    return _entry
+
+
+def asserted_web_lookup(session: Session, failure: str) -> Optional[Dict[str, Any]]:
+    """The latest lookup in a WebView that found nothing and that a failed assert names, quoted."""
+    for _e in reversed(session.missed_web if session else []):
+        if any("'{}'".format(_n) in (failure or '') or '"{}"'.format(_n) in (failure or '') for _n in _e['names']):
+            return _e
+    return None
+
+
+def _keep_webviews(session: Session, base: str, out: List[Dict[str, Any]]) -> List[Optional[str]]:
+    """Each attached WebView's HTML and console, as artifacts; the HTML of each, None where it could not be read."""
+    from ipandora.core.report.redact import redact_text
+    from ipandora.core.webpage import console_text
+    _pages: List[Optional[str]] = []
+    for _i, _view in enumerate(session.web):
+        _group = 'webview-{}'.format(_i + 1) if len(session.web) > 1 else 'webview'
+        _page = None
+        try:
+            _page = _view.page_source or ''
+            with open('{}-{}.html'.format(base, _group), 'w', encoding='utf-8') as _f:
+                _f.write(_page)
+            out.append({'kind': 'webview', 'path': os.path.abspath('{}-{}.html'.format(base, _group)), 'group': _group})
+        except Exception as exc:  # noqa: BLE001 -- evidence must never break the run
+            _log.debug('no page of %s: %s', _group, exc)
+            _page = None
+        _pages.append(_page)
+        try:
+            _console = redact_text(console_text(_view.get_log('browser') or []))
+            if _console:
+                with open('{}-{}.console.log'.format(base, _group), 'w', encoding='utf-8') as _f:
+                    _f.write(_console + '\n')
+                out.append({'kind': 'console-log', 'path': os.path.abspath('{}-{}.console.log'.format(base, _group)),
+                            'group': _group, 'text': _console})
+        except Exception as exc:  # noqa: BLE001
+            _log.debug('no console of %s: %s', _group, exc)
+    return _pages
+
+
 # -- patching uiautomator2 for the run ---------------------------------------------------------------
 
 _originals: List[tuple] = []
@@ -420,14 +633,17 @@ def _slug(text: str) -> str:
     return re.sub(r'[^A-Za-z0-9_.-]+', '_', text)[-100:]
 
 
-def keep_evidence(nodeid: str, failure: str = '') -> List[Dict[str, Any]]:
+def keep_evidence(nodeid: str, failure: str = '', lookup_failed: bool = False) -> List[Dict[str, Any]]:
     """
     The screenshot, widget tree and device log of the case failing on this
     thread, as its artifacts; the app's crashes and ANRs as its app events.
     Each piece is taken on its own: a device that cannot screenshot still
     gives its log. `failure` is the text of a failed assert: when it names a
     lookup that came back empty, that lookup is diagnosed against this
-    widget tree, as a failed click is.
+    widget tree, as a failed click is. Each attached WebView adds its HTML
+    and console; a lookup in one that found nothing -- the one a failed
+    assert names, or the latest when the case failed on a Selenium lookup or
+    wait (`lookup_failed`) -- is diagnosed against that WebView's HTML.
     """
     from ipandora.core.evidence import recorder
     from ipandora.core.report.redact import redact_text
@@ -453,6 +669,16 @@ def keep_evidence(nodeid: str, failure: str = '') -> List[Dict[str, Any]]:
     _evidence = recorder.current()
     if _lookup is not None and _evidence is not None:
         _evidence.locator_failures.append(dict(diagnose(_lookup['selector'], _lookup['names'], _xml), asserted=True))
+    _pages = _keep_webviews(_s, _base, _out) if _s.web else []
+    _web = asserted_web_lookup(_s, failure) if failure else None
+    _asserted_web = _web is not None
+    if _web is None and lookup_failed and _s.missed_web:
+        _web = _s.missed_web[-1]
+    if _web is not None and _evidence is not None:
+        _view = _web.get('view', -1)
+        _page = _pages[_view] if 0 <= _view < len(_pages) else None
+        _evidence.locator_failures.append(dict(diagnose_web(_web['selector'], _web['names'], _page,
+                                                            browser=bool(_s.browser)), asserted=_asserted_web))
     _events = []
     try:
         _logcat = _shell(_s.device, ['logcat', '-d', '-v', 'threadtime', '-b', 'main,system,crash']
@@ -499,6 +725,8 @@ class Fixtures:
         from ipandora.core.runner import plugin
         _s = settings()
         _package = str(_s.get('package') or '')
+        # a website (`android.browser`): no app to start or stop; android_webview starts the browser
+        _browser = BROWSERS.get(str(_s.get('browser') or ''), '')
         _serial = str(getattr(android_device, 'serial', '') or _s.get('serial') or 'default')
         _held = plugin.ResourceLock(plugin.lock_path('device:{}'.format(_serial)))
         _timeout = float(os.environ.get(plugin.RESOURCE_TIMEOUT_VAR) or plugin.DEFAULT_RESOURCE_TIMEOUT)
@@ -507,7 +735,7 @@ class Fixtures:
                 plugin.RESOURCE_WAIT_MARKER, 'device:{}'.format(_serial), _timeout), pytrace=False)
         try:
             # the log window opens before the app starts: a crash on launch is this case's
-            _session = begin(android_device, _serial, _package, request.node.nodeid)
+            _session = begin(android_device, _serial, _package, request.node.nodeid, browser=_browser)
             if _package:
                 if _s.get('clear_data'):
                     android_device.app_clear(_package)
@@ -522,7 +750,42 @@ class Fixtures:
             finally:
                 _held.release()
 
+    @pytest.fixture
+    def android_webview(self, android, request):
+        """
+        A function attaching Selenium's Chrome driver to the WebView of the app
+        on screen: `web = android_webview()`, then Selenium as it is. Waits up to
+        `timeout` seconds for the WebView; `process` names the app's process
+        when the WebView is not in the main one. With `android.browser`, it
+        starts the phone's browser afresh instead. Every driver is quit when
+        the case ends.
+        """
+        _s = settings()
+        _session = current()
+        _path = str(_s.get('chromedriver') or os.environ.get('CHROMEDRIVER') or '')
+        if _path and not os.path.isabs(_path):
+            _path = os.path.join(str(request.config.rootpath), _path)
+
+        def attach(timeout: float = WEBVIEW_TIMEOUT, process: str = ''):
+            if not _path:
+                raise ValueError('android_webview needs `android.chromedriver` (or $CHROMEDRIVER): the chromedriver '
+                                 'matching the WebView version on the device -- see docs/guide/android.md')
+            if not os.path.isfile(_path):
+                raise FileNotFoundError('android.chromedriver: no such file {}'.format(_path))
+            return attach_webview(_session, _path, timeout, process)
+        try:
+            yield attach
+        finally:
+            for _view in reversed(_session.web if _session else []):
+                try:
+                    _view.quit()
+                except Exception as exc:  # noqa: BLE001 -- the WebView may be gone with the app
+                    _log.debug('could not end the WebView session: %s', exc)
+            if _session is not None:
+                del _session.web[:]
+
 
 __all__ = ['Fixtures', 'Session', 'app_events', 'diagnose', 'same_name', 'relevant', 'keep_evidence', 'install',
            'uninstall', 'asserted_lookup', 'available', 'settings', 'active', 'current', 'begin', 'end', 'STALE', 'UNKNOWN', 'CRASH',
-           'ANR', 'PLATFORM']
+           'ANR', 'PLATFORM', 'KEYS', 'web_names', 'webview_class', 'webview_options', 'attach_webview', 'diagnose_web',
+           'asserted_web_lookup', 'BROWSERS']

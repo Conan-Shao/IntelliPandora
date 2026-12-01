@@ -18,9 +18,9 @@
 | 依赖漏洞 | `bench/android/package-lock.json`：Android 对比作业专用：Appium 服务端与 UiAutomator2 驱动（npm，不安装到用户环境） | 通过：286 个包，3 个已知漏洞（均已登记例外） |
 | 依赖漏洞 | `bench/ios/package-lock.json`：iOS 验收作业专用：Appium 服务端与 XCUITest 驱动（npm，不安装到用户环境） | 通过：294 个包，3 个已知漏洞（均已登记例外） |
 | 自身代码 | `src/`，bandit 静态扫描 | 通过：0 个未处理问题，36 处经评估标注（理由见下） |
-| 许可证 | 运行环境 133 个分发包、工具链与对比作业 109 个（含间接依赖） | 通过：其余在白名单内，text-unidecode 经人工审查（见下） |
+| 许可证 | 运行环境 133 个分发包、工具链与对比作业 111 个（含间接依赖） | 通过：其余在白名单内，text-unidecode 经人工审查（见下） |
 | npm 锁文件 | 306 个包（含间接依赖）：哈希、来源、许可证 | 通过：全部来自 npm 官方仓库、带 sha512；许可证在白名单内，BlueOak-1.0.0、CC-BY-3.0、MIT or GPL-2.0、WTFPL 经人工审查（见下） |
-| 组件登记 | 39 个直接依赖与 CI 动作 | 通过：与代码声明一致 |
+| 组件登记 | 40 个直接依赖与 CI 动作 | 通过：与代码声明一致 |
 | 漏洞例外 | 例外登记表 | 通过：3 条 |
 
 ## 漏洞明细
@@ -221,7 +221,7 @@ bandit 报出、经评估不构成问题的地方，在源码里标注 `# nosec`
 
 </details>
 
-<details><summary>构建与工具链：69 个</summary>
+<details><summary>构建与工具链：70 个</summary>
 
 | 分发包 | 版本 | 许可证 | 结果 |
 |---|---|---|---|
@@ -243,6 +243,7 @@ bandit 报出、经评估不构成问题的地方，在源码里标注 `# nosec`
 | fqdn | 1.6.0 | MPL-2.0 | 通过 |
 | idna | 3.20 | BSD-3-Clause | 通过 |
 | iniconfig | 2.3.1 | MIT | 通过 |
+| intellipandora | 1.13.0 | Apache-2.0 | 通过 |
 | isoduration | 20.11.0 | ISC License (ISCL) | 通过 |
 | jsonpointer | 3.4 | BSD License | 通过 |
 | jsonschema | 4.26.0 | MIT | 通过 |
@@ -297,7 +298,7 @@ bandit 报出、经评估不构成问题的地方，在源码里标注 `# nosec`
 
 </details>
 
-<details><summary>Android 对比作业专用（Python）：40 个</summary>
+<details><summary>Android 对比作业专用（Python）：41 个</summary>
 
 | 分发包 | 版本 | 许可证 | 结果 |
 |---|---|---|---|
@@ -312,6 +313,7 @@ bandit 报出、经评估不构成问题的地方，在源码里标注 `# nosec`
 | h11 | 0.16.0 | MIT License | 通过 |
 | idna | 3.20 | BSD-3-Clause | 通过 |
 | iniconfig | 2.3.1 | MIT | 通过 |
+| intellipandora | 1.13.0 | Apache-2.0 | 通过 |
 | jinja2 | 3.1.6 | BSD License | 通过 |
 | jsonschema | 4.26.0 | MIT | 通过 |
 | jsonschema-specifications | 2025.9.1 | MIT | 通过 |

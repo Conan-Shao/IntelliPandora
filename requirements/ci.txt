@@ -3315,7 +3315,9 @@ s3transfer==0.19.3 ; python_full_version >= '3.11' \
 selenium==4.52.0 \
     --hash=sha256:40f423c598cc85390c403ef626c9d3457c1ae834d4cf1f38637ebba3cb6f0d7a \
     --hash=sha256:caa2860d486f71cdeb21fee3248c2f604bba590120dfb4d3d18c4d7cf97c6f1f
-    # via appium-python-client
+    # via
+    #   intellipandora (setup.py)
+    #   appium-python-client
 semver==3.1.0 ; python_full_version >= '3.11' \
     --hash=sha256:14bc073439513d7773662a338f4db9829cf16c12b74b9568e2d2689975fbd7fc \
     --hash=sha256:6e4998f8b4762acdfea85f9bfd5b4032e0bb50038dc04bf82011b42d5d1145c5

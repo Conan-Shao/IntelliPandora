@@ -36,10 +36,19 @@ import xml.etree.ElementTree as ET
 SETTINGS = 'com.android.settings'
 
 
+def _what_the_tree_shows(android):
+    try:
+        _nodes = list(ET.fromstring(android.dump_hierarchy()).iter('node'))
+    except Exception as exc:  # noqa: BLE001 -- a diagnosis, not the failure
+        return 'no tree: {}'.format(exc)
+    return '{} nodes, packages {}'.format(len(_nodes), sorted({_n.get('package') for _n in _nodes}))
+
+
 def _on_screen(android):
-    # what is in front instead -- the launcher, a "not responding" dialog -- says why it did not
-    assert android(packageName=SETTINGS).wait(timeout=30), 'Settings did not come up; in front: {}'.format(
-        android.app_current())
+    # what is in front instead -- the launcher, a "not responding" dialog -- and what the tree holds:
+    # once (2026-12-01) Settings was in front and the tree showed none of it for 30s
+    assert android(packageName=SETTINGS).wait(timeout=30), 'Settings did not come up; in front: {}; tree: {}'.format(
+        android.app_current(), _what_the_tree_shows(android))
     return ET.fromstring(android.dump_hierarchy())
 
 

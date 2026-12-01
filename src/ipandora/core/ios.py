@@ -83,6 +83,8 @@ from typing import Any, Dict, List, Optional
 
 import pytest
 
+from ipandora.core.webpage import CONSOLE_LINES, HTML_NAMES, console_text, css_names, same_name_html  # noqa: F401
+
 _log = logging.getLogger(__name__)
 
 STALE = 'stale_selector'
@@ -106,10 +108,6 @@ QUOTED_BY = ('-ios predicate string', '-ios class chain', 'xpath')
 
 NATIVE = 'NATIVE_APP'
 """Appium's name for the native context; every other context is a web view (WEBVIEW_...)."""
-HTML_NAMES = ('id', 'name', 'aria-label', 'data-testid', 'data-test', 'placeholder', 'title', 'alt', 'value')
-"""Attributes of an HTML element that name it, as a locator in the page would."""
-CONSOLE_LINES = 200
-"""Lines of the web view's JavaScript console kept with a failed case."""
 BROWSERS = ('Safari',)
 """What `ios.browser` can name: the XCUITest driver drives Safari, no other browser."""
 
@@ -401,9 +399,7 @@ def names_of(by: Any, value: Any) -> List[str]:
     if _by in QUOTED_BY:
         return [_v for _q in re.findall(r'"([^"]+)"|\'([^\']+)\'', _value) for _v in _q if _v]
     if _by == 'css selector':
-        # #login, [name="user"], [aria-label='Pay'], [data-testid=pay]: an id or an attribute's value
-        return [_v for _q in re.findall(r'#([A-Za-z_][\w-]*)|\[[\w-]+[*^$~|]?=\s*(?:"([^"]+)"|\'([^\']+)\'|([^\]\s]+))\s*\]',
-                                       _value) for _v in _q if _v]
+        return css_names(_value)
     return []
 
 
@@ -428,61 +424,6 @@ def same_name(page_source: str, names: List[str]) -> List[Dict[str, str]]:
                                'name': _v, 'attribute': _attr})
                 break
     return _found
-
-
-class _Named(object):
-    """HTML elements by what names them: the attributes in HTML_NAMES, and their own text."""
-
-    VOID = {'area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'source', 'track', 'wbr'}
-
-    def __init__(self, wanted):
-        from html.parser import HTMLParser
-        self.wanted, self.found, self.open = wanted, [], []
-        _self = self
-
-        class _Parser(HTMLParser):
-            def handle_starttag(self, tag, attrs):
-                _self.start(tag, dict(attrs))
-
-            def handle_startendtag(self, tag, attrs):
-                _self.start(tag, dict(attrs))
-                _self.end(tag)
-
-            def handle_endtag(self, tag):
-                _self.end(tag)
-
-            def handle_data(self, data):
-                for _element in _self.open:
-                    _element['text'] += data
-        self.parser = _Parser(convert_charrefs=True)
-
-    def start(self, tag, attrs):
-        for _attr in HTML_NAMES:
-            _v = (attrs.get(_attr) or '').strip()
-            if _v and _v.lower() in self.wanted:
-                self.found.append({'role': tag, 'name': _v, 'attribute': _attr})
-                break
-        if tag not in self.VOID:
-            self.open.append({'tag': tag, 'text': ''})
-
-    def end(self, tag):
-        while self.open:
-            _element = self.open.pop()
-            _text = ' '.join(_element['text'].split())
-            if _text and _text.lower() in self.wanted and tag not in ('script', 'style'):
-                self.found.append({'role': _element['tag'], 'name': _text, 'attribute': 'text'})
-            if _element['tag'] == tag:
-                break
-
-
-def same_name_html(page: str, names: List[str]) -> List[Dict[str, str]]:
-    """Elements of a web page named one of `names`: by an attribute in HTML_NAMES, or by their own text."""
-    if not names or not page:
-        return []
-    _named = _Named({_n.lower() for _n in names})
-    _named.parser.feed(page)
-    _named.parser.close()
-    return _named.found
 
 
 def diagnose(selector_text: str, names: List[str], page_source: Optional[str], web: bool = False,
@@ -598,40 +539,6 @@ def uninstall() -> None:
             delattr(_cls, _name)
         else:
             setattr(_cls, _name, _original)
-
-
-# -- the web view's console ------------------------------------------------------------------------
-
-def console_text(entries: List[str]) -> str:
-    """
-    The web view's JavaScript console, one line an entry -- `[error] text
-    (url:line)` -- errors and warnings first, the room left to the latest of
-    the rest; at most CONSOLE_LINES, in their order. An entry is Web
-    Inspector's JSON (Appium's `safariConsole` log), or plain text.
-    """
-    _lines, _loud = [], []
-    for _entry in entries or []:
-        try:
-            _m = json.loads(_entry)
-        except (TypeError, ValueError):
-            _m = None
-        if isinstance(_m, dict):
-            _level = str(_m.get('level') or 'log')
-            _where = ' ({}:{})'.format(_m['url'], _m.get('line', '')) if _m.get('url') else ''
-            _said = str(_m.get('text') or _m.get('message') or '').strip()
-            _line = '[{}] {}{}'.format(_level, _said, _where) if _said or _where else ''
-        else:
-            _level, _line = 'log', str(_entry).strip()
-        if not _line:
-            continue
-        if _level in ('error', 'warning') or 'Uncaught' in _line:
-            _loud.append(len(_lines))
-        _lines.append(_line)
-    _kept = set(_loud[:CONSOLE_LINES])
-    _room = CONSOLE_LINES - len(_kept)
-    _rest = [_i for _i in range(len(_lines)) if _i not in _kept]
-    _kept |= set(_rest[len(_rest) - _room:] if _room > 0 else [])
-    return '\n'.join(_lines[_i] for _i in sorted(_kept))
 
 
 # -- evidence of a failure -------------------------------------------------------------------------
