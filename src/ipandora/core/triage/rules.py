@@ -216,7 +216,9 @@ def classify(nodeid: str, outcome: str, message: str, locator_failures=None, fau
         return _finding(Category.DEFECT, Confidence.MEDIUM,
                         'gRPC 服务返回了 {}：这是服务的应答，不是传输失败；用例没有预期这个状态码'.format(_answered))
 
-    if 'AssertionError' in _message:
+    # pytest writes "AssertionError:" only before an explanation of more than one line:
+    # `assert total == 3` failing reads "assert 2 == 3", and was "no recognisable sign" (CR29)
+    if 'AssertionError' in _message or _asserted:
         return _finding(Category.DEFECT, Confidence.MEDIUM,
                         '一条普通 assert 不成立；改用 assert_all，失败时会带上实际值和请求证据')
 

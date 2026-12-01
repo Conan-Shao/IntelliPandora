@@ -78,6 +78,24 @@ class TestClassification:
         assert finding.category == Category.DEFECT
         assert finding.confidence == Confidence.MEDIUM
 
+    def test_a_one_line_plain_assertion_is_one_too(self):
+        # CR29: pytest writes "AssertionError:" only before an explanation of more than one line; the
+        # simplest failed assert reads as the message below, and was "unknown, no recognisable sign"
+        finding = classify('t::a', 'failed', 'assert (1 + 1) == 3')
+        assert (finding.category, finding.confidence) == (Category.DEFECT, Confidence.MEDIUM)
+
+    def test_what_pytest_writes_for_a_plain_assert(self, tmp_path):
+        from ipandora.core.runner import run
+        from ipandora.core.triage import triage
+        (tmp_path / 'test_plain.py').write_text(
+            'def test_one_line():\n    assert 1 + 1 == 3\n\n\n'
+            'def test_with_a_message():\n    assert 1 + 1 == 3, "sum is wrong"\n', encoding='utf-8')
+        _result = run(str(tmp_path), persist=False, quiet=True, baseline='')
+        assert {_c.nodeid.split('::')[-1]: _c.message.splitlines()[0] for _c in _result.cases} == {
+            'test_one_line': 'assert (1 + 1) == 3', 'test_with_a_message': 'AssertionError: sum is wrong'}
+        assert {(_f.category, _f.confidence) for _f in triage(_result).findings} == {
+            (Category.DEFECT, Confidence.MEDIUM)}
+
     def test_unrecognised_failure_is_not_guessed_at(self):
         finding = classify('t::a', 'failed', 'something entirely unexpected')
         assert finding.category == Category.UNKNOWN
