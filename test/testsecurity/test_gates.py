@@ -642,6 +642,22 @@ def test_the_bench_environment_is_license_checked_when_given(monkeypatch):
     assert 'Android 对比作业专用（Python）' not in sr.render(sr.assess('python', TODAY), TODAY.isoformat())
 
 
+def test_a_python_security_cutoff_moves_one_package_only_and_only_later(monkeypatch):
+    import update_locks
+    monkeypatch.setattr(update_locks, 'PYTHON_SECURITY_CUTOFF', {'semver': '2026-11-27T00:00:00Z'})
+    _cmd = update_locks.command('uv', ['setup.py'], ['ai'], 'ci.txt', '2026-11-18T00:00:00Z')
+    _at = _cmd.index('--exclude-newer-package')
+    assert _cmd[_at + 1] == 'semver=2026-11-27T00:00:00Z'
+    assert _cmd[_cmd.index('--exclude-newer') + 1] == '2026-11-18T00:00:00Z'       # everything else as before
+    # once the default cutoff passes it, it does nothing
+    assert '--exclude-newer-package' not in update_locks.command('uv', ['setup.py'], [], 'ci.txt',
+                                                                  '2026-12-01T00:00:00Z')
+    # compared as instants: 2026-11-27T06:00:00+08:00 is 2026-11-26T22:00Z, before the cutoff
+    assert '--exclude-newer-package' in update_locks.command('uv', ['setup.py'], [], 'ci.txt',
+                                                              '2026-11-27T06:00:00+08:00')
+    assert update_locks.python_security_flags('2026-11-27T00:00:00Z') == []
+
+
 def test_lock_upgrades_go_through_the_cooldown_in_every_lock():
     # uv keeps what a lock already pins: without these flags nothing is ever upgraded, and
     # dependabot -- the only other way -- edits ci.txt alone, against other packages' bounds
@@ -650,7 +666,8 @@ def test_lock_upgrades_go_through_the_cooldown_in_every_lock():
     assert '--upgrade' not in _base and '--upgrade-package' not in _base
     _all = update_locks.command('uv', ['setup.py'], ['ai'], 'ci.txt', '2026-10-26T00:00:00Z', upgrade=True)
     assert _all[-1] == '--upgrade' and '--exclude-newer' in _all
-    _some = update_locks.command('uv', ['setup.py'], [], 'ci.txt', 'x', packages=['boto3', 'botocore'])
+    _some = update_locks.command('uv', ['setup.py'], [], 'ci.txt', '2026-10-26T00:00:00Z',
+                                 packages=['boto3', 'botocore'])
     assert _some[-4:] == ['--upgrade-package', 'boto3', '--upgrade-package', 'botocore']
     with pytest.raises(SystemExit):
         update_locks.main(['--upgrade', '--upgrade-package', 'boto3'])

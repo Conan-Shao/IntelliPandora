@@ -71,9 +71,26 @@ NPM_PROJECTS = ('bench/android', 'bench/ios')
 # cooldown (docs/design/decisions/15: taken, and written down). Used only while
 # it is later than the default; once the default passes it, it does nothing.
 NPM_SECURITY_CUTOFF = {
-    # None now. bench/android had 2026-10-29 (appium 3.9.0 for shell-quote
-    # GHSA-pqg4-j6r4-53mv and others), passed by the default cutoff and
-    # removed with the move to Appium 4 (2026-12-01).
+    # appium 4.0.0 pins ws 8.22.0 exactly, which has GHSA-37g9-w4hg-h9qr (high,
+    # 2026-12-01: memory exhaustion by unanswered pings); appium 4.0.1
+    # (2026-11-23) takes ws 8.23.0, the fix. What this lets in younger than 14
+    # days is listed in docs/security/components.md. (bench/android had
+    # 2026-10-29 before, for appium 3.9.0; passed and removed 2026-12-01.)
+    'bench/android': '2026-11-24T00:00:00Z',
+    'bench/ios': '2026-11-24T00:00:00Z',
+}
+
+# The same for one Python package, in every lock that has it: uv's
+# --exclude-newer-package moves the cutoff for that package alone, so nothing
+# else younger than the cooldown comes in with it. Used only while later than
+# the default cutoff.
+PYTHON_SECURITY_CUTOFF = {
+    # semver < 3.1.3 has GHSA-3qgw-g8j9-rcg4 / CVE-2026-140095 (high,
+    # 2026-11-30: super-quadratic ReDoS in bump_build); 3.1.3 (2026-11-26)
+    # fixes it, and the cutoff stops before 3.2.0 (a minor release that came out
+    # five hours later): the exception takes the fix, nothing more. Only the
+    # `inspect` extra brings semver in, through inspect-ai.
+    'semver': '2026-11-26T12:00:00Z',
 }
 
 
@@ -93,6 +110,15 @@ def npm_cutoff(project: str, default: str) -> str:
     if not _security:
         return default
     return _security if _instant(_security) > _instant(default) else default
+
+
+def python_security_flags(until: str):
+    """--exclude-newer-package for each package whose security cutoff is later than `until`."""
+    _flags = []
+    for _package, _cutoff in sorted(PYTHON_SECURITY_CUTOFF.items()):
+        if _instant(_cutoff) > _instant(until):
+            _flags += ['--exclude-newer-package', '{}={}'.format(_package, _cutoff)]
+    return _flags
 
 
 def npm_command(npm: str, until: str):
@@ -127,7 +153,7 @@ def normalised_cutoff(value: str) -> str:
 
 def command(uv: str, inputs, extras, output, until: str, upgrade: bool = False, packages=()):
     _cmd = [uv, 'pip', 'compile', *inputs, '--universal', '--python-version', PYTHON_FLOOR,
-            '--generate-hashes', '--exclude-newer', until, '--quiet',
+            '--generate-hashes', '--exclude-newer', until, *python_security_flags(until), '--quiet',
             '--custom-compile-command', 'python scripts/update_locks.py',
             '-o', os.path.join('requirements', output)]
     for _extra in extras:
