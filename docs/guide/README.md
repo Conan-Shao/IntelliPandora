@@ -16,6 +16,7 @@
 | Web 自动化（Playwright） | [Web 自动化](web.md) |
 | Android App 自动化（uiautomator2） | [Android 自动化](android.md) |
 | iOS App 自动化（Appium XCUITest） | [iOS 自动化](ios.md) |
+| 在真机上跑：设备上的设置、iOS 签名和隧道、真机上取不到的证据、多台设备、云真机、常见报错 | [在真机上跑](devices.md) |
 | 截图和基准图比对 | [图像判定](visual.md) |
 | `conf/` 目录、按环境叠加、测试数据 | [配置、环境与测试数据](config.md) |
 | 看报告、失败归因、在 Python 里直接调用 | [报告、归因与以库方式调用](reports.md) |
