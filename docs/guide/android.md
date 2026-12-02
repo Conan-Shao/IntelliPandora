@@ -8,7 +8,7 @@
 pip install 'intellipandora[android]'
 ```
 
-uiautomator2 带来 adbutils，adbutils 的 wheel 里自带 `adb`；也会用 PATH 里的 adb。设备可以是真机（打开 USB 调试），也可以是模拟器。第一次连接时，uiautomator2 会把它自带的设备端服务（`u2.jar`）推到设备上运行。
+uiautomator2 带来 adbutils，adbutils 的 wheel 里自带 `adb`；也会用 PATH 里的 adb。设备可以是真机（打开 USB 调试，见 [在真机上跑](devices.md#android-真机)），也可以是模拟器。第一次连接时，uiautomator2 会把它自带的设备端服务（`u2.jar`）推到设备上运行。
 
 ## 配置
 
@@ -96,7 +96,7 @@ def test_search(android_webview):
 
 ## 设备一次只给一条用例
 
-`android` 在用例期间持有资源锁 `device:<serial>`。并行运行（`--workers`）时，用同一台设备的用例轮流跑，不会两条同时点同一个屏幕；同一台机器上的两次运行也一样。要并行，就接多台设备，每个 worker 用不同的 `serial`。
+`android` 在用例期间持有资源锁 `device:<serial>`。并行运行（`--workers`）时，用同一台设备的用例轮流跑，不会两条同时点同一个屏幕；同一台机器上的两次运行也一样。一次运行的所有 worker 用的是同一个 `serial`，所以对一台设备开 `--workers` 不会更快；要用多台设备，每台设备单独跑一次（用 `ANDROID_SERIAL` 指定），再合并报告，见 [在真机上跑](devices.md#多台设备)。
 
 ## 失败时的证据
 

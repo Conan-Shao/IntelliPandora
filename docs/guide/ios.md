@@ -19,7 +19,7 @@ appium --address 127.0.0.1 --port 4723
 这两个版本是本框架准入、在 CI 里验证过的（见[组件登记](../security/components.md)"iOS 验收作业专用"）。Appium 4 要求 Node 22.22.2 以上的 22.x 或 24.15.0 以上的 24.x；它的默认日志级别是 info，排查问题时启动加 `--log-level debug`。Mac 上要有 Xcode：XCUITest 驱动第一次建会话时用 xcodebuild 编译 WebDriverAgent，装到模拟器或设备上运行，界面操作都经过它。
 
 - **模拟器**：不需要苹果开发者账号。`xcrun simctl list devices` 看可用的模拟器和 UDID。
-- **真机**：WebDriverAgent 要签名，需要开发者账号和描述文件，按 XCUITest 驱动文档的"真机准备"配置。
+- **真机**：WebDriverAgent 要签名，需要开发者账号和描述文件；设备上要打开的设置、签名、iOS 18 起的隧道，以及哪些证据在真机上取不到，见 [在真机上跑](devices.md#ios-真机)。
 
 ## 配置
 
@@ -119,7 +119,7 @@ def test_search(ios):
 
 ## 设备一次只给一条用例
 
-`ios` 在用例期间持有资源锁 `device:<udid>`。并行运行（`--workers`）时，用同一台设备的用例轮流跑；要并行，就准备多台模拟器或设备，每个 worker 用不同的 `udid`（同一个 Appium 服务可以同时开多个会话，每个会话的 `appium:wdaLocalPort` 要不同）。
+`ios` 在用例期间持有资源锁 `device:<udid>`。并行运行（`--workers`）时，用同一台设备的用例轮流跑。一次运行的所有 worker 用的是同一个 `udid`，所以对一台设备开 `--workers` 不会更快；要用多台模拟器或设备，每台单独跑一次（每台一个环境文件，写各自的 `udid` 和不同的 `appium:wdaLocalPort`），再合并报告，见 [在真机上跑](devices.md#多台设备)。
 
 ## 失败时的证据
 
