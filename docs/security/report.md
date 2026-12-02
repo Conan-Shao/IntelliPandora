@@ -5,7 +5,7 @@
 >
 > 组件如何准入见 [`docs/design/decisions/15`](../design/decisions/15-第三方组件安全准入与漏洞扫描.md)，已准入的组件见 [组件登记表](components.md)，已登记的漏洞例外见 [例外登记](exceptions.md)。
 
-状态日期：2026-12-01
+状态日期：2026-12-02
 
 ## 结论
 
@@ -15,20 +15,23 @@
 | 依赖漏洞 | `requirements/ci-noai.txt`：框架 + 可选组 android、grpc、ios、kafka、mcp、parallel、test、visual、web，不含 AI 组 | 通过：73 个包，0 个已知漏洞 |
 | 依赖漏洞 | `requirements/tools.txt`：构建与工具链（不安装到用户环境） | 通过：69 个包，0 个已知漏洞 |
 | 依赖漏洞 | `requirements/bench.txt`：Android 对比作业专用：框架的 android 组 + Appium 客户端（不安装到用户环境） | 通过：40 个包，0 个已知漏洞 |
-| 依赖漏洞 | `bench/android/package-lock.json`：Android 对比作业专用：Appium 服务端与 UiAutomator2 驱动（npm，不安装到用户环境） | 通过：249 个包，1 个已知漏洞（均已登记例外） |
-| 依赖漏洞 | `bench/ios/package-lock.json`：iOS 验收作业专用：Appium 服务端与 XCUITest 驱动（npm，不安装到用户环境） | 通过：269 个包，1 个已知漏洞（均已登记例外） |
+| 依赖漏洞 | `bench/android/package-lock.json`：Android 对比作业专用：Appium 服务端与 UiAutomator2 驱动（npm，不安装到用户环境） | 通过：256 个包，3 个已知漏洞（均已登记例外） |
+| 依赖漏洞 | `bench/ios/package-lock.json`：iOS 验收作业专用：Appium 服务端与 XCUITest 驱动（npm，不安装到用户环境） | 通过：273 个包，2 个已知漏洞（均已登记例外） |
 | 自身代码 | `src/`，bandit 静态扫描 | 通过：0 个未处理问题，36 处经评估标注（理由见下） |
 | 许可证 | 运行环境 133 个分发包、工具链与对比作业 109 个（含间接依赖） | 通过：其余在白名单内，text-unidecode 经人工审查（见下） |
-| npm 锁文件 | 279 个包（含间接依赖）：哈希、来源、许可证 | 通过：全部来自 npm 官方仓库、带 sha512；许可证在白名单内，BlueOak-1.0.0、CC-BY-3.0、WTFPL 经人工审查（见下） |
+| npm 锁文件 | 285 个包（含间接依赖）：哈希、来源、许可证 | 通过：全部来自 npm 官方仓库、带 sha512；许可证在白名单内，BlueOak-1.0.0、CC-BY-3.0、WTFPL 经人工审查（见下） |
 | 组件登记 | 40 个直接依赖与 CI 动作 | 通过：与代码声明一致 |
-| 漏洞例外 | 例外登记表 | 通过：1 条 |
+| 漏洞例外 | 例外登记表 | 通过：3 条 |
 
 ## 漏洞明细
 
 | 编号 | 组件 | 版本 | 修复版本 | 锁文件 | 处理 |
 |---|---|---|---|---|---|
+| GHSA-c859-jr93-m5j4 | minimatch | 10.2.6 | 不在 >=7.4.0 <=11.0.7 内的版本 | `bench/android/package-lock.json` | 已登记例外，2027-01-07 到期：2026-12-01 公告（中危）：`minimatch.escape()` 对开头的 `!`、`#` 等几类输入转义不全，转义后的模式会多匹配或少匹配。只有把外部输入经 `escape()` 拼进匹配模式时才有影响；这一份在 archiver 打包目录的路径上，模式由代码写定，CI 不走这条路径，也没有外部输入。修复版 11.0.8 要 readdir-glob 4.x，archiver 没有新版，理由同上一条。2026-12-02 评估 |
+| GHSA-c859-jr93-m5j4 | minimatch | 10.2.6 | 不在 >=7.4.0 <=11.0.7 内的版本 | `bench/ios/package-lock.json` | 已登记例外，2027-01-07 到期：2026-12-01 公告（中危）：`minimatch.escape()` 对开头的 `!`、`#` 等几类输入转义不全，转义后的模式会多匹配或少匹配。只有把外部输入经 `escape()` 拼进匹配模式时才有影响；这一份在 archiver 打包目录的路径上，模式由代码写定，CI 不走这条路径，也没有外部输入。修复版 11.0.8 要 readdir-glob 4.x，archiver 没有新版，理由同上一条。2026-12-02 评估 |
 | GHSA-g3hv-75wg-m249 | minimatch | 10.2.6 | 不在 >=7.0.0 <11.0.1 内的版本 | `bench/android/package-lock.json` | 已登记例外，2027-01-07 到期：只在 Android 对比作业（`android-bench.yml`）和 iOS 验收作业里用到，不随框架分发。拒绝服务要攻击者能控制匹配模式；Appium 服务只监听 `127.0.0.1`，存活于一次 CI 作业，只接收我们自己脚本的命令，匹配模式不来自外部输入。修复版在 readdir-glob 4.0.0，但 archiver 8.0.0 声明 `readdir-glob ^3.0.0`，archiver 自 2026-05-08 后没有新版；不用 npm `overrides` 强换大版本（越过 archiver 声明的范围，而打包目录的那条路径 CI 根本走不到，换了也验证不到）。2026-11-07 评估，2026-12-01 随 Appium 4 升级续期 |
 | GHSA-g3hv-75wg-m249 | minimatch | 10.2.6 | 不在 >=7.0.0 <11.0.1 内的版本 | `bench/ios/package-lock.json` | 已登记例外，2027-01-07 到期：只在 Android 对比作业（`android-bench.yml`）和 iOS 验收作业里用到，不随框架分发。拒绝服务要攻击者能控制匹配模式；Appium 服务只监听 `127.0.0.1`，存活于一次 CI 作业，只接收我们自己脚本的命令，匹配模式不来自外部输入。修复版在 readdir-glob 4.0.0，但 archiver 8.0.0 声明 `readdir-glob ^3.0.0`，archiver 自 2026-05-08 后没有新版；不用 npm `overrides` 强换大版本（越过 archiver 声明的范围，而打包目录的那条路径 CI 根本走不到，换了也验证不到）。2026-11-07 评估，2026-12-01 随 Appium 4 升级续期 |
+| GHSA-37g9-w4hg-h9qr | ws | 8.22.0 | 不在 >=8.0.0 <8.23.0 内的版本 | `bench/android/package-lock.json` | 已登记例外，2027-01-07 到期：2026-12-01 公告（高危）：对端一直发 ping、自己又停止读取时，自动回的 pong 堆积到内存耗尽。Appium 服务端自己的 ws 已随 appium 4.0.1 升到修复版 8.23.0；这一份打包在驱动的 tarball 里（`inBundle`），npm 的解析和 `overrides` 都改不了，驱动 9.2.1 至 9.3.0 打包的都是 8.22.0。只在 Android 对比作业（`android-bench.yml`）里运行，Appium 只监听 `127.0.0.1`，存活于一次 CI 作业，对端只有我们自己的脚本和设备端服务，没有能持续发 ping 的恶意对端。驱动打包了修复版之后升级并删除本条。2026-12-02 评估 |
 
 ## 自身代码的标注
 
@@ -340,17 +343,18 @@ bandit 报出、经评估不构成问题的地方，在源码里标注 `# nosec`
 
 </details>
 
-<details><summary>npm（Android 对比作业专用）：279 个</summary>
+<details><summary>npm（Android 对比作业专用）：285 个</summary>
 
 | 包 | 许可证 | 结果 |
 |---|---|---|
 | @appium/base-driver@11.0.0 | Apache-2.0 | 通过 |
 | @appium/base-driver@11.0.0-beta.7 | Apache-2.0 | 通过 |
-| @appium/base-plugin@4.0.0 | Apache-2.0 | 通过 |
+| @appium/base-driver@11.0.1 | Apache-2.0 | 通过 |
+| @appium/base-plugin@4.0.1 | Apache-2.0 | 通过 |
 | @appium/coresim@2.0.1 | Apache-2.0 | 通过 |
 | @appium/css-locator-to-native@1.0.7 | Apache-2.0 | 通过 |
-| @appium/docutils@4.0.0 | Apache-2.0 | 通过 |
-| @appium/http-server@1.0.0 | Apache-2.0 | 通过 |
+| @appium/docutils@4.0.1 | Apache-2.0 | 通过 |
+| @appium/http-server@1.0.1 | Apache-2.0 | 通过 |
 | @appium/logger@3.0.0 | ISC | 通过 |
 | @appium/logger@3.0.0-beta.2 | ISC | 通过 |
 | @appium/schema@2.0.0 | Apache-2.0 | 通过 |
@@ -358,6 +362,7 @@ bandit 报出、经评估不构成问题的地方，在源码里标注 `# nosec`
 | @appium/strongbox@3.0.0-beta.1 | Apache-2.0 | 通过 |
 | @appium/support@8.0.0 | Apache-2.0 | 通过 |
 | @appium/support@8.0.0-beta.7 | Apache-2.0 | 通过 |
+| @appium/support@8.0.1 | Apache-2.0 | 通过 |
 | @appium/types@2.0.0 | Apache-2.0 | 通过 |
 | @appium/types@2.0.0-beta.6 | Apache-2.0 | 通过 |
 | @colors/colors@1.6.0 | MIT | 通过 |
@@ -399,29 +404,32 @@ bandit 报出、经评估不构成问题的地方，在源码里标注 `# nosec`
 | appium-webdriveragent@17.0.2 | Apache-2.0 | 通过 |
 | appium-xcode@8.0.1 | Apache-2.0 | 通过 |
 | appium-xcuitest-driver@13.1.1 | Apache-2.0 | 通过 |
-| appium@4.0.0 | Apache-2.0 | 通过 |
+| appium@4.0.1 | Apache-2.0 | 通过 |
 | archiver@8.0.0 | MIT | 通过 |
-| argparse@3.0.3 | PSF-2.0 | 通过 |
+| argparse@3.0.4 | PSF-2.0 | 通过 |
 | async@2.6.4 | MIT | 通过 |
 | async@3.2.6 | MIT | 通过 |
-| asyncbox@6.6.0 | Apache-2.0 | 通过 |
 | asyncbox@6.6.1 | Apache-2.0 | 通过 |
 | asyncbox@7.0.0 | Apache-2.0 | 通过 |
+| asyncbox@7.1.0 | Apache-2.0 | 通过 |
 | asynckit@0.4.0 | MIT | 通过 |
-| axios@1.20.0 | MIT | 通过 |
 | axios@1.21.1 | MIT | 通过 |
 | b4a@1.9.0 | Apache-2.0 | 通过 |
 | balanced-match@4.0.4 | MIT | 通过 |
 | bare-buffer@3.7.2 | Apache-2.0 | 通过 |
+| bare-buffer@3.7.3 | Apache-2.0 | 通过 |
 | bare-events@2.9.2 | Apache-2.0 | 通过 |
 | bare-fs@4.8.4 | Apache-2.0 | 通过 |
+| bare-fs@4.8.7 | Apache-2.0 | 通过 |
 | bare-path@3.1.3 | Apache-2.0 | 通过 |
 | bare-stream@2.13.4 | Apache-2.0 | 通过 |
 | bare-url@2.5.7 | Apache-2.0 | 通过 |
+| bare-url@2.5.8 | Apache-2.0 | 通过 |
 | base64-js@1.5.1 | MIT | 通过 |
 | basic-auth@2.0.1 | MIT | 通过 |
 | body-parser@2.4.0 | MIT | 通过 |
 | brace-expansion@5.0.13 | MIT | 通过 |
+| brace-expansion@5.1.0 | MIT | 通过 |
 | buffer-crc32@1.0.0 | MIT | 通过 |
 | buffer@6.0.3 | MIT | 通过 |
 | bytes@3.1.2 | MIT | 通过 |
@@ -508,7 +516,7 @@ bandit 报出、经评估不构成问题的地方，在源码里标注 `# nosec`
 | json-schema-traverse@1.0.0 | MIT | 通过 |
 | kuler@2.0.0 | MIT | 通过 |
 | lazystream@1.0.1 | MIT | 通过 |
-| lilconfig@3.1.4 | MIT | 通过 |
+| lilconfig@3.1.5 | MIT | 通过 |
 | lockfile@1.0.4 | ISC | 通过 |
 | lodash.isfinite@3.3.2 | MIT | 通过 |
 | lodash@4.18.1 | MIT | 通过 |
@@ -534,7 +542,7 @@ bandit 报出、经评估不构成问题的地方，在源码里标注 `# nosec`
 | node-gyp-build@4.8.4 | MIT | 通过 |
 | normalize-package-data@9.0.0 | BSD-2-Clause | 通过 |
 | normalize-path@3.0.0 | MIT | 通过 |
-| object-inspect@1.13.4 | MIT | 通过 |
+| object-inspect@1.14.0 | MIT | 通过 |
 | on-finished@2.4.2 | MIT | 通过 |
 | on-headers@1.1.0 | MIT | 通过 |
 | once@1.4.0 | ISC | 通过 |
@@ -542,9 +550,11 @@ bandit 报出、经评估不构成问题的地方，在源码里标注 `# nosec`
 | p-limit@7.3.3 | MIT | 通过 |
 | parseurl@1.3.3 | MIT | 通过 |
 | path-to-regexp@8.4.2 | MIT | 通过 |
+| path-to-regexp@9.0.0 | MIT | 通过 |
 | pend@1.2.0 | MIT | 通过 |
 | picomatch@4.0.7 | MIT | 通过 |
 | plist@5.1.1 | MIT | 通过 |
+| plist@5.1.2 | MIT | 通过 |
 | pluralize@8.0.0 | MIT | 通过 |
 | portscanner@2.2.0 | MIT | 通过 |
 | process-nextick-args@2.0.1 | MIT | 通过 |
@@ -559,13 +569,12 @@ bandit 报出、经评估不构成问题的地方，在源码里标注 `# nosec`
 | readable-stream@4.8.0 | MIT | 通过 |
 | readdir-glob@3.0.0 | Apache-2.0 | 通过 |
 | require-from-string@2.0.2 | MIT | 通过 |
-| router@2.2.0 | MIT | 通过 |
+| router@2.3.0 | MIT | 通过 |
 | safe-buffer@5.1.2 | MIT | 通过 |
 | safe-buffer@5.2.1 | MIT | 通过 |
 | safe-stable-stringify@2.5.0 | MIT | 通过 |
 | safer-buffer@2.1.2 | MIT | 通过 |
 | sanitize-filename@1.6.5 | WTFPL OR ISC | 通过 |
-| semver@7.8.5 | ISC | 通过 |
 | semver@7.8.6 | ISC | 通过 |
 | send@1.2.1 | MIT | 通过 |
 | serve-static@2.2.1 | MIT | 通过 |
@@ -589,7 +598,7 @@ bandit 报出、经评估不构成问题的地方，在源码里标注 `# nosec`
 | string_decoder@1.3.0 | MIT | 通过 |
 | strip-ansi@7.2.0 | MIT | 通过 |
 | tar-stream@3.2.2 | MIT | 通过 |
-| teen_process@4.2.1 | Apache-2.0 | 通过 |
+| tar-stream@3.3.0 | MIT | 通过 |
 | teen_process@4.2.2 | Apache-2.0 | 通过 |
 | teen_process@5.0.1 | Apache-2.0 | 通过 |
 | teex@1.0.1 | MIT | 通过 |
