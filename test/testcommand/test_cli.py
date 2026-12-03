@@ -821,3 +821,71 @@ class TestWhatCR35Found:
         _parallel = run(str(_suite), persist=False, quiet=True, baseline='', workers=2)
         assert _evidence(_serial) == _evidence(_parallel)
         assert _evidence(_parallel)[0][1][0]['stderr'].endswith('no such order\n')
+
+
+class TestR5:
+    """Gaps mutation testing found (CR35): each of these failed to notice a change to core/cli.py."""
+
+    @staticmethod
+    def _plain(check):
+        return (check.name, check.ok, check.expr, check.src, check.claim)
+
+    def test_what_the_stream_judgements_are_called(self, shop):
+        _r = cli.run(shop + ['echo'], input='{"a": 1}\n')
+        assert self._plain(cli.stdout(_r) == 'x') == (
+            "stdout == 'x'", False, "stdout = '{\"a\": 1}\\n' (expected 'x')", 'api', "stdout == 'x'")
+        assert self._plain(cli.stderr(_r) == 'e') == (
+            "stderr == 'e'", False, "stderr = '' (expected 'e')", 'api', "stderr == 'e'")
+        assert self._plain(cli.lines(_r) == ['{"a": 1}'])[3:] == ('api', "stdout lines == ['{\"a\": 1}']")
+        assert self._plain(cli.json_lines(_r).len() == 1)[3:] == ('api', 'len(stdout json lines) == 1')
+        # a name the test gives replaces the generated one, in every judgement
+        for _field in (cli.stdout(_r, name='输出'), cli.stderr(_r, name='输出'), cli.lines(_r, name='输出'),
+                       cli.json_lines(_r, name='输出')):
+            assert (_field == 0).name == '输出'
+
+    def test_what_is_said_when_there_is_nothing_to_judge(self):
+        _none = cli.Result(['x'], 0, None, None)
+        assert self._plain(cli.stdout(_none, name='n') == '') == (
+            'n', False, 'stdout was not captured', 'api', "stdout == ''")
+        assert self._plain(cli.stderr(_none) == '')[2:] == ('stderr was not captured', 'api', "stderr == ''")
+        assert self._plain(cli.lines(_none, name='n') == []) == (
+            'n', False, 'stdout was not captured', 'api', 'stdout lines == []')
+        assert self._plain(cli.json_lines(_none, name='n') == []) == (
+            'n', False, 'stdout was not captured', 'api', 'stdout json lines == []')
+        assert self._plain(cli.lines(object()) == [])[2] == 'stdout was not captured'
+
+    def test_a_line_that_is_not_json_is_quoted_up_to_a_length(self):
+        _r = cli.Result(['x'], 0, '{"ok": 1}\n' + 'y' * 300 + '\n', '')
+        _check = cli.json_lines(_r, name='n') == []
+        assert (_check.name, _check.ok, _check.src, _check.claim) == ('n', False, 'api', 'stdout json lines == []')
+        assert _check.expr == "line 2 of stdout is not JSON (Expecting value: line 1 column 1 (char 0)): '{}'".format('y' * 120)
+
+    def test_what_an_offer_says(self):
+        _help = cli.Result(['shop', '--help'], 0, 'usage: shop [--json]', 'see also --yaml', command='shop --help')
+        _json, _yaml, _xml = cli.offers(_help, '--json', '--yaml', '--xml')
+        assert self._plain(_json) == ('帮助里列出 --json', True, '--json is in the help of: shop --help', 'schema',
+                                      'help lists --json')
+        assert _yaml.ok and self._plain(_xml)[1:3] == (False, '--xml is not in the help of: shop --help')
+        # stdout and stderr are two texts: a name is not made of the end of one and the start of the other
+        _split = cli.Result(['x'], 0, 'usage: x --js', 'on')
+        assert not cli.offers(_split, '--json')[0].ok and cli.offers(_split, '--js')[0].ok
+        assert cli.offers(cli.Result(['x'], 0, '--json', ''), '--json')[0].expr == '--json is in the help of: the command'
+        assert cli.offers(object(), '--json')[0].expr == '--json is not in the help of: the command'
+
+    def test_a_result_without_a_command_line(self):
+        assert repr(cli.Result(['x'], 3)) == 'Result(command: exit 3)'
+
+    @pytest.mark.skipif(not POSIX, reason='permission bits')
+    def test_the_original_error_is_kept(self, tmp_path):
+        _file = tmp_path / 'tool'
+        _file.write_text('#!/bin/sh\n')
+        _file.chmod(0o644)
+        with pytest.raises(cli.CommandNotExecutableError) as _e:
+            cli.run([str(_file)])
+        import errno
+        assert (_e.value.errno, _e.value.filename) == (errno.EACCES, str(_file)) and _e.value.strerror
+        assert isinstance(_e.value.__cause__, PermissionError) and not isinstance(_e.value.__cause__, cli.CommandNotExecutableError)
+        with pytest.raises(cli.CommandNotFoundError) as _e:
+            cli.run(['no-such-tool-ipandora'])
+        assert (_e.value.errno, _e.value.filename) == (errno.ENOENT, 'no-such-tool-ipandora') and _e.value.strerror
+        assert type(_e.value.__cause__) is FileNotFoundError
