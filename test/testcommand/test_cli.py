@@ -1000,3 +1000,37 @@ class TestR5:
         assert _e.value.output == b'spawned\nlate \xff\n' and _e.value.stderr == b'warned\nlate too\n'
         subprocess.run(['pkill', '-f', 'bytes..108, 97, 116, 101'], check=False)
 
+    @pytest.mark.skipif(not POSIX, reason='signals')
+    def test_what_a_timeout_carries(self, shop, case):
+        _args = shop + ['sleep', '30', '--token', 'abc']
+        with pytest.raises(cli.CommandTimeoutError) as _e:
+            cli.run(_args, timeout=0.5)
+        _result = _e.value.result
+        assert _result.args == _args and _result.returncode == -signal.SIGKILL
+        assert _result.command == case.exchanges[0]['url'] and _result.command.endswith('sleep 30 --token ' + MASK)
+        assert _result.shown[-4:] == ['sleep', '30', '--token', MASK] and _result.ms >= 500
+        assert repr(_result).endswith('sleep 30 --token {}: signal SIGKILL)'.format(MASK))
+        assert case.exchanges[0]['status'] == -signal.SIGKILL and case.exchanges[0]['ms'] == _result.ms
+
+    @pytest.mark.skipif(not POSIX, reason='permission bits')
+    def test_what_is_recorded_of_a_command_that_did_not_start(self, shop, tmp_path, case):
+        _file = tmp_path / 'tool'
+        _file.write_text('#!/bin/sh\n')
+        _file.chmod(0o644)
+        with pytest.raises(cli.CommandNotExecutableError) as _e:
+            cli.run([str(_file), '--now'])
+        assert str(_e.value) == '命令没有启动：{!r} 不能执行（没有执行权限，或不是可执行文件）'.format(str(_file))
+        assert case.exchanges[0]['error'] == str(_e.value) and case.exchanges[0]['ms'] > 0
+        # an error of the system's that is not about the command: as the system words it
+        with pytest.raises(FileNotFoundError) as _e:
+            cli.run(shop + ['cwd'], cwd=tmp_path / 'nowhere')
+        assert case.exchanges[1]['error'] == str(_e.value) and case.exchanges[1]['error'].startswith('[Errno 2]')
+        # an error that is the call's own mistake: with its type
+        with pytest.raises(TypeError) as _e:
+            cli.run(shop + ['say', 'x'], env=dict(os.environ, RETRIES=3))
+        assert case.exchanges[2]['error'] == 'TypeError: {}'.format(_e.value)
+        # a shell command has no first argument to name: the command line is what is named
+        with pytest.raises(FileNotFoundError):
+            cli.run('echo hi', shell=True, cwd=tmp_path / 'nowhere')
+        assert case.exchanges[3]['reason'] == 'not started'
+
