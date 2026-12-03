@@ -40,7 +40,7 @@ def test_order_is_paid(shop):
 |---|---|
 | `[sys.executable, 'server.py']`（列表） | 把这条命令作为子进程启动，经它的标准输入输出通信。离开 `with` 时进程被停掉 |
 | `StdioServerParameters(...)` | 同上，用 SDK 自己的参数对象 |
-| `'https://host/mcp'` | 已经在运行的服务，Streamable HTTP（**没有验收过**，见页尾） |
+| `'https://host/mcp'` | 已经在运行的服务，Streamable HTTP |
 | SDK 的任意传输层 | 原样使用 |
 
 - `timeout`：每个请求等应答的秒数，默认 30；`None` 不限。
@@ -106,6 +106,7 @@ def test_what_agents_rely_on():
 | 发生了什么 | 用例里抛出的 | 归因 |
 |---|---|---|
 | 命令不存在 | `cli.CommandNotFoundError`（是 `FileNotFoundError`） | 环境 |
+| 连不上 URL 上的服务 | `mcptest.McpUnreachableError`（是 `McpNotStartedError`） | 环境 |
 | 服务起来了，握手没有完成 | `mcptest.McpNotStartedError` | 环境，中等置信度 |
 | 调用在时限内没有应答 | `mcptest.McpTimeoutError`（是 SDK 的 `MCPError`） | 环境，中等置信度 |
 | 本次启动的服务在调用期间退出 | `mcptest.McpServerGoneError`（是 `MCPError`） | **缺陷**：被测服务崩溃了 |
@@ -120,7 +121,8 @@ def test_what_agents_rely_on():
 
 每个发给服务的请求是报告"请求"一节里的一行：`MCP`、方法和对象（`tools/call order`）、结论（`OK`、`isError`、`error -32602`、`timeout`、`closed`）、耗时，展开是参数和结果。
 
-- 第一行是 `connect`：启动的命令、握手耗时，展开有**服务写到标准错误的内容**。服务的日志、崩溃时的报错都在这里。
+- 第一行是 `connect`：启动的命令、握手耗时，展开有**服务写到标准错误的全部内容**。
+- 每个请求展开还有**它等待期间服务写到标准错误的那一段**：服务处理这次调用时打的日志、崩溃时的报错，就在这次调用旁边。会话跨用例时这一点要紧——`connect` 只在打开会话的那条用例里。连到 URL 上的服务没有这些（服务不是用例启动的）。
 - SDK 自己发的请求也在：握手，以及第一次 `call_tool` 之后它为了校验结果而取的一次工具列表。
 - `mask=` 里的值在命令行、参数、结果、标准错误里都被替换；命令行参数按[命令行工具](cli.md)的规则脱敏；`env` 只记变量名。
 
@@ -143,8 +145,9 @@ async def call_add():
 
 这样写时，超时和连接关闭是 SDK 原本的 `MCPError`，归因按"没有应答"处理（环境，中等置信度）。
 
-## 没有验证过的
+## 限制
 
-- **Streamable HTTP**：能连，记录和归因的代码与 stdio 共用，但没有用一个 HTTP 的 MCP 服务验收过。
 - **进程内直连**（把服务对象直接交给 `mcp.Client`）不经过传输层，证据记录不生效。用 stdio 起真实的进程。
 - 需要 SDK 2.x（`mcp>=2.0`）。
+- 拿不到服务进程的退出码（SDK 不暴露）；判断崩溃的依据是连接关闭和标准错误的内容。
+- Windows 没有验证过。

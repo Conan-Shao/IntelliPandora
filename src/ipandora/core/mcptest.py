@@ -45,11 +45,13 @@ What is added, and nothing else:
 Needs the MCP SDK: `pip install intellipandora[mcp]`.
 """
 import contextlib
+import contextvars
 import functools
 import inspect
 import json
 import os
 import tempfile
+import itertools
 import threading
 import time
 from typing import Any, Dict, Iterator, List, Optional
@@ -97,6 +99,15 @@ class McpNotStartedError(RuntimeError):
     """The server came up and the handshake did not complete: it exited, or did not answer."""
 
 
+class McpUnreachableError(McpNotStartedError):
+    """A server running elsewhere could not be connected to: refused, no route, a TLS failure."""
+
+
+_CALL: 'contextvars.ContextVar[int]' = contextvars.ContextVar('ipandora_mcp_call', default=0)
+"""Which call of a Session a request is sent for: a call that fails ends its own requests, not another's."""
+_CALLS = itertools.count(1)
+
+
 def _error(kind, original: MCPError, message: str):
     _err = kind(original.code, message, original.data)
     _err.original = original
@@ -120,6 +131,23 @@ def _without_meta(value: Any) -> Any:
     """`_meta` says which client and protocol version, on every request and result: not what the test is about."""
     if isinstance(value, dict):
         return {_k: _v for _k, _v in value.items() if _k != '_meta'}
+    return value
+
+
+def _masked(value: Any, mask) -> Any:
+    """
+    `value` with the values of `mask` replaced in every string of it, keys
+    included. In the structure, not in its JSON text: there a quote or a
+    line end in a value is written escaped, and was not found (CR36).
+    """
+    if not mask:
+        return value
+    if isinstance(value, str):
+        return cli._masked_text(value, mask)
+    if isinstance(value, dict):
+        return {_masked(_k, mask) if isinstance(_k, str) else _k: _masked(_v, mask) for _k, _v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_masked(_v, mask) for _v in value]
     return value
 
 
@@ -191,8 +219,19 @@ class Recording:
         self.inner, self.target = inner, target
         self.mask = cli._secrets(mask)
         self.evidence = recorder.current()
+        self.log = None
+        """For a server the test started: a function giving what it wrote to stderr from an offset on, and the new offset."""
         self._open: Dict[Any, Any] = {}
         self._lock = threading.Lock()
+
+    def _wrote(self, since: int) -> str:
+        """What the server wrote to stderr while a request was open: on that request, in the case that made it."""
+        if self.log is None:
+            return ''
+        try:
+            return self.log(since)[0][-STDERR_KEPT:]
+        except Exception:  # noqa: BLE001 -- the log is extra evidence, never a reason to fail
+            return ''
 
     async def __aenter__(self):
         _read, _write = await self.inner.__aenter__()
@@ -202,8 +241,7 @@ class Recording:
         return await self.inner.__aexit__(*exc)
 
     def _shown(self, value: Any) -> Optional[str]:
-        _text = _json(_without_meta(value))
-        return cli._masked_text(_text, self.mask) if _text else _text
+        return _json(_masked(_without_meta(value), self.mask))
 
     def _sent(self, item) -> None:
         _message = _plain(item)
@@ -216,8 +254,9 @@ class Recording:
             method='MCP', url=cli._masked_text(' '.join(filter(None, (_message['method'], _subject))), self.mask),
             protocol=PROTOCOL, request_headers={'server': self.target} if self.target else {},
             request_body=self._shown(_params)), evidence=self.evidence)
+        _offset = self.log(None)[1] if self.log is not None else 0
         with self._lock:
-            self._open[_message['id']] = (_entry, time.perf_counter())
+            self._open[_message['id']] = (_entry, time.perf_counter(), _CALL.get(), _offset)
 
     def _received(self, item) -> None:
         if isinstance(item, Exception):
@@ -226,7 +265,7 @@ class Recording:
         if 'id' not in _message or 'method' in _message:
             return
         with self._lock:
-            _entry, _started = self._open.pop(_message['id'], (None, 0.0))
+            _entry, _started, _, _offset = self._open.pop(_message['id'], (None, 0.0, 0, 0))
         if _entry is None:
             return
         from ipandora.core.evidence import recorder
@@ -235,19 +274,26 @@ class Recording:
             _err = _message['error'] or {}
             recorder.update_exchange(_entry, reason='error {}'.format(_err.get('code')), ms=_ms,
                                      error=cli._masked_text(str(_err.get('message') or ''), self.mask),
-                                     response_body=self._shown(_err.get('data')))
+                                     response_body=self._shown(_err.get('data')), stderr=self._wrote(_offset))
             return
         _result = _message.get('result') or {}
         recorder.update_exchange(_entry, reason='isError' if _result.get('isError') else 'OK', ms=_ms,
-                                 response_body=self._shown(_result))
+                                 response_body=self._shown(_result), stderr=self._wrote(_offset))
 
-    def unanswered(self, reason: str, error: str) -> None:
-        """Requests still waiting when a call ended without their answer: timed out, or the server went away."""
+    def unanswered(self, reason: str, error: str, call: Optional[int] = None) -> None:
+        """
+        Requests still waiting when a call ended without their answer: timed
+        out, or the server went away. Those of `call` alone when given -- a
+        call that timed out says nothing of another still waiting (CR36);
+        all of them when the connection itself is gone.
+        """
         from ipandora.core.evidence import recorder
         with self._lock:
-            _waiting, self._open = list(self._open.values()), {}
-        for _entry, _started in _waiting:
-            recorder.update_exchange(_entry, reason=reason, error=error,
+            _waiting = {_id: _w for _id, _w in self._open.items() if call is None or _w[2] == call}
+            for _id in _waiting:
+                del self._open[_id]
+        for _entry, _started, _, _offset in _waiting.values():
+            recorder.update_exchange(_entry, reason=reason, error=error, stderr=self._wrote(_offset),
                                      ms=round((time.perf_counter() - _started) * 1000.0, 1))
 
 
@@ -275,33 +321,45 @@ class Session:
 
     def stderr(self) -> str:
         """What a server the test started has written to stderr so far ('' for any other server)."""
+        return self._written(0)[0]
+
+    def _written(self, since: Optional[int]):
+        """(what the server wrote to stderr from byte `since` on, where its log ends now). `since` None: the end only."""
         if self._errlog is None:
-            return ''
+            return '', 0
         try:
-            self._errlog.flush()
-            with open(self._errlog.name, encoding='utf-8', errors='replace') as _f:
-                return cli._masked_text(_f.read(), self._recording.mask)
+            with open(self._errlog.name, 'rb') as _f:
+                _end = _f.seek(0, os.SEEK_END)
+                if since is None:
+                    return '', _end
+                _f.seek(min(since, _end))
+                return cli._masked_text(_f.read().decode('utf-8', errors='replace'), self._recording.mask), _end
         except (OSError, ValueError):
-            return ''
+            return '', 0
 
     def _call(self, fn, *args, **kwargs):
         from ipandora.core.evidence import recorder
         self._recording.evidence = recorder.current()      # the case calling now: a session may outlive one
+        _token = next(_CALLS)
+
+        async def _run():
+            _CALL.set(_token)                               # this call's requests: its own task, its own context
+            return await fn(*args, **kwargs)
         try:
-            return self._portal.call(functools.partial(fn, *args, **kwargs))
+            return self._portal.call(_run)
         except MCPError as exc:
-            _translated = self.translated(exc)
+            _translated = self.translated(exc, _token)
             if _translated is exc:
                 raise
             raise _translated from exc
 
-    def translated(self, error: MCPError) -> MCPError:
+    def translated(self, error: MCPError, call: Optional[int] = None) -> MCPError:
         """The SDK's error, as the kind of failure it is; itself when it is the server's own answer."""
         from ipandora.core import faults
         _during = faults.during()
         if error.code == mcp_types.REQUEST_TIMEOUT:
             _message = 'MCP 服务在时限内没有应答：{}{}'.format(error.message, _during)
-            self._recording.unanswered('timeout', _message)
+            self._recording.unanswered('timeout', _message, call)
             return _error(McpTimeoutError, error, _message)
         if error.code == mcp_types.CONNECTION_CLOSED:
             _tail = cli._stderr_hint(self.stderr())
@@ -373,6 +431,7 @@ def connect(server, *, timeout: Optional[float] = DEFAULT_TIMEOUT, env: Optional
         _transport = server
 
     _recording = Recording(_transport, _target, _mask)
+    _reachable_by = 'process' if _started else ('url' if isinstance(server, str) else 'transport')
     _where = {'server': _target}
     if _started and env:
         _where['env'] = ', '.join(sorted(str(_k) for _k in env))
@@ -397,6 +456,8 @@ def connect(server, *, timeout: Optional[float] = DEFAULT_TIMEOUT, env: Optional
             _portal = _stack.enter_context(start_blocking_portal())
             _client = Client(_recording, read_timeout_seconds=timeout, **client_options)
             _session = Session(_portal, _client, _recording, _started, _errlog)
+            if _started:
+                _recording.log = _session._written
             try:
                 _stack.enter_context(_portal.wrap_async_context_manager(_client))
             except BaseException as exc:
@@ -417,8 +478,17 @@ def connect(server, *, timeout: Optional[float] = DEFAULT_TIMEOUT, env: Optional
                     _recording.unanswered('timeout' if _cause.code == mcp_types.REQUEST_TIMEOUT else 'closed', _why)
                     _raised = McpNotStartedError('MCP 服务没有起来：握手期间{}（{}）{}{}'.format(
                         _why, _cause.message, cli._stderr_hint(_session.stderr()), faults.during()))
+                elif _reachable_by == 'url' and isinstance(_cause, Exception):
+                    # no server answered at that address: refused, no route, TLS. Whatever the HTTP
+                    # client calls it, the server under test was not reached (CR36)
+                    from ipandora.core.report.redact import redact_text
+                    _raised = McpUnreachableError('连不上 MCP 服务 {}：{}: {}{}'.format(
+                        _target, type(_cause).__name__, cli._masked_text(redact_text(str(_cause)), _mask),
+                        faults.during()))
+                    _recording.unanswered('not sent', str(_raised))
                 else:
                     _raised = _cause
+                    _recording.unanswered('not sent', '{}: {}'.format(type(_cause).__name__, _cause))
                 _ended('not started', '{}: {}'.format(type(_cause).__name__, _cause) if _raised is _cause
                        else str(_raised), _session)
                 if _raised is exc:
@@ -591,4 +661,4 @@ def accepts(listing: Any, tool: str, arguments: Dict[str, Any], name: str = None
 
 
 __all__ = ['connect', 'Session', 'Recording', 'tool_ok', 'tool_error', 'text', 'structured', 'offers', 'accepts',
-           'McpTimeoutError', 'McpServerGoneError', 'McpNotStartedError', 'DEFAULT_TIMEOUT']
+           'McpTimeoutError', 'McpServerGoneError', 'McpNotStartedError', 'McpUnreachableError', 'DEFAULT_TIMEOUT']
