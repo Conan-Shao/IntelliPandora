@@ -492,6 +492,12 @@ def scenario(device, action: Callable[[], Any], runs: int = SCENARIO_RUNS, packa
         for _k, _v in _run.items():
             _values.setdefault(_k, []).append(_v)
     _raw_path_text = '\n'.join(_raw)
+    if not _values:
+        # no frame, no CPU time, no PSS in any counted run: the app had no process to measure
+        _path = _raw_file((prefix or 'scenario').rstrip('_'), _raw_path_text)
+        if _path:
+            recorder.add_artifact({'kind': 'perf-raw', 'path': _path, 'group': (prefix or 'scenario').rstrip('_')})
+        raise PerfError('{} gave no frames, CPU time or memory -- is the app running?'.format(_pkg))
     _series = {}
     for _key, _name, _unit in Scenario.METRICS:
         if _key not in _values:

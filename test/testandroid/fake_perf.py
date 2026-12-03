@@ -100,9 +100,16 @@ class PerfDevice(FakeDevice):
         self.pidofs = 0
         self.stat_readable = True
         self.qemu_prop = 'ro.kernel.qemu'
+        self.running = True
 
     def answer(self, args):
         _cmd = list(args)
+        if _cmd[:1] == ['pidof'] and not self.running:
+            return ''
+        if _cmd[:2] == ['dumpsys', 'gfxinfo'] and not self.running:
+            return 'No process found for: {}\n'.format(_cmd[2])
+        if _cmd[:2] == ['dumpsys', 'meminfo'] and not self.running:
+            return 'No process found for: {}\n'.format(_cmd[2])
         if _cmd[:1] == ['getprop']:
             return {'ro.product.manufacturer': 'Google', 'ro.product.model': 'Pixel 7',
                     'ro.build.version.release': '14',

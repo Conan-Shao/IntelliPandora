@@ -342,6 +342,17 @@ class TestMeasuring:
         _f = perf.scenario(PerfDevice(), lambda: None, runs=3, package=PACKAGE)
         assert sorted(_f.series) == ['cpu', 'memory']
 
+    def test_a_scenario_with_no_process_is_a_measurement_that_failed(self):
+        _d = PerfDevice()
+        _d.running = False
+        recorder.begin('test_shop.py::test_feed')
+        try:
+            with pytest.raises(perf.PerfError, match='性能采集失败.*is the app running'):
+                perf.scenario(_d, lambda: None, runs=3, package=PACKAGE)
+        finally:
+            _evidence = recorder.end('test_shop.py::test_feed')
+        assert [_a['kind'] for _a in _evidence.artifacts] == ['perf-raw'] and _evidence.perf == []
+
     def test_two_scenarios_of_a_case_are_kept_apart(self):
         _f = perf.scenario(PerfDevice(), lambda: None, runs=3, package=PACKAGE, prefix='login_', label='登录 ')
         assert _f.frame_p90.key == 'login_frame_p90' and _f.frame_p90.name == '登录 帧耗时 p90'
