@@ -386,8 +386,8 @@
             <tr class="{{ 'gap' if not p.stable else ('bad' if p.regressed else 'ok') }}">
               <td class="e">{{ p.name }}</td>
               <td class="r">{{ p['values']|length }}</td>
-              <td class="e">{{ v(p.median, p.unit) }}（{{ v(p.low, p.unit) }}–{{ v(p.high, p.unit) }}）</td>
-              <td class="r">{% if p.spread is none %}—{% else %}{{ '%.0f'|format(p.spread * 100) }}%{% endif %}{% if not p.stable %} · 测量不稳定{% endif %}</td>
+              <td class="e">{% if p.unavailable %}没有测到：{{ p.unavailable }}{% else %}{{ v(p.median, p.unit) }}（{{ v(p.low, p.unit) }}–{{ v(p.high, p.unit) }}）{% endif %}</td>
+              <td class="r">{% if p.spread is none %}—{% else %}{{ '%.0f'|format(p.spread * 100) }}%{% endif %}{% if not p.stable and not p.unavailable and p['values']|length >= 3 %} · 测量不稳定{% endif %}</td>
               <td class="e">{{ v(p.baseline, p.unit) }}</td>
               <td class="r">{% if p.baseline and p.median is not none %}{{ '%+.0f'|format((p.median - p.baseline) / p.baseline * 100) }}%{% else %}—{% endif %}</td>
               <td class="e">{{ v(p.limit, p.unit) }}</td>
@@ -398,6 +398,9 @@
           </div>
           {%- for path in case.perf|selectattr('raw')|map(attribute='raw')|unique %}
           <div class="trace">设备命令的原始输出<code>{{ path }}</code></div>
+          {%- endfor %}
+          {%- for a in case.artifacts|selectattr('kind', 'equalto', 'perf-trace') %}
+          <div class="trace">Instruments 的 trace（{{ a.group }}；解压后用 Instruments 打开）<code>{{ a.path }}</code></div>
           {%- endfor %}
         </div>
         {%- endif %}
@@ -431,7 +434,7 @@
         </div>
         {%- endif %}
 
-        {%- set others = case.artifacts|rejectattr('kind', 'in', ['golden', 'actual', 'diff', 'history', 'checker-result', 'perf-raw'])|list %}
+        {%- set others = case.artifacts|rejectattr('kind', 'in', ['golden', 'actual', 'diff', 'history', 'checker-result', 'perf-raw', 'perf-trace'])|list %}
         {%- if others %}
         <div>
           <h3>失败现场</h3>

@@ -75,6 +75,7 @@ TOLERANCE = {'device': 0.15, 'emulator': 0.30}
 """How much slower than the baseline's median still holds, by kind of device."""
 
 FLOOR = {'cold_start': 50.0, 'warm_start': 50.0, 'frame_p50': 2.0, 'frame_p90': 2.0, 'frame_p99': 4.0,
+         'hitch_ratio': 2.0, 'hitches': 2.0,
          'janky_ratio': 0.02, 'memory': 5.0, 'cpu': 5.0}
 """The least change, in the metric's unit, that counts as a regression however small the baseline."""
 
@@ -184,6 +185,15 @@ def device_info(device) -> Dict[str, Any]:
         _cached = getattr(device, INFO_ATTR, None)
     if isinstance(_cached, dict):
         return _cached
+    from ipandora.core import perf_ios
+    if perf_ios.is_ios(device):
+        _info = perf_ios.device_info(device)
+        with _lock:
+            try:
+                setattr(device, INFO_ATTR, _info)
+            except (AttributeError, TypeError):
+                pass
+        return _info
 
     def _prop(name):
         try:
@@ -264,6 +274,8 @@ class Samples:
     device: Dict[str, Any] = field(default_factory=dict)
     record: Dict[str, Any] = field(default_factory=dict, repr=False)
     """What the case's evidence holds for it; judgements made from it add to it."""
+    unavailable: str = ''
+    """Why this metric could not be measured here (iOS: no Mac to read the trace, no such data in it): a gap."""
 
     @property
     def n(self) -> int:
@@ -317,8 +329,16 @@ class Samples:
             self._value(self.median), self.n, self._value(self.low), self._value(self.high),
             '{:.0%}'.format(self.spread) if self.spread is not None else '—')
 
+    def _unmeasured(self, claim: str) -> Optional[Check]:
+        if not self.unavailable:
+            return None
+        return Check(name='{}：没有测到'.format(self.name), ok=True, expr=self.unavailable, src=SOURCE,
+                     kind=Kind.GAP, claim=claim)
+
     def _blocked(self, claim: str) -> Optional[Check]:
-        """No judgement from this series: too few samples (a gap), or too noisy (failed, marked)."""
+        """No judgement from this series: not measured or too few samples (a gap), or too noisy (failed, marked)."""
+        if self.unavailable:
+            return self._unmeasured(claim)
         if self.n < MIN_SAMPLES:
             return Check(name='{}：样本太少（{} 次，至少 {} 次）'.format(self.name, self.n, MIN_SAMPLES), ok=True,
                          expr=self.evidence(), src=SOURCE, kind=Kind.GAP, claim=claim)
@@ -352,6 +372,8 @@ def _record(samples: Samples, raw: str = '') -> Samples:
         # Infinity it made the report's JSON something a strict parser rejects (CR33)
         'spread': samples.spread if samples.spread is None or math.isfinite(samples.spread) else None,
         'stable': samples.stable, 'device': samples.device.get('signature', ''), 'emulator': samples.emulator})
+    if samples.unavailable:
+        samples.record['unavailable'] = samples.unavailable
     if raw:
         _path = _raw_file(samples.key, raw)
         if _path:
@@ -421,23 +443,39 @@ def _starts(device, key: str, name: str, cold: bool, runs: int, package: str, ac
 
 
 def cold_start(device, runs: int = RUNS, package: str = '', activity: str = '', key: str = 'cold_start',
-               name: str = '冷启动', settle: float = SETTLE, warmup: int = 1) -> Samples:
+               name: str = '', settle: float = SETTLE, warmup: int = 1, until=None) -> Samples:
     """
-    `runs` cold launches of the app (`am start -W -S`: the process killed first), the first a
-    warm-up (the first `warmup`: a device just booted is slower for its first few launches);
-    the launch times in ms. `package` defaults to the case's app, `activity` to its
-    launcher activity. The app is left running.
+    `runs` cold launches of the app, the first a warm-up (the first `warmup`: a device just
+    booted is slower for its first few launches); the launch times in ms. The app is left running.
+
+    Android: `am start -W -S` (the process killed first). `package` defaults to the case's app,
+    `activity` to its launcher activity.
+
+    iOS (an Appium driver): black-box timing -- `terminate_app`, then `activate_app` until the
+    app is in front, or until the element `until` = (by, value) appears. `package` is the
+    bundle id, by default the case's (core/perf_ios.py).
     """
-    return _starts(device, key, name, True, runs, package, activity, settle, warmup)
+    from ipandora.core import perf_ios
+    if perf_ios.is_ios(device):
+        return perf_ios.launches(device, key, name or '冷启动（黑盒计时）', True, runs, warmup, package, until, settle)
+    if until is not None:
+        raise ValueError('perf: until= is for iOS; on Android the launch ends at the first frame (am start -W)')
+    return _starts(device, key, name or '冷启动', True, runs, package, activity, settle, warmup)
 
 
 def warm_start(device, runs: int = RUNS, package: str = '', activity: str = '', key: str = 'warm_start',
-               name: str = '温启动', settle: float = SETTLE, warmup: int = 1) -> Samples:
+               name: str = '', settle: float = SETTLE, warmup: int = 1, until=None) -> Samples:
     """
-    `runs` warm launches: the app sent to the background (HOME) and started again with its
-    process alive. The first is a warm-up. A system may report these as HOT.
+    `runs` warm launches: the app sent to the background (the Home button) and started again with
+    its process alive. The first is a warm-up. Android may report these as HOT; on iOS they are
+    timed black-box, as cold_start.
     """
-    return _starts(device, key, name, False, runs, package, activity, settle, warmup)
+    from ipandora.core import perf_ios
+    if perf_ios.is_ios(device):
+        return perf_ios.launches(device, key, name or '温启动（黑盒计时）', False, runs, warmup, package, until, settle)
+    if until is not None:
+        raise ValueError('perf: until= is for iOS; on Android the launch ends at the first frame (am start -W)')
+    return _starts(device, key, name or '温启动', False, runs, package, activity, settle, warmup)
 
 
 def _pid(device, package: str) -> str:
@@ -476,7 +514,7 @@ class Scenario:
 
 
 def scenario(device, action: Callable[[], Any], runs: int = SCENARIO_RUNS, package: str = '',
-             prefix: str = '', label: str = '', warmup: int = 1) -> Scenario:
+             prefix: str = '', label: str = '', warmup: int = 1, templates=None) -> Scenario:
     """
     Run `action` `runs` times (the first a warm-up) and measure each run: its frames
     (`dumpsys gfxinfo`, reset before), the app's CPU over it (/proc, utime + stime over the
@@ -484,7 +522,19 @@ def scenario(device, action: Callable[[], Any], runs: int = SCENARIO_RUNS, packa
     `.janky_ratio`, `.frame_p50`, `.frame_p90`, `.frame_p99`, `.cpu`, `.memory`. A metric
     the app gave no data for (no frame rendered) is left out. `prefix` keeps two scenarios
     of one case apart in the baseline; `label` prefixes their names.
+
+    iOS (an Appium driver): each run is recorded with Instruments' templates (`templates`,
+    by default Activity Monitor and Animation Hitches): `.cpu` (mean %), `.memory` (peak
+    physical footprint, MB), `.hitch_ratio` (ms of hitches per second) and `.hitches`. A metric
+    that could not be read -- no Mac here to export the trace, no hitches on a simulator -- is
+    a gap saying why (core/perf_ios.py).
     """
+    from ipandora.core import perf_ios
+    if perf_ios.is_ios(device):
+        return perf_ios.scenario(device, action, runs, warmup, package, prefix, label,
+                                 perf_ios.TEMPLATES if templates is None else templates)
+    if templates is not None:
+        raise ValueError('perf: templates= is for iOS (Instruments templates)')
     _check_runs(runs, warmup)
     _pkg = _package(package)
     _info = device_info(device)
@@ -586,6 +636,10 @@ def no_regression(samples: Samples, tolerance: Optional[float] = None, floor: Op
     _signature = samples.device.get('signature', '') or 'unknown device'
     _tol = TOLERANCE['emulator' if samples.emulator else 'device'] if tolerance is None else float(tolerance)
     _floor = FLOOR.get(_suffix(samples.key), 0.0) if floor is None else float(floor)
+    _unmeasured = samples._unmeasured('{}不比基准差（{}）'.format(samples.name, _signature))
+    if _unmeasured is not None:
+        samples.record['baseline'] = None
+        return _unmeasured
     if updating() and samples.median is not None:
         _base: Optional[Dict[str, Any]] = {'median': stored(samples.median)}
     else:
