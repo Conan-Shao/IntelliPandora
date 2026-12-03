@@ -68,6 +68,9 @@ PROTOCOL = 'cli'
 TRACEPARENT = 'TRACEPARENT'
 """The variable a child process reads its trace context from (OpenTelemetry's environment carrier)."""
 
+KILLED = -9
+"""The exit code given to a command killed at its time limit that the system has not yet reported on."""
+
 STDERR_SHOWN = 300
 """Characters of stderr quoted in a failed judgement or an error message; the evidence has all of it."""
 
@@ -430,8 +433,7 @@ def run(args, *, input=None, timeout: Optional[float] = DEFAULT_TIMEOUT, check: 
             _kill(_process, _group)
             _out, _err = _drain(_process, exc, _decode)
             _code = _process.poll()
-            _result = Result(args, _code if _code is not None else -int(getattr(signal, 'SIGKILL', 9)),
-                             _out, _err, _elapsed(), _command, _shown, _mask)
+            _result = Result(args, KILLED if _code is None else _code, _out, _err, _elapsed(), _command, _shown, _mask)
             _message = '命令在 {:g} 秒内没有结束，已终止：{}{}{}'.format(
                 timeout, _command, _stderr_hint(_err, _mask), _during())
             _end(_entry, reason='timeout', status=_result.returncode, ms=_result.ms, error=_message,

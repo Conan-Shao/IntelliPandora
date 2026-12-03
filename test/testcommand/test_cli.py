@@ -884,6 +884,7 @@ class TestR5:
 
     def test_a_result_without_a_command_line(self):
         assert repr(cli.Result(['x'], 3)) == 'Result(command: exit 3)'
+        assert cli.Result(['x'], 0).ms == 0.0 and cli.Result(['x'], 0).shown == []
 
     @pytest.mark.skipif(not POSIX, reason='permission bits')
     def test_the_original_error_is_kept(self, tmp_path):
@@ -990,13 +991,15 @@ class TestR5:
 
     @pytest.mark.skipif(not POSIX, reason='process groups')
     def test_what_is_read_after_the_kill_when_something_still_holds_the_pipes(self, shop, monkeypatch):
-        monkeypatch.setattr(cli, 'KILL_GRACE', 3.0)
-        # only the command is killed (no session of its own); what it started writes a second later
+        # Only the command is killed (no session of its own); what it started writes later. The margins are
+        # wide on purpose -- the write a second after the kill, the wait for it eight more: on a loaded machine
+        # the grandchild started late, wrote after a 3-second wait had ended, and the test failed by itself.
+        monkeypatch.setattr(cli, 'KILL_GRACE', 9.0)
         with pytest.raises(cli.CommandTimeoutError) as _e:
-            cli.run(shop + ['late', '2.5'], timeout=1.5, start_new_session=False)
+            cli.run(shop + ['late', '2'], timeout=1, start_new_session=False)
         assert _e.value.output == 'spawned\nlate \ufffd\n' and _e.value.stderr == 'warned\nlate too\n'
         with pytest.raises(cli.CommandTimeoutError) as _e:
-            cli.run(shop + ['late', '2.5'], timeout=1.5, start_new_session=False, text=False)
+            cli.run(shop + ['late', '2'], timeout=1, start_new_session=False, text=False)
         assert _e.value.output == b'spawned\nlate \xff\n' and _e.value.stderr == b'warned\nlate too\n'
         subprocess.run(['pkill', '-f', 'bytes..108, 97, 116, 101'], check=False)
 
@@ -1052,6 +1055,9 @@ class TestR5:
         with pytest.raises(cli.CommandTimeoutError) as _e:
             cli.run([sys.executable, '-c', _says + 'time.sleep(30)', _secret], timeout=1, mask=[_secret])
         assert _secret not in str(_e.value) and str(_e.value).endswith('; stderr: denied for ' + MASK)
+        # the result a timeout carries is judged like any other: what a judgement quotes of it is masked too
+        assert cli.exit_ok(_e.value.result).expr.endswith('; stderr: denied for ' + MASK)
+        assert cli.seen(_e.value.result, 'stderr') == 'denied for ' + MASK
 
     def test_output_that_was_not_captured_is_empty_in_the_evidence(self, shop, case):
         cli.run(shop + ['say', 'x'], capture_output=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
