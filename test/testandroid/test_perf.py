@@ -48,12 +48,10 @@ def _quiet(tmp_path, monkeypatch):
     monkeypatch.delenv(visual.UPDATE_VAR, raising=False)
     (tmp_path / 'artifacts').mkdir()
     monkeypatch.setenv('IPANDORA_CONFIG_DIR', str(tmp_path / 'conf'))
-    perf._devices.clear()
     PerfDevice.starts = [612, 640, 598, 605, 630, 615, 620]
     PerfDevice.frames = {'total': 120, 'janky': 10, 'p50': 8, 'p90': 14, 'p99': 32}
     PerfDevice.emulator = False
     yield
-    perf._devices.clear()
 
 
 def _samples(values, key='cold_start', name='冷启动', unit='ms', device=None):
@@ -151,13 +149,13 @@ class TestBudgets:
     def test_the_claim_holds_the_budget_not_the_measurement(self):
         # what the inventory compares: the same budget measured twice reads the same
         _a, _b = _samples([600, 610, 620]).at_most(800), _samples([700, 710, 720]).at_most(800)
-        assert _a.claim == _b.claim == '冷启动中位数 <= 800 ms'
+        assert _a.claim == _b.claim == '冷启动中位数（ms） <= 800'
         assert '610 ms' in _a.expr and '610' not in _a.claim
         assert _samples([600, 610, 620]).at_most(900).claim != _a.claim
 
     def test_a_ratio_reads_as_a_percentage(self):
         _c = _samples([0.04, 0.05, 0.06], key='janky_ratio', name='卡顿帧比例', unit='ratio').at_most(0.05)
-        assert _c.ok and _c.claim == '卡顿帧比例中位数 <= 5.0%'
+        assert _c.ok and _c.claim == '卡顿帧比例中位数（比例） <= 0.05'
 
     def test_the_budget_is_kept_with_the_series(self):
         _s = _samples([900, 910, 920])
@@ -596,10 +594,10 @@ class TestWhatMutationTestingFound:
 
     def test_blocked_judgements_keep_their_claim(self):
         _thin = _samples([600, 610]).at_most(800)
-        assert (_thin.claim, _thin.src, _thin.ok) == ('冷启动中位数 <= 800 ms', 'perf', True)
+        assert (_thin.claim, _thin.src, _thin.ok) == ('冷启动中位数（ms） <= 800', 'perf', True)
         assert '2 次' in _thin.name and '至少 3 次' in _thin.name and '600 ms–610 ms' in _thin.expr
         _noisy = _samples([300, 600, 900, 1200, 400]).at_most(800)
-        assert (_noisy.claim, _noisy.ok) == ('冷启动中位数 <= 800 ms', False)
+        assert (_noisy.claim, _noisy.ok) == ('冷启动中位数（ms） <= 800', False)
         assert '中位数 600 ms（5 次，300 ms–1200 ms' in _noisy.expr
 
     def test_the_evidence_of_a_series(self):
@@ -651,3 +649,55 @@ class TestWhatMutationTestingFound:
         _new = perf.updated_baseline(None, _result)['devices'][DEVICE['signature']]
         assert list(_new) == ['a::later'] and list(_new['a::later']) == ['warm_start']
         assert _new['a::later']['warm_start']['recorded'] == date.today().isoformat()
+
+
+class TestWhatCR33Found:
+    """docs/design/reviews/33-CR33.md"""
+
+    def test_another_device_under_the_same_serial_is_another_device(self):
+        # the MCP server serves many runs: the second emulator-5554 was compared with the first one's baselines
+        _first = PerfDevice('emulator-5554')
+        assert perf.device_info(_first)['signature'] == 'Google Pixel 7 / Android 14'
+        _second = PerfDevice('emulator-5554')
+        _second.model = 'Pixel 8'
+        assert perf.device_info(_second)['signature'] == 'Google Pixel 8 / Android 14'
+        _asked = len(_first.calls)
+        assert perf.device_info(_first)['signature'] == 'Google Pixel 7 / Android 14' and len(_first.calls) == _asked
+
+    def test_an_infinite_spread_is_written_as_no_figure(self):
+        # a smooth device: most runs no janky frame, a few with some -- the median is 0
+        _s = _samples([0, 0, 0, 0.3, 0.4], key='janky_ratio', name='卡顿帧比例', unit='ratio')
+        assert _s.spread == float('inf') and not _s.stable
+        perf._record(_s)
+        assert _s.record['spread'] is None and _s.record['stable'] is False
+
+        def _strict(constant):
+            raise ValueError(constant)
+        json.loads(json.dumps(_s.record), parse_constant=_strict)
+
+    def test_a_baseline_that_is_not_json_names_the_file(self, tmp_path):
+        _path = tmp_path / perf.BASELINE_NAME
+        _path.write_text('{oops', encoding='utf-8')
+        with pytest.raises(ValueError, match='perf_baseline.json is not a performance baseline'):
+            perf.load_baseline(str(_path))
+
+    def test_the_command_says_so_and_fails_when_the_baseline_cannot_be_updated(self, tmp_path, capsys):
+        from ipandora.run.commands.run import Command
+        (tmp_path / 'conf').mkdir()
+        (tmp_path / 'conf' / perf.BASELINE_NAME).write_text('{oops', encoding='utf-8')
+        _result = SimpleNamespace(cases=[_case('a::x', 'passed', [_record()])])
+        assert Command._update_perf_baseline(_result) is False
+        assert '性能基准没有更新' in capsys.readouterr().out
+        (tmp_path / 'conf' / perf.BASELINE_NAME).write_text('{"devices": {}}', encoding='utf-8')
+        assert Command._update_perf_baseline(_result) is True
+        assert perf.load_baseline()['devices'][DEVICE['signature']]['a::x']['cold_start']['median'] == 610.0
+        assert Command._update_perf_baseline(SimpleNamespace(cases=[_case('a::y', 'passed', [])])) is True
+
+    def test_a_budget_moved_reads_as_loosened_or_tightened(self):
+        # the inventory compares the bound: tightening a budget is not weakening it
+        from ipandora.core.runner import inventory
+        _at = {_b: _samples([600, 610, 620]).at_most(_b).claim for _b in (700, 800, 900)}
+        assert inventory.classify(_at[800], _at[900]) == inventory.LOOSENED
+        assert inventory.classify(_at[800], _at[700]) == inventory.TIGHTENED
+        _ratio = {_b: _samples([0.01, 0.02, 0.03], key='janky_ratio', unit='ratio').at_most(_b).claim for _b in (0.05, 0.1)}
+        assert inventory.classify(_ratio[0.05], _ratio[0.1]) == inventory.LOOSENED
