@@ -9,6 +9,8 @@ on:
   pull_request:
     paths:
       - 'src/ipandora/core/ios.py'
+      - 'src/ipandora/core/perf.py'
+      - 'src/ipandora/core/perf_ios.py'
       - 'test/testios/**'
       - 'bench/ios/**'
       - '.github/workflows/ios.yml'
@@ -75,7 +77,10 @@ jobs:
       - name: Start the Appium server
         run: |
           cd bench/ios
+          # perf_record: the one insecure feature allowed -- the XCUITest driver running `xctrace record`
+          # on this Mac for a simulator (core/perf_ios.py); still only on 127.0.0.1
           APPIUM_HOME="$PWD" nohup npx --no-install appium --address 127.0.0.1 --port 4723 --log-no-colors --log-level debug \
+            --allow-insecure xcuitest:perf_record \
             > "$RUNNER_TEMP/appium.log" 2>&1 &
           for _ in $(seq 60); do
             curl -sf http://127.0.0.1:4723/status && exit 0
@@ -86,7 +91,12 @@ jobs:
       - name: Acceptance on the simulator
         env:
           IPANDORA_REQUIRE_SIMULATOR: '1'
-        run: pytest test/testios/test_on_simulator.py test/testios/test_webview_on_simulator.py -v
+          IPANDORA_XCTRACE_DUMP: ${{ runner.temp }}/xctrace-export.txt
+        run: pytest test/testios/test_on_simulator.py test/testios/test_webview_on_simulator.py test/testios/test_perf_on_simulator.py -v
+
+      - name: What xctrace exported
+        if: always()
+        run: cat "$RUNNER_TEMP/xctrace-export.txt" 2>/dev/null | head -c 200000 || echo "nothing exported"
 
       - name: What the Appium server said
         if: failure()

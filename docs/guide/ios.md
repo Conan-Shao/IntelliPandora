@@ -153,6 +153,10 @@ def test_search(ios):
 
 "同名"按定位里的名字比较：accessibility id、id、name 直接比较；iOS predicate、class chain 和 XPath 按其中引号里的值比较；都不区分大小写。按类型定位（`CLASS_NAME`）没有名字可比，判为待确认。
 
+## App 性能
+
+冷启动、温启动（黑盒计时），场景里的 CPU、内存和卡顿（Instruments 的 Activity Monitor、Animation Hitches 模板），写成判定，和本设备的基准比：见 [App 性能](performance.md#ios)。模拟器上要给 Appium 加 `--allow-insecure xcuitest:perf_record`。
+
 ## 在 CI 上跑
 
 iOS 模拟器只能在 macOS 上运行。GitHub Actions 的 macOS runner 自带 Xcode 和模拟器；私有仓库的 macOS 分钟数按 Linux 的 10 倍计费，按需触发即可。

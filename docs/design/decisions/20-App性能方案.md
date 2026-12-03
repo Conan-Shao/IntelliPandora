@@ -163,3 +163,18 @@ def test_feed_scroll(android):
 - **25% 的阈值不改。** 放宽它，真实的退化会被噪声盖住；噪声大就该说"判不了"，这正是这条规则的用处。
 - **§9 的一期验收改一条**：原文"冷启动测得出、重复 7 次离散在阈值内"改为"冷启动测得出；离散超过阈值时判成'测量不稳定'、归因为环境、不写进基准"——在真实数据上验证噪声规则。"稳定、接受基准、加负载判出退化、基准改大被拦下"这几步改用一直稳定的帧耗时 p90 来验。
 - **指南里写明**：模拟器上的冷启动和卡顿帧比例多半判不了，启动性能要在真机上测。
+
+## 附：二期（iOS）实施记录（2026-12-03）
+
+用户 2026-12-03 决定做二期，并同意在 CI 的 iOS 验收作业里给 Appium 开 `--allow-insecure xcuitest:perf_record`（Appium 3 起特性名要带驱动名前缀；只开这一项，服务仍只监听 `127.0.0.1`，登记在组件登记表 Appium 一行）。实现是 `core/perf_ios.py`，用法见 [App 性能](../../guide/performance.md#ios)。和 §3、§4.2 的计划相比：
+
+1. **同一组函数**：`perf.cold_start` / `warm_start` / `scenario` 收到 Appium 驱动时转到 iOS 的实现，判定、噪声规则、基准文件、归因、报告都和一期共用。
+2. **启动只有黑盒计时**：`terminate_app`（冷）或 Home 键（温），再 `activate_app`，到 App 在前台或 `until=` 指定的元素出现为止，判定名字写"黑盒计时"。App Launch 模板二期没有接：它的导出表要在真机上核对，留到三期。
+3. **场景的指标**：设备上录 Activity Monitor（App 进程的平均 CPU %、物理内存占用的峰值）和 Animation Hitches（卡顿时长比 ms/s、卡顿次数）。Hitches 给不出逐帧耗时，所以没有 iOS 的"帧耗时 p90"，卡顿用 Apple 自己的卡顿时长比来判。
+4. **trace 怎么读**：XCUITest 驱动把 `.trace` 打包交回，每次都存成证据；在 Appium 所在的 Mac 上用 `xctrace export` 导出表格，按表头的列名（mnemonic、name、engineering type）解析，处理 id/ref 引用和空单元格；找不到要的列时报"采集失败"并列出实际看到的列。用例不在那台 Mac 上时，trace 照存，所有指标写成缺口并说明原因。
+5. **CI 第一次实测改了模拟器上的做法**：xctrace 在模拟器上录 Activity Monitor 时报 "Activity monitoring service not available on this device"，驱动随后找不到 trace，那次报错还让 Hitches 的录制没被停下。改为：每个模板单独停止，录失败的那个模板的指标写成缺口、附上驱动的报错；**模拟器上不录 Activity Monitor，CPU 和内存改从 Mac 上读**——模拟器里的 App 就是 Mac 上的一个进程，`/bin/ps` 读它的 CPU 时间和常驻内存（RSS），和一期在 Android 上读 `/proc` 是同一个思路，判定名字写明 RSS。
+6. **CI 上验收了什么、没验收什么**（第二次运行，iPhone SE 第三代模拟器、iOS 26.2、Instruments 16.0，macOS 15.8 虚拟机）：
+   - 黑盒启动：冷启动 2834–3151 ms（离散 4%）、温启动 785–827 ms（离散 2%），稳定；
+   - 经 `ps` 的 CPU 17%–34%（离散 45%，判成"测量不稳定"、没有写进基准——噪声规则在真实数据上又起了作用），内存 312–369 MB（稳定）；
+   - Animation Hitches 录得下来，真实的 trace 目录（`xctrace export --toc`）解析正确：有 `hitches-summary`、`hitches-render-interval`、`hitches-lifetime-interval`、`potential-hangs`、`displayed-surfaces-per-second` 等表，**没有**记录每一次卡顿的 `hitches` 表，写成缺口；那些汇总和区间表二期不读；
+   - `--update-baseline` 之后的那次运行里，冷启动、温启动、CPU、内存都对着基准判定，没有判定变弱。三次运行之间冷启动的中位数从约 2.9 s 变到 3.6 s，同一台 CI 模拟器跨运行的漂移就有这么大，模拟器上 30% 的容差不算宽。**`xctrace export` 读 Activity Monitor 和卡顿表这一段只用按 xctrace 导出格式写的样本测过，没有在真实数据上跑过**：模拟器给不出这两张表，要一台真机，归入三期的真机验收；第一次在真机上跑时，导出的列名如果和样本不同，会以"采集失败、列出实际的列"的形式暴露出来，不会悄悄判成通过。
