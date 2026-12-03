@@ -147,7 +147,7 @@ def environment() -> Environment:
     return _env
 
 
-PROTOCOL_NAMES = {'': 'HTTP', 'grpc': 'gRPC', 'kafka': 'Kafka', 'cli': '命令行'}
+PROTOCOL_NAMES = {'': 'HTTP', 'grpc': 'gRPC', 'kafka': 'Kafka', 'cli': '命令行', 'mcp': 'MCP'}
 """How the report names the protocols of a case's calls (Exchange.protocol)."""
 
 
