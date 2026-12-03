@@ -374,6 +374,33 @@
         <div class="hint">这条用例通过了，但没有留下任何判定。</div>
         {%- endif %}
 
+        {%- if case.perf %}
+        <div>
+          <h3>性能 · {{ case.perf|length }} 项指标 · {{ case.perf[0].device }}</h3>
+          <div class="scroll" style="margin-top:8px;border:0">
+          <table class="checks">
+            <thead><tr><th scope="col">指标</th><th scope="col">样本</th><th scope="col">中位数（最小–最大）</th><th scope="col">离散</th><th scope="col">基准</th><th scope="col">变化</th><th scope="col">上限</th></tr></thead>
+            <tbody>
+            {%- macro v(x, unit) %}{% if x is none or x is undefined %}—{% elif unit == 'ratio' %}{{ '%.1f'|format(x * 100) }}%{% else %}{{ '%g'|format(x|round(1)) }} {{ unit }}{% endif %}{% endmacro %}
+            {%- for p in case.perf %}
+            <tr class="{{ 'gap' if not p.stable else ('bad' if p.regressed else 'ok') }}">
+              <td class="e">{{ p.name }}</td>
+              <td class="r">{{ p['values']|length }}</td>
+              <td class="e">{{ v(p.median, p.unit) }}（{{ v(p.low, p.unit) }}–{{ v(p.high, p.unit) }}）</td>
+              <td class="r">{% if p.spread is none %}—{% else %}{{ '%.0f'|format(p.spread * 100) }}%{% endif %}{% if not p.stable %} · 测量不稳定{% endif %}</td>
+              <td class="e">{{ v(p.baseline, p.unit) }}</td>
+              <td class="r">{% if p.baseline and p.median is not none %}{{ '%+.0f'|format((p.median - p.baseline) / p.baseline * 100) }}%{% else %}—{% endif %}</td>
+              <td class="e">{{ v(p.limit, p.unit) }}</td>
+            </tr>
+            {%- endfor %}
+            </tbody>
+          </table>
+          </div>
+          {%- for path in case.perf|selectattr('raw')|map(attribute='raw')|unique %}
+          <div class="trace">设备命令的原始输出<code>{{ path }}</code></div>
+          {%- endfor %}
+        </div>
+        {%- endif %}
         {%- if case.faults %}
         <div class="hint">这条用例注入了故障：{% for f in case.faults %}{{ f.description }}{% if f.started and f.ended %}（{{ '%.1f'|format(f.ended - f.started) }} 秒）{% endif %}{% if not loop.last %}；{% endif %}{% endfor %}。</div>
         {%- endif %}
@@ -404,7 +431,7 @@
         </div>
         {%- endif %}
 
-        {%- set others = case.artifacts|rejectattr('kind', 'in', ['golden', 'actual', 'diff', 'history', 'checker-result'])|list %}
+        {%- set others = case.artifacts|rejectattr('kind', 'in', ['golden', 'actual', 'diff', 'history', 'checker-result', 'perf-raw'])|list %}
         {%- if others %}
         <div>
           <h3>失败现场</h3>

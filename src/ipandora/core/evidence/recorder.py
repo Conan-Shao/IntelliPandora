@@ -124,6 +124,8 @@ class CaseEvidence:
     """Faults the case injected (core/faults.py): what, where, from when to when. Read by triage."""
     app_events: List[Dict[str, str]] = field(default_factory=list)
     """Android and iOS: the app's crashes, ANRs and watchdog kills while the case ran (core/android.py, core/ios.py). Read by triage."""
+    perf: List[Dict[str, Any]] = field(default_factory=list)
+    """App performance series the case measured (core/perf.py), with the baselines its judgements used."""
     trace_id: str = ''
     """The W3C trace id of this case's requests (core/tracing.py); set on first use."""
     trace_shown: bool = False
@@ -213,6 +215,7 @@ class Recorder:
             target.locator_failures.extend(source.locator_failures)
             target.faults.extend(_f for _f in source.faults if _f not in target.faults)
             target.app_events.extend(_e for _e in source.app_events if _e not in target.app_events)
+            target.perf.extend(_r for _r in source.perf if not any(_r is _t for _t in target.perf))
             for _artifact in source.artifacts:
                 if _artifact not in target.artifacts:
                     target.artifacts.append(_artifact)
@@ -286,6 +289,18 @@ class Recorder:
         with self._write:
             if event not in _current.app_events:
                 _current.app_events.append(dict(event))
+
+    def add_perf(self, record: Dict[str, Any]) -> None:
+        """
+        A performance series the case measured (core/perf.py). The record itself, not a
+        copy: the judgements made from it afterwards add the baseline and the limit.
+        """
+        _current = self.current()
+        if _current is None:
+            return
+        with self._write:
+            if not any(record is _r for _r in _current.perf):
+                _current.perf.append(record)
 
     def add_artifact(self, entry: Dict[str, str]) -> None:
         """A file the case produced for the report: kind, path, group (and a command that opens it)."""

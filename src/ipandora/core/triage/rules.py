@@ -63,6 +63,8 @@ RESOURCE_WAIT_MARKER = 'ipandora: gave up waiting for resource'   # core/runner/
 LOGIN_MARKER = 'ipandora: login failed'                          # core/auth.py
 INJECTED_MARKER = 'ipandora: during injected fault'               # core/faults.py
 STACK_MARKER = 'ipandora: environment did not start'           # core/stack.py
+PERF_UNSTABLE_MARKER = '测量不稳定'                                 # core/perf.py
+PERF_FAILED_MARKER = '性能采集失败'                                 # core/perf.py
 
 HARNESS_MARKERS = ('fixture', 'not found', 'ImportError', 'ModuleNotFoundError',
                    'AttributeError', 'TypeError', 'NameError')
@@ -105,13 +107,14 @@ def failed_check_sources(message: str) -> List[str]:
 
 
 def classify(nodeid: str, outcome: str, message: str, locator_failures=None, faults=None,
-             app_events=None) -> Finding:
+             app_events=None, perf=None) -> Finding:
     """
     Classify one case. Pure function of its outcome, its message and, for web
     and Android cases, what core/web.py and core/android.py found out about
     selectors that matched nothing; `faults` are the faults the case injected
     itself (core/faults.py); `app_events` the crashes, ANRs and watchdog kills
-    of the mobile app under test while it ran (core/android.py, core/ios.py).
+    of the mobile app under test while it ran (core/android.py, core/ios.py);
+    `perf` the performance series it measured (core/perf.py).
     """
     _message = message or ''
 
@@ -154,6 +157,13 @@ def classify(nodeid: str, outcome: str, message: str, locator_failures=None, fau
         return _finding(Category.DEFECT, Confidence.HIGH,
                         '{}：{}{}。用例执行期间被测 App 自己出了问题，是产品缺陷'.format(
                             _what, _e.get('package', ''), '（{}）'.format(_e['detail'][:160]) if _e.get('detail') else ''))
+
+    if PERF_FAILED_MARKER in _message and outcome != 'skipped':
+        # a measurement could not be taken (the app crashed: app_events, above)
+        _first = next((_l for _l in _message.splitlines() if PERF_FAILED_MARKER in _l), '')
+        return _finding(Category.ENVIRONMENT, Confidence.MEDIUM,
+                        '性能没有测成（{}）：设备上的命令没有给出应有的输出。也可能是用例给的 Activity 或包名不对'.format(
+                            _first.split(PERF_FAILED_MARKER, 1)[1].lstrip('：: ')[:200]))
 
     _failed_checks = list(CHECK_LINE.finditer(_message))
     _asserted = bool(_failed_checks) or 'AssertionError' in _message \
@@ -209,6 +219,8 @@ def classify(nodeid: str, outcome: str, message: str, locator_failures=None, fau
         if set(_sources) == {'schema'}:
             return _finding(Category.CONTRACT, Confidence.HIGH,
                             '不成立的判定全是 schema 判定：响应不再符合声明的契约', _sources)
+        if set(_sources) == {'perf'}:
+            return _finding(*_perf_finding(_message, perf), sources=_sources)
         return _finding(Category.DEFECT, Confidence.HIGH,
                         '{} 上的判定不成立：被测系统返回的值与判定不符'.format('/'.join(_sources)), _sources)
 
@@ -224,6 +236,44 @@ def classify(nodeid: str, outcome: str, message: str, locator_failures=None, fau
 
     return _finding(Category.UNKNOWN, Confidence.LOW,
                     '失败信息里没有可识别的特征')
+
+
+def _perf_finding(message: str, perf):
+    """
+    Only performance judgements failed (core/perf.py). A regression on a quiet, real device is
+    the product's; on an emulator it may be the machine; a series too noisy to judge is the
+    environment's (docs/design/decisions/20 §6).
+    """
+    _failed = [_m for _m in CHECK_LINE.finditer(message or '') if _m.group('src') == 'perf']
+    _noisy = [_m for _m in _failed if PERF_UNSTABLE_MARKER in (_m.group('expr') or '')]
+    _records = [_r for _r in perf or () if isinstance(_r, dict)]
+    if _failed and len(_noisy) == len(_failed):
+        return (Category.ENVIRONMENT, Confidence.HIGH,
+                '测量不稳定：{} 的样本离散太大，判不了快慢。换一台空闲的设备、关掉后台任务，或多测几次'.format(
+                    '、'.join(sorted({_m.group('name').strip() for _m in _noisy}))))
+    _shown = '；'.join(_perf_line(_r) for _r in _records if _r.get('regressed') or (
+        _r.get('budgets') and not all(_b.get('ok') or _b.get('gap') for _b in _r['budgets'])))
+    if any(_r.get('emulator') for _r in _records):
+        return (Category.UNKNOWN, Confidence.LOW,
+                '待确认：模拟器上的性能判定不成立{}。模拟器的快慢受宿主机影响，请在真机上复测'.format(
+                    '（{}）'.format(_shown) if _shown else ''))
+    return (Category.DEFECT, Confidence.MEDIUM,
+            '性能退化：测量稳定，中位数超出了预算或基准{}'.format('（{}）'.format(_shown) if _shown else ''))
+
+
+def _perf_line(record) -> str:
+    """One series as a triage reason quotes it: 冷启动 中位数 720 ms，基准 612 ms，上限 704 ms，Pixel 7 / Android 14."""
+    def _v(value):
+        if not isinstance(value, (int, float)):
+            return '—'
+        return '{:.1f}%'.format(value * 100) if record.get('unit') == 'ratio' else '{:g} {}'.format(
+            round(value, 1), record.get('unit', ''))
+    _parts = ['{} 中位数 {}'.format(record.get('name', record.get('key', '?')), _v(record.get('median')))]
+    if isinstance(record.get('baseline'), (int, float)):
+        _parts.append('基准 {}，上限 {}'.format(_v(record['baseline']), _v(record.get('limit'))))
+    if record.get('device'):
+        _parts.append(str(record['device']))
+    return '，'.join(_parts)
 
 
 def _locator_finding(failures, message: str = '', asserted: bool = False):
@@ -344,5 +394,6 @@ def triage(result, include_skipped: bool = False) -> TriageReport:
         classify(_c.nodeid, _c.outcome, _c.message,
                  locator_failures=getattr(_c, 'locator_failures', None),
                  faults=getattr(_c, 'faults', None),
-                 app_events=getattr(_c, 'app_events', None))
+                 app_events=getattr(_c, 'app_events', None),
+                 perf=getattr(_c, 'perf', None))
         for _c in _cases])

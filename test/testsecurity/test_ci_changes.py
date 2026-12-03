@@ -25,6 +25,7 @@ class TestWhatAChangeRuns:
         (['docs/design/reviews/29-CR29.md'], set()),
         (['src/ipandora/core/triage/rules.py'], {'code'}),
         (['src/ipandora/core/android.py'], {'code', 'android'}),
+        (['src/ipandora/core/perf.py'], {'code', 'android'}),
         (['test/testandroid/test_on_emulator.py', 'docs/guide/android.md'], {'code', 'android'}),
         (['src/ipandora/core/faults.py'], {'code', 'chaos_mesh', 'netem'}),
         (['test/testfaults/kind/setup.sh'], {'code', 'chaos_mesh'}),

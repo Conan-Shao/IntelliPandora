@@ -3,10 +3,12 @@
 # `android`): the native app (the system Settings app), then H5 in an app --
 # a WebView app built here from the SDK's tools (test/testandroid/webview_app)
 # -- through the chromedriver pinned for the image's WebView version
-# (test/testandroid/chromedriver.py).
+# (test/testandroid/chromedriver.py). And App performance on Settings
+# (core/perf.py, docs/design/decisions/20 phase 1).
 set -euo pipefail
 
 pytest test/testandroid/test_on_emulator.py -v
+pytest test/testandroid/test_perf_on_emulator.py -v
 
 webview=$(adb shell dumpsys webviewupdate | tr -d '\r' \
   | sed -n 's/.*Current WebView package (name, version): (\(.*\))/\1/p' | head -n 1)
