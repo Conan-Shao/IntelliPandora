@@ -1034,3 +1034,26 @@ class TestR5:
             cli.run('echo hi', shell=True, cwd=tmp_path / 'nowhere')
         assert case.exchanges[3]['reason'] == 'not started'
 
+    def test_a_call_that_breaks_off_leaves_no_command_running(self, shop, case):
+        _started = time.monotonic()
+        with pytest.raises(TypeError):                                  # text for a command read as bytes
+            cli.run(shop + ['sleep', '30'], input='text', text=False)
+        assert time.monotonic() - _started < 4                          # killed, not waited for
+        [_ex] = case.exchanges
+        assert _ex['reason'] == 'interrupted' and _ex['error'].startswith('TypeError: ') and len(_ex['error']) > 15
+        assert _ex['ms'] > 0
+
+    def test_stderr_quoted_in_an_error_has_no_masked_value(self):
+        _secret = 's3cr3t-Value-91'  # pragma: allowlist secret
+        _says = 'import sys, time; sys.stderr.write("denied for " + sys.argv[1]); sys.stderr.flush(); '
+        with pytest.raises(cli.CommandFailedError) as _e:
+            cli.run([sys.executable, '-c', _says + 'sys.exit(3)', _secret], check=True, mask=[_secret])
+        assert _secret not in str(_e.value) and str(_e.value).endswith('; stderr: denied for ' + MASK)
+        with pytest.raises(cli.CommandTimeoutError) as _e:
+            cli.run([sys.executable, '-c', _says + 'time.sleep(30)', _secret], timeout=1, mask=[_secret])
+        assert _secret not in str(_e.value) and str(_e.value).endswith('; stderr: denied for ' + MASK)
+
+    def test_output_that_was_not_captured_is_empty_in_the_evidence(self, shop, case):
+        cli.run(shop + ['say', 'x'], capture_output=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        assert (case.exchanges[0]['response_body'], case.exchanges[0]['stderr']) == ('', '')
+
