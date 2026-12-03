@@ -215,16 +215,39 @@ def selector_of(locator) -> str:
     return getattr(getattr(locator, '_impl_obj', None), '_selector', '') or ''
 
 
+COUNT_TIMEOUT = 2000
+"""Milliseconds a look at the page for a locator's elements may take before it is given up."""
+
+
+def count(locator) -> int:
+    """
+    `locator.count()`, given up after COUNT_TIMEOUT instead of never.
+
+    Playwright's `count()` takes no time limit, and a page with a JavaScript
+    dialog left open (alert / confirm, with a listener that neither accepts
+    nor dismisses it) answers nothing: the call waited for ever -- before the
+    next action of the case, and in the diagnosis of an action that had just
+    failed -- and the run with it, where Playwright alone gives a timeout
+    error after 30 seconds (CR38). Playwright has no public call that counts
+    without waiting and has a limit, so the limit is put around its own
+    coroutine, on its own event loop: `_impl_obj` and `_sync` are private
+    names of the synchronous API. Without them this raises rather than falls
+    back to the call that can hang; every caller takes that as "not known".
+    """
+    import asyncio
+    return locator._sync(asyncio.wait_for(locator._impl_obj.count(), COUNT_TIMEOUT / 1000.0))
+
+
 def identity_of(locator) -> Optional[Dict[str, str]]:
     """
     What one element is, in the terms a person would use: its role and
     accessible name (`button "付款"`), from Playwright's aria snapshot.
 
     None when the locator does not match exactly one element right now --
-    `count()` does not wait, so this never holds a test up.
+    counting does not wait for an element, so this does not hold a test up.
     """
     try:
-        if locator.count() != 1:
+        if count(locator) != 1:
             return None
         _line = locator.aria_snapshot(timeout=1000).splitlines()[0].strip()
     except Exception:  # noqa: BLE001 -- best effort; a missing identity means "待确认" later
@@ -262,8 +285,8 @@ def describe(identity: Dict[str, str]) -> str:
 def find(page, identity: Dict[str, str]) -> int:
     """How many elements on the page have this role and accessible name."""
     if identity.get('role') == 'text':
-        return page.get_by_text(identity['name'], exact=True).count()
-    return page.get_by_role(identity['role'], name=identity['name'], exact=True).count()
+        return count(page.get_by_text(identity['name'], exact=True))
+    return count(page.get_by_role(identity['role'], name=identity['name'], exact=True))
 
 
 def _diagnose(locator, method: str) -> None:
@@ -276,7 +299,7 @@ def _diagnose(locator, method: str) -> None:
     if _evidence is None or locator is None:
         return
     try:
-        if locator.count() > 0:
+        if count(locator) > 0:
             return           # it is there, just not in the state asked for: not a locator problem
         _selector = selector_of(locator)
         _identity = _evidence.locators.get(_selector) or remembered(_evidence.nodeid, _selector)
@@ -330,11 +353,24 @@ and a CVV or a token field never was a password field (CR37).
 _FIELD_LINE = re.compile(r'^(?P<head>\s*- (?:textbox|searchbox|combobox|spinbutton)\b.*?: )(?P<value>.+)$')
 
 
+def _playwright(value) -> str:
+    """
+    'Browser', 'BrowserContext' or 'Page' for an object of Playwright's synchronous API, '' for
+    anything else -- one of the asynchronous API too: its calls give coroutines, which nothing here awaits.
+    """
+    _type = type(value)
+    return _type.__name__ if (getattr(_type, '__module__', '') or '').startswith('playwright.sync_api') else ''
+
+
 def pages_of(funcargs) -> list:
     """
     The open pages of a case, from its fixtures: every page of the browser
     when the case has pytest-playwright's (its contexts live as long as a
     case), otherwise the pages and contexts among its fixtures themselves.
+
+    Told by their type, never by asking a fixture what attributes it has: a
+    fixture is anything -- on an Appium driver `contexts` is a property that
+    asks the device, and this runs in the hook of every failing case (CR38).
     """
     from ipandora.utils.log import logger
     _pages = []
@@ -343,15 +379,18 @@ def pages_of(funcargs) -> list:
         if page not in _pages and not page.is_closed() and page.url != 'about:blank':
             _pages.append(page)
     for _name, _value in list((funcargs or {}).items()):
+        _kind = _playwright(_value)
+        if not _kind:
+            continue
         try:
-            if hasattr(_value, 'contexts') and hasattr(_value, 'new_context'):          # a Browser
+            if _kind == 'Browser':
                 for _context in _value.contexts:
                     for _page in _context.pages:
                         _add(_page)
-            elif hasattr(_value, 'pages') and hasattr(_value, 'new_page'):              # a BrowserContext
+            elif _kind == 'BrowserContext':
                 for _page in _value.pages:
                     _add(_page)
-            elif hasattr(_value, 'goto') and hasattr(_value, 'is_closed'):              # a Page
+            elif _kind == 'Page':
                 _add(_value)
         except Exception as exc:  # noqa: BLE001 -- a browser that is gone: the pages found so far are still read
             logger.debug('no pages from the fixture %s: %s', _name, exc)

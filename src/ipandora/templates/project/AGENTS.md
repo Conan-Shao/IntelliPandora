@@ -27,6 +27,7 @@ ipandora run tests --workers 4         # 并行（需要 intellipandora[parallel
 | **等异步的结果用 `eventually(...)` 或 `kafka.received(...)`，不要 `time.sleep()`** | 等待时间写在判定里（`within 10 s`），放宽到 60 秒是判定变弱，`--fail-on-weakened` 拦下；失败时证据写明读了几次、读到了什么 |
 | **gRPC 用 `rpc.channel()` 建通道，Kafka 用 `kafka.producer()` / `kafka.consumer()`**，调用和收发照常用 grpcio、confluent-kafka 的写法 | 只有经它们的调用进证据；连不上、超时归为环境（注入故障期间归为注入的故障），直接建的客户端出错只会被当成用例失败 |
 | **Kafka 发完消息要 `flush()`，不要自己吞掉它抛的异常** | 没送达的消息让 `flush()` 抛 `KafkaUnavailableError` / `KafkaDeliveryError`；吞掉之后用例在什么都没发出去的情况下通过 |
+| **测命令行工具用 `cli.run()`，测 MCP 服务用 `mcptest.connect()`**，其余照常用 `subprocess`、官方 MCP SDK 的写法。每条用例先判 `cli.exit_ok(r)` / `mcptest.tool_ok(result)` | 只有经它们的命令和请求进证据、凭据被遮住、超时不会挂住运行；工具失败时命令照样返回、MCP 调用照样返回，不判这一条就等于没判 |
 | **前置条件不满足时用 `require()`**，不要让用例在没有数据时假装通过 | 归因为 data（数据问题），不算通过 |
 | **不稳定的用例标 `@pytest.mark.flaky(reason='...')`**，写清原因；不要直接删除或 skip | 用 `--exclude-flaky` 排除时，报告仍会点名这些用例 |
 | **多条用例共用一个账号或一份固定数据时，声明出来**：`@pytest.mark.resource('account:vip')` | 并行运行时，同名资源的用例不会同时执行；等锁超时归因为环境问题 |

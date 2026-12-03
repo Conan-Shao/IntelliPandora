@@ -27,8 +27,8 @@
 | HTTP | 已验证 | 见 [HTTP 接口](http.md) |
 | gRPC（同步调用） | 已验证 | 见 [gRPC 接口](grpc.md)。`grpc.aio` 不支持 |
 | Kafka | 已验证 | CI 起真实的 broker。见 [Kafka 消息](kafka.md) |
-| 命令行工具（CLI） | 不支持 | 计划中（[决策 21](../design/decisions/README.md)） |
-| MCP 服务 | 不支持 | 计划中。注意这说的是"把别人的 MCP 服务当被测对象"；框架自己可以作为 MCP 服务供 agent 调用，见 [接入 agent](agents.md) |
+| 命令行工具（CLI） | 已验证 | 被测对象是公开的命令（git、python）和一个测试用的脚本。见 [命令行工具](cli.md)。交互式命令（要伪终端的）不支持；Windows 未验证 |
+| MCP 服务（作为被测对象） | 已验证 | stdio 和 Streamable HTTP 两种连接方式；被测对象是用官方 SDK 写的服务和框架自己的 `ipandora mcp`。见 [MCP 服务](mcp-servers.md)。官方的参考服务（npm 包）没有验收过；需要 SDK 2.x。框架自己作为 MCP 服务供 agent 调用是另一回事，见 [接入 agent](agents.md) |
 | 其他消息队列、数据库协议 | 不支持 | 用例里可以直接用对应的客户端库，判定和报告照常工作，但请求不会自动进证据 |
 
 ## 界面

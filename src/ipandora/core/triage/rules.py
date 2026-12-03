@@ -75,6 +75,7 @@ MCP_NOT_STARTED = 'McpNotStartedError'
 MCP_UNREACHABLE = 'McpUnreachableError'
 MCP_GONE = re.compile(r'^(?:E\s+)?(?:[\w.]+\.)?McpServerGoneError: (?P<what>[^\n]*)', re.MULTILINE)
 MCP_EXITED_MARKER = 'MCP 服务进程在调用期间退出'                  # core/mcptest.py
+MCP_GONE_BEFORE_MARKER = 'MCP 服务已经不在了'                     # core/mcptest.py
 MCP_ANSWER = re.compile(r'^(?:E\s+)?(?:[\w.]+\.)?MCPError: (?P<what>[^\n]*)', re.MULTILINE)
 MCP_NO_ANSWER = re.compile(r"Request '[^']*' timed out|Connection closed")
 DID_NOT_RAISE = re.compile(r"DID NOT RAISE (?:<class '(?:[\w.]+\.)?(\w+)'>|\S+)")
@@ -291,6 +292,10 @@ def classify(nodeid: str, outcome: str, message: str, locator_failures=None, fau
             return _finding(Category.INJECTED, Confidence.HIGH,
                             'MCP 服务在调用期间断开，发生在用例自己注入的故障（{}）期间：不是环境问题'.format(
                                 _marked.group(1)))
+        if MCP_GONE_BEFORE_MARKER in _gone.group('what'):
+            # the session's server went away in an earlier case: that one is the defect, this one was not run
+            return _finding(Category.ENVIRONMENT, Confidence.HIGH,
+                            '这条用例没有测到：{}。先看那一次调用所在的用例'.format(_gone.group('what')[:200]))
         if MCP_EXITED_MARKER in _gone.group('what'):
             return _finding(Category.DEFECT, Confidence.HIGH,
                             'MCP 服务进程在调用期间退出：被测服务自己崩溃了，是产品缺陷（{}）'.format(

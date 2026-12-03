@@ -107,7 +107,9 @@ class TestWeb:
         ('- checkbox "同意条款" [checked]', {'role': 'checkbox', 'name': '同意条款'}),
         ('- button "付款"', {'role': 'button', 'name': '付款'}),
     ])
-    def test_identity_reads_lines_with_attributes(self, line, expected):
+    def test_identity_reads_lines_with_attributes(self, line, expected, monkeypatch):
+        # counting is done by web.count() on Playwright's own objects, never by a stand-in's count() (CR38)
+        monkeypatch.setattr(web, 'count', lambda locator: 1)
         assert web.identity_of(_Locator(line)) == expected
 
     def test_two_responses_get_different_claims(self):

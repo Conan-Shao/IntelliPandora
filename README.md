@@ -8,7 +8,7 @@ IntelliPandora 是基于 pytest 的测试框架。pytest 告诉你有没有用�
 
 它测的是一个产品的全部对外入口，每一种都用同一套判定、证据和门禁：
 
-- **接口**：HTTP、gRPC、Kafka。
+- **接口**：HTTP、gRPC、Kafka，以及给脚本和 agent 调用的那一层——命令行工具（CLI）和 MCP 服务。
 - **界面**：Web（Playwright）、Android（uiautomator2）、iOS（Appium XCUITest），包括 App 内的 H5 和手机浏览器里的网站；截图比对；App 性能（启动、帧、CPU、内存）。
 - **AI agent 本身**：评测它的成功率、工具调用和安全性。
 

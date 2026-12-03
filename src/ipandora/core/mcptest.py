@@ -78,6 +78,9 @@ DEFAULT_TIMEOUT = 30.0
 STDERR_KEPT = 20000
 """Characters of a started server's stderr kept in the evidence: the end of it, where it says why it stopped."""
 
+GONE_BEFORE_MARKER = 'MCP 服务已经不在了'
+"""In the message of a call made after the connection closed in an earlier one; triage reads it."""
+
 SUBJECTS = ('name', 'uri')
 """The parameter that says what a request is about: the tool or prompt called, the resource read."""
 
@@ -280,7 +283,7 @@ class Recording:
         recorder.update_exchange(_entry, reason='isError' if _result.get('isError') else 'OK', ms=_ms,
                                  response_body=self._shown(_result), stderr=self._wrote(_offset))
 
-    def unanswered(self, reason: str, error: str, call: Optional[int] = None) -> None:
+    def unanswered(self, reason: str, error: str, call: Optional[int] = None) -> int:
         """
         Requests still waiting when a call ended without their answer: timed
         out, or the server went away. Those of `call` alone when given -- a
@@ -295,6 +298,18 @@ class Recording:
         for _entry, _started, _, _offset in _waiting.values():
             recorder.update_exchange(_entry, reason=reason, error=error, stderr=self._wrote(_offset),
                                      ms=round((time.perf_counter() - _started) * 1000.0, 1))
+        return len(_waiting)
+
+    def unsent(self, what: str, error: str) -> None:
+        """
+        A call that never became a request: the connection had closed before
+        it. Recorded all the same -- what the case tried is evidence, and
+        without this a case run after the server went away showed nothing (CR38).
+        """
+        from ipandora.core.evidence import Exchange, recorder
+        recorder.add_exchange(Exchange(
+            method='MCP', url=cli._masked_text(what, self.mask), protocol=PROTOCOL, reason='not sent',
+            request_headers={'server': self.target} if self.target else {}, error=error), evidence=self.evidence)
 
 
 # --------------------------------------------------------------------------
@@ -312,6 +327,8 @@ class Session:
     def __init__(self, portal, client, recording: Recording, started: bool, errlog=None):
         self._portal, self.client, self._recording = portal, client, recording
         self._started, self._errlog = started, errlog
+        self._gone_in: Optional[str] = None
+        """Once the connection has closed: the case it closed in ('' outside one). It stays closed."""
 
     def __getattr__(self, name):
         _attr = getattr(self.client, name)
@@ -351,6 +368,10 @@ class Session:
             _translated = self.translated(exc, _token)
             if _translated is exc:
                 raise
+            if getattr(_translated, 'unsent', False):
+                _subject = next((str(_a) for _a in list(args) + list(kwargs.values()) if isinstance(_a, str)), '')
+                self._recording.unsent(' '.join(filter(None, (getattr(fn, '__name__', 'call'), _subject))),
+                                       str(_translated))
             raise _translated from exc
 
     def translated(self, error: MCPError, call: Optional[int] = None) -> MCPError:
@@ -363,12 +384,23 @@ class Session:
             return _error(McpTimeoutError, error, _message)
         if error.code == mcp_types.CONNECTION_CLOSED:
             _tail = cli._stderr_hint(self.stderr())
-            _message = '{}：{}{}{}'.format(
-                'MCP 服务进程在调用期间退出' if self._started else 'MCP 服务的连接在调用期间关闭',
-                error.message, _tail, _during)
-            self._recording.unanswered('closed', _message)
+            if self._gone_in is None:
+                from ipandora.core.evidence import recorder
+                self._gone_in = getattr(recorder.current(), 'nodeid', '') or ''
+                _message = '{}：{}{}{}'.format(
+                    'MCP 服务进程在调用期间退出' if self._started else 'MCP 服务的连接在调用期间关闭',
+                    error.message, _tail, _during)
+            else:
+                # It went away in an earlier call, and a session does not come back. Said as what it
+                # is: with a session shared by many cases, every case after the one that crashed the
+                # server read "the server exited during the call" -- one defect counted many times (CR38)
+                _message = '{}：它在{}更早的一次调用中就已经{}{}'.format(
+                    GONE_BEFORE_MARKER, '用例 {} 里'.format(self._gone_in) if self._gone_in else '',
+                    '退出' if self._started else '断开', _tail)
+            _ended = self._recording.unanswered('closed', _message)
             _gone = _error(McpServerGoneError, error, _message)
             _gone.stderr = self.stderr()
+            _gone.unsent = not _ended                # no request of this call was waiting: it never left
             return _gone
         return error
 

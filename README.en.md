@@ -18,7 +18,7 @@ IntelliPandora records every judgement and compares it with a baseline committed
 
 Every outward entry of a product, with the same judgements, evidence and gates:
 
-- **Interfaces**: HTTP, gRPC, Kafka.
+- **Interfaces**: HTTP, gRPC, Kafka, and the layer scripts and agents call -- command-line tools and MCP servers.
 - **User interfaces**: Web (Playwright), Android (uiautomator2), iOS (Appium XCUITest), including H5 inside an app and websites in the phone's browser; screenshot comparison; app performance (launch, frames, CPU, memory).
 - **AI agents themselves**: success rate over repeated trials, tool calls, safety probes, regression gates.
 
@@ -32,7 +32,7 @@ How far each item is verified is in the [support matrix](docs/guide/support.md) 
 - **Zero-judgement detection.** A test that passed without judging anything is `UNVERIFIED`, not a pass.
 - **A judgement baseline.** Weakened tests are listed and can be gated, as above.
 - **Failure triage.** Each failure is classified by rule as a product defect, a contract change, an environment problem, an injected fault, missing data, or a broken test. A broken environment does not read as a broken product.
-- **Evidence.** Requests and responses, screenshots, element trees, device logs, crash reports and traces are kept with the test that produced them, with credentials redacted.
+- **Evidence.** Requests and responses, commands and their output, screenshots, a failing page as text (its accessibility snapshot), element trees, device logs, crash reports and traces are kept with the test that produced them, with credentials redacted.
 - **One run, three readers.** `ipandora run` writes HTML, JSON and JUnit XML from the same data. `core.runner.run()` returns a structured result. An optional MCP server (`ipandora mcp`) gives agents the same run.
 - **Drivers used as they are.** Playwright, uiautomator2, Appium and grpcio are handed to the test unwrapped; the framework adds judgement, evidence and triage around them.
 - **No LLM at test time.** LLM support is optional, off by default, and structurally kept out of the judgement path: `core/` cannot import `ai/`, and CI runs once with `ai/` deleted.
