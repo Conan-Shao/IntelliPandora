@@ -1,10 +1,10 @@
 # App 性能
 
-在 Android 的端到端用例里量 App 的冷启动、温启动、一个场景里的帧耗时、卡顿帧比例、CPU 和内存，结果写成判定：和功能判定一样进判定清单、进基线，预算放宽或基准改大会被 `--fail-on-weakened` 拦下。设计见 [决策 20](../design/decisions/20-App性能方案.md)。
+在 Android 和 iOS 的端到端用例里量 App 的冷启动、温启动，以及一个场景里的帧、卡顿、CPU 和内存，结果写成判定：和功能判定一样进判定清单、进基线，预算放宽或基准改大会被 `--fail-on-weakened` 拦下。设计见 [决策 20](../design/decisions/20-App性能方案.md)。
 
-现在只支持 Android（一期）。iOS 是二期，还没有做。
+同一组函数，传 `android` 就在 Android 上量，传 `ios` 就在 iOS 上量；iOS 的采集方式和指标不同，见下面的 [iOS](#ios)。
 
-不用装别的东西：命令是系统自带的 `am start -W`、`dumpsys gfxinfo`、`dumpsys meminfo` 和 `/proc`，经 `android` fixture 背后的 uiautomator2 在设备上执行，设备上不装任何东西。先按 [Android 自动化](android.md) 配好 `android.package` 和设备。
+Android 上不用装别的东西：命令是系统自带的 `am start -W`、`dumpsys gfxinfo`、`dumpsys meminfo` 和 `/proc`，经 `android` fixture 背后的 uiautomator2 在设备上执行，设备上不装任何东西。先按 [Android 自动化](android.md) 配好 `android.package` 和设备。
 
 ## 写用例
 
@@ -30,6 +30,8 @@ def test_feed_scroll(android):
     )
 ```
 
+Android：
+
 | 函数 | 量什么 | 怎么量 |
 |---|---|---|
 | `perf.cold_start(android, runs=7)` | 冷启动耗时（ms） | `am start -W -S`：先杀进程再启动，读 `TotalTime`。默认启动 `android.package` 的桌面入口 Activity，`activity=` 可以指定 |
@@ -47,6 +49,44 @@ def test_login_and_feed(android):
     assert_all(perf.no_regression(login.frame_p90), perf.no_regression(feed.frame_p90))
 ```
 
+## iOS
+
+```python
+from appium.webdriver.common.appiumby import AppiumBy
+
+from ipandora.core import perf
+from ipandora.core.assertion import assert_all
+
+
+def test_cold_start(ios):
+    starts = perf.cold_start(ios, until=(AppiumBy.ACCESSIBILITY_ID, 'Inbox'))    # 黑盒计时
+    assert_all(perf.no_regression(starts))
+
+
+def test_feed_scroll(ios):
+    feed = perf.scenario(ios, lambda: ios.execute_script('mobile: swipe', {'direction': 'up'}), runs=5)
+    assert_all(perf.no_regression(feed.cpu), perf.no_regression(feed.memory),
+               feed.hitch_ratio.at_most(5))
+```
+
+| 函数 | 量什么 | 怎么量 |
+|---|---|---|
+| `perf.cold_start(ios)` | 冷启动耗时（ms，**黑盒计时**） | `terminate_app` 关掉 App，计时，`activate_app` 拉起，到 App 在前台为止；给了 `until=(by, value)` 就到那个元素出现为止。包含 Appium 和 WebDriverAgent 的往返开销（几十毫秒），只适合和自己比，判定名字里写着"黑盒计时"。`package=` 是 bundle id，默认 `ios.bundle_id` |
+| `perf.warm_start(ios)` | 温启动耗时（ms，黑盒计时） | 按 Home 键退到后台，进程还在，再 `activate_app` |
+| `perf.scenario(ios, action, runs=5)` | 场景里的 CPU、内存、卡顿 | 每次执行 `action` 时，经 XCUITest 驱动用 Instruments 的模板录一段 trace（`mobile: startPerfRecord`，即 Mac 上的 `xctrace record`），录完用 `xctrace export` 读出：`cpu`（App 进程的平均 CPU %）、`memory`（物理内存占用的峰值，MB）来自 Activity Monitor 模板；`hitch_ratio`（卡顿时长比：每秒场景里卡顿了多少毫秒）和 `hitches`（卡顿次数）来自 Animation Hitches 模板。`templates=` 可以只录其中一个 |
+
+卡顿时长比是 Apple 的说法（hitch time ratio）：5 ms/s 以下算流畅，5–10 值得注意，10 以上用户能明显感到。
+
+**iOS 上的前提**：
+
+- **trace 只能在 Mac 上读**。`xctrace export` 是 Xcode 的工具，所以用例要和 Appium 服务在同一台 Mac 上跑（`ios.server` 是本机地址）。不满足时 trace 照样录、照样存成证据，但每项指标都是缺口，写明原因，不出通过。
+- **模拟器上录性能，Appium 要开 `perf_record`**：`appium --allow-insecure xcuitest:perf_record`（Appium 3 起要带驱动名前缀）。只放开这一项，服务仍只监听本机。真机不需要。
+- **模拟器上 CPU 和内存从 Mac 上读**：Instruments 的 Activity Monitor 录不了模拟器（xctrace 报"Activity monitoring service not available on this device"）。模拟器里的 App 就是 Mac 上的一个进程，所以在模拟器上框架不录 Activity Monitor，改用 `ps` 读这个进程：CPU 是场景期间的 CPU 时间除以时长，内存是场景结束时的常驻内存（RSS，判定名字里写明）。这要求用例跑在那台 Mac 上，否则是缺口。
+- **模拟器上录不到卡顿**：模拟器的 trace 里没有 hitches 表，`hitch_ratio` 和 `hitches` 在模拟器上是缺口，写明"模拟器录不到"。卡顿要在真机上量。
+- 某个模板在这台设备上录不了（老系统、真机上没有对应的 Instruments 组件），那个模板的指标是缺口，写明驱动的报错；两个模板都录不了，按"采集失败"处理。
+
+每次录的 `.trace` 打成 zip 存进证据，报告里列出路径：解压后用 Instruments 打开，能看到完整的时间线。
+
 ## 怎么判
 
 **从不只量一次。** 每项指标是一组样本，判定用中位数。四分位距超过中位数的 25%（`perf.UNSTABLE_SPREAD`）时，这组数说明不了快慢：判定不成立，写着"测量不稳定"，归因为环境。样本少于 3 个（`perf.MIN_SAMPLES`）不下判定，是缺口。
@@ -57,8 +97,8 @@ def test_login_and_feed(android):
 
 | | 相对容差 | 绝对下限 |
 |---|---|---|
-| 真机 | 基准 × 1.15 | 启动 50 ms、帧耗时 2 ms（p99 是 4 ms）、卡顿帧比例 2 个百分点、内存 5 MB、CPU 5 个百分点 |
-| 模拟器 | 基准 × 1.30 | 同上 |
+| 真机 | 基准 × 1.15 | 启动 50 ms、帧耗时 2 ms（p99 是 4 ms）、卡顿帧比例 2 个百分点、内存 5 MB、CPU 5 个百分点、卡顿时长比 2 ms/s、卡顿次数 2 次 |
+| 模拟器 / iOS 模拟器 | 基准 × 1.30 | 同上 |
 
 只有相对容差，基数很小的指标一抖就超；只有绝对下限，基数大的指标退化很多也看不出来。两者都可以在调用时改：`perf.no_regression(starts, tolerance=0.1, floor=30)`。
 
@@ -101,7 +141,8 @@ def test_login_and_feed(android):
 - **启动时间是 `am start -W` 的 `TotalTime`**：到 Activity 画出第一帧为止，不是"内容加载完"。App 用 `reportFullyDrawn()` 报告的完全绘制时间现在不读。
 - **帧统计来自 `dumpsys gfxinfo`**：只覆盖系统界面框架（HWUI）画的帧。Flutter、游戏引擎和自己管 SurfaceView 的界面，这里看不到它们的帧，帧指标不出现。
 - **CPU 是一个核的百分比**：两个核跑满是 200%。只算 App 主进程，不算它的其他进程（`:remote` 之类）。
-- **内存是场景执行完后的 PSS**，不是峰值。
+- **内存是场景执行完后的 PSS**，不是峰值。iOS 上是场景期间物理内存占用的峰值：两个平台的内存不要放在一起比。
+- **iOS 的启动是黑盒计时**：Instruments 的 App Launch 模板能给出系统记录的启动阶段，二期没有接（见决策 20 的二期记录），启动性能的判定只和同一设备上的自己比。
 - 设备一次只给一条用例（`device:<serial>` 锁），性能用例不会和别的用例在同一台设备上同时跑；但设备上别的 App 和系统任务照常运行，这就是重复测量和不稳定判定要处理的噪声。
 - **模拟器上的冷启动和卡顿帧比例多半判不了**：框架自己的 CI 上，共享机器上的模拟器冷启动 Settings 7 次在 764–1656 ms 之间（离散 26%），卡顿帧比例在 4%–32% 之间，都是"测量不稳定"；帧耗时 p50 / p90 是稳定的。启动性能要在真机上测。
 - CI 上的模拟器只做相对比较：框架自己的 CI 在模拟器上验收"测得出、稳定、加负载后判得出退化、基准改大被拦下"，不判绝对预算。

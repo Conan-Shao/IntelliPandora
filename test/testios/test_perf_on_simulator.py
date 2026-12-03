@@ -7,11 +7,13 @@ App performance on a real simulator (core/perf_ios.py, docs/design/decisions/20
 phase 2 acceptance), against the system Settings app, through whole runs:
 
 1. cold and warm starts are timed black-box, and measurable;
-2. a scrolled list is recorded with Instruments' Activity Monitor and
-   Animation Hitches templates through the XCUITest driver -- the server runs
-   with `--allow-insecure xcuitest:perf_record` -- and the traces are read with
-   `xctrace export` on this Mac: the app's CPU and memory are measured; the
-   hitches are measured, or a gap that says why (a simulator records none);
+2. a scrolled list is recorded with Instruments' Animation Hitches template
+   through the XCUITest driver -- the server runs with `--allow-insecure
+   xcuitest:perf_record` -- and the trace read with `xctrace export` on this
+   Mac: the hitches are measured, or a gap that says why (a simulator records
+   none). The app's CPU and memory come from its process on the Mac: Activity
+   Monitor cannot record a simulator (the first CI run: "Activity monitoring
+   service not available on this device");
 3. `--update-baseline` accepts the stable series, and the next run judges
    against them, nothing weakened; a noisy series is called unstable, the
    environment's, and not recorded.
@@ -62,7 +64,7 @@ def test_scroll(ios):
 
 def _records(result):
     return json.dumps({_c.nodeid.split('::')[-1]: [{_k: _r.get(_k) for _k in (
-        'key', 'values', 'median', 'spread', 'stable', 'baseline', 'limit', 'unavailable')} for _r in _c.perf]
+        'key', 'values', 'median', 'spread', 'stable', 'baseline', 'limit', 'unavailable', 'method')} for _r in _c.perf]
         for _c in result.cases}, ensure_ascii=False, indent=1)
 
 
@@ -115,6 +117,7 @@ def test_performance_on_the_simulator(tmp_path, monkeypatch):
     _scroll = {_r['key']: _r for _r in _by['test_scroll'].perf}
     for _key in ('cpu', 'memory'):
         assert len(_scroll[_key]['values']) == 3 and not _scroll[_key].get('unavailable'), _records(_first)
+        assert _scroll[_key]['method'].startswith('ps'), _scroll[_key]
     assert _scroll['memory']['median'] > 1, _records(_first)          # Settings takes more than 1 MB
     # hitches: measured, or a gap saying why -- never silently absent
     assert len(_scroll['hitch_ratio']['values']) == 3 or _scroll['hitch_ratio'].get('unavailable'), \

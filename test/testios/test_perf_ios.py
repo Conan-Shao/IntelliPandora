@@ -56,7 +56,22 @@ def _quiet(tmp_path, monkeypatch):
                 else samples.TOC.format(schema='hitches')
         return samples.HITCHES if 'hitches' in xpath else samples.ACTIVITY.format(schema='activity-monitor-process-live')
     monkeypatch.setattr(perf_ios, 'xctrace_export', _export)
+    # a simulator's app on the Mac: 0.25 s of CPU between two readings, 50 MB resident
+    _cpu = {'s': 10.0}
+
+    def _host(pid):
+        _cpu['s'] += 0.25
+        return (_cpu['s'], 51200.0) if pid == '4242' else None
+    monkeypatch.setattr(perf_ios, 'host_process', _host)
     return _exports
+
+
+def _device():
+    """A real iPhone: Activity Monitor records it."""
+    _d = PerfDriver()
+    _d.device['isSimulator'] = False
+    _d.caps['udid'] = '00008110-001A2B3C4D5E801E'
+    return _d
 
 
 def _hitch_trace(monkeypatch):
@@ -199,7 +214,7 @@ class TestScenarios:
 
     def test_recorded_and_read(self, monkeypatch, _quiet):
         _hitch_trace(monkeypatch)
-        _d = PerfDriver()
+        _d = _device()
         _ran = []
         recorder.begin('test_shop.py::test_feed')
         try:
@@ -224,16 +239,21 @@ class TestScenarios:
         # the warm-up run is recorded but not read
         assert len([_e for _e in _quiet if _e[1]]) == 4
 
-    def test_no_hitches_on_a_simulator_is_a_gap_saying_so(self, monkeypatch):
+    def test_a_simulator_cpu_and_memory_from_the_mac_and_no_hitches(self, monkeypatch):
+        # CI 2026-12-03: Activity Monitor cannot record a simulator; its app is a process of the Mac
+        _d = PerfDriver()
+        _f = perf.scenario(_d, lambda: None, runs=3, package=BUNDLE)
+        assert {_c[1] for _c in _d.calls if _c[0] == 'startPerfRecord'} == {perf_ios.HITCHES}
+        # 0.25 s of CPU over the action's 0.5 s: half a core; 51200 KB resident
+        assert _f.cpu.values == [pytest.approx(50.0)] * 2 and _f.memory.values == [pytest.approx(50.0)] * 2
+        assert _f.memory.name == '内存（常驻，RSS）' and _f.cpu.record['method'].startswith('ps')
         # the hitches template records, but a simulator's trace has no hitches table
-        _f = perf.scenario(PerfDriver(), lambda: None, runs=3, package=BUNDLE)
-        assert _f.cpu.n == 2
         _c = _f.hitch_ratio.at_most(5)
         assert _c.is_gap and _c.name == '卡顿时长比：没有测到' and 'no hitches table' in _c.expr
         assert perf.no_regression(_f.hitches).is_gap
 
     def test_a_template_the_device_cannot_record(self):
-        _d = PerfDriver()
+        _d = _device()
         _d.unsupported = {perf_ios.HITCHES}
         _f = perf.scenario(_d, lambda: None, runs=3, package=BUNDLE)
         assert _f.cpu.n == 2 and 'could not record Animation Hitches' in _f.hitches.unavailable
@@ -241,21 +261,24 @@ class TestScenarios:
         with pytest.raises(perf.PerfError, match='no recording started'):
             perf.scenario(_d, lambda: None, runs=2, package=BUNDLE)
 
-    def test_not_on_the_mac_keeps_the_traces_and_judges_nothing(self, monkeypatch, _quiet):
+    @pytest.mark.parametrize('simulator', [False, True])
+    def test_not_on_the_mac_keeps_the_traces_and_judges_nothing(self, monkeypatch, _quiet, simulator):
         monkeypatch.setattr(perf_ios, 'exportable', lambda: 'xctrace export only runs on a Mac, and this case '
                                                             'runs on linux')
         recorder.begin('test_shop.py::test_feed')
         try:
-            _f = perf.scenario(PerfDriver(), lambda: None, runs=2, package=BUNDLE)
+            _f = perf.scenario(PerfDriver() if simulator else _device(), lambda: None, runs=2, package=BUNDLE)
         finally:
             _evidence = recorder.end('test_shop.py::test_feed')
         assert all(_s.unavailable.startswith('xctrace export only runs on a Mac') for _s in _f.series.values())
+        assert sorted(_f.series) == ['cpu', 'hitch_ratio', 'hitches', 'memory']
         assert _f.cpu.at_most(50).is_gap and perf.no_regression(_f.memory).is_gap
-        assert [_a['kind'] for _a in _evidence.artifacts].count('perf-trace') == 4 and _quiet == []
+        assert [_a['kind'] for _a in _evidence.artifacts].count('perf-trace') == (2 if simulator else 4)
+        assert _quiet == []
         assert _evidence.perf[0]['unavailable'].startswith('xctrace export only runs on a Mac')
 
     def test_only_the_templates_asked_for(self):
-        _d = PerfDriver()
+        _d = _device()
         _f = perf.scenario(_d, lambda: None, runs=2, package=BUNDLE, templates=(perf_ios.ACTIVITY_MONITOR,))
         assert sorted(_f.series) == ['cpu', 'memory']
         assert {_c[1] for _c in _d.calls if _c[0] == 'startPerfRecord'} == {perf_ios.ACTIVITY_MONITOR}
@@ -320,3 +343,50 @@ class TestTheMac:
         assert _ran == [['xcrun', 'xctrace', 'export', '--input', '/t/x.trace', '--toc'],
                         ['xcrun', 'xctrace', 'export', '--input', '/t/x.trace', '--xpath',
                          '/trace-toc/run[@number="1"]/data/table[@schema="hitches"]']]
+
+
+class TestWhatTheSimulatorRunTaught:
+    """CI, 2026-12-03: the first run on a simulator."""
+
+    def test_a_recording_that_gave_no_trace_is_that_templates_gap(self, monkeypatch):
+        # Activity Monitor started on the simulator, then stopPerfRecord said "There is no .trace file found":
+        # the case failed and the hitches recording was never stopped
+        _d = _device()
+        _real = PerfDriver.execute
+
+        def _execute(self, driver_command, params=None):
+            params = params or {}
+            if (params.get('script') == 'mobile: stopPerfRecord'
+                    and (params.get('args') or [{}])[0].get('profileName') == perf_ios.ACTIVITY_MONITOR):
+                self.recording.pop(perf_ios.ACTIVITY_MONITOR, None)
+                raise RuntimeError("Message: There is no .trace file found for performance profile 'Activity "
+                                   "Monitor' and device X. Make sure the selected profile is supported on this device"
+                                   "\nStacktrace:\nUnknownError: ...")
+            return _real(self, driver_command, params)
+        monkeypatch.setattr(PerfDriver, 'execute', _execute)
+        _f = perf.scenario(_d, lambda: None, runs=2, package=BUNDLE)
+        assert not _d.recording                                       # the hitches recording was stopped too
+        assert _f.cpu.unavailable.startswith("the recording of Activity Monitor gave no trace: There is no .trace")
+        assert 'Stacktrace' not in _f.cpu.unavailable
+
+    def test_cpu_time_as_ps_prints_it(self):
+        assert perf_ios.parse_cputime('0:01.23') == pytest.approx(1.23)
+        assert perf_ios.parse_cputime('1:02:03.50') == pytest.approx(3723.5)
+        assert perf_ios.parse_cputime('2-01:02:03') == pytest.approx(2 * 86400 + 3723)
+        assert perf_ios.parse_cputime('n/a') is None
+
+    def test_the_process_on_the_mac(self, monkeypatch):
+        monkeypatch.undo()
+        import subprocess
+        _answers = iter([SimpleNamespace(returncode=0, stdout='   0:02.50  51200\n'),
+                         SimpleNamespace(returncode=1, stdout='')])
+        _ran = []
+
+        def _run(cmd, **kwargs):
+            _ran.append(cmd)
+            return next(_answers)
+        monkeypatch.setattr(subprocess, 'run', _run)
+        assert perf_ios.host_process('4242') == (2.5, 51200.0)
+        assert perf_ios.host_process('4242') is None
+        assert _ran[0] == ['/bin/ps', '-o', 'time=,rss=', '-p', '4242']
+        assert perf_ios.host_process('not a pid') is None

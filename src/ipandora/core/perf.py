@@ -523,16 +523,17 @@ def scenario(device, action: Callable[[], Any], runs: int = SCENARIO_RUNS, packa
     the app gave no data for (no frame rendered) is left out. `prefix` keeps two scenarios
     of one case apart in the baseline; `label` prefixes their names.
 
-    iOS (an Appium driver): each run is recorded with Instruments' templates (`templates`,
-    by default Activity Monitor and Animation Hitches): `.cpu` (mean %), `.memory` (peak
-    physical footprint, MB), `.hitch_ratio` (ms of hitches per second) and `.hitches`. A metric
-    that could not be read -- no Mac here to export the trace, no hitches on a simulator -- is
-    a gap saying why (core/perf_ios.py).
+    iOS (an Appium driver): each run is recorded with Instruments' templates (`templates`; by
+    default Activity Monitor and Animation Hitches on a device): `.cpu` (mean %), `.memory` (peak
+    physical footprint, MB), `.hitch_ratio` (ms of hitches per second) and `.hitches`. On a
+    simulator, which Activity Monitor cannot record, CPU and memory come from the app's process
+    on the Mac (`ps`: CPU time over the run, resident memory after it). A metric that could not
+    be read -- no Mac here to export the trace, no hitches on a simulator -- is a gap saying why
+    (core/perf_ios.py).
     """
     from ipandora.core import perf_ios
     if perf_ios.is_ios(device):
-        return perf_ios.scenario(device, action, runs, warmup, package, prefix, label,
-                                 perf_ios.TEMPLATES if templates is None else templates)
+        return perf_ios.scenario(device, action, runs, warmup, package, prefix, label, templates)
     if templates is not None:
         raise ValueError('perf: templates= is for iOS (Instruments templates)')
     _check_runs(runs, warmup)

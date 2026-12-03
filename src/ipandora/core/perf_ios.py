@@ -427,17 +427,70 @@ def _keep_trace(data: Any, template: str, run: int, prefix: str) -> str:
     return _path
 
 
+def parse_cputime(text: str) -> Optional[float]:
+    """`ps -o time=`: CPU time in seconds -- `0:01.23`, `1:02:03.45` or `2-01:02:03`."""
+    _text = (text or '').strip()
+    _m = re.fullmatch(r'(?:(\d+)-)?(?:(\d+):)?(\d+):(\d+(?:\.\d+)?)', _text)
+    if not _m:
+        return None
+    _days, _hours, _minutes, _seconds = _m.groups()
+    return ((int(_days or 0) * 24 + int(_hours or 0)) * 60 + int(_minutes)) * 60 + float(_seconds)
+
+
+def host_process(pid: str) -> Optional[Tuple[float, float]]:
+    """
+    (CPU seconds, resident KB) of a process of this Mac -- a simulator's app is one -- by `ps`;
+    None when it is not there.
+    """
+    # bandit B404: ps, run as a child process, never through a shell
+    import subprocess  # nosec B404
+    try:
+        _cmd = ['/bin/ps', '-o', 'time=,rss=', '-p', str(int(pid))]
+        # bandit B603: the system's /bin/ps, our own arguments; no shell
+        _done = subprocess.run(_cmd, capture_output=True, text=True, timeout=10)  # nosec B603
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        return None
+    _fields = (_done.stdout or '').split()
+    if _done.returncode != 0 or len(_fields) != 2:
+        return None
+    _cpu = parse_cputime(_fields[0])
+    try:
+        _rss = float(_fields[1])
+    except ValueError:
+        return None
+    return (_cpu, _rss) if _cpu is not None else None
+
+
+SIMULATOR_NOTE = ('Instruments\' Activity Monitor needs a device (on a simulator xctrace says "Activity monitoring '
+                  'service not available"); on a simulator, CPU and memory are read from the Mac\'s process')
+
+
+def _first_line(exc: Exception) -> str:
+    _text = str(exc).strip()
+    # selenium's message: "Message: <the driver's error>\nStacktrace: ..."
+    _text = _text.split('Stacktrace:', 1)[0].replace('Message:', '').strip()
+    return (_text.splitlines()[0][:300] if _text else type(exc).__name__)
+
+
 def scenario(driver, action: Callable[[], Any], runs: int, warmup: int, package: str, prefix: str, label: str,
-             templates=TEMPLATES):
+             templates=None):
+    """
+    `templates` None: on a device, Activity Monitor and Animation Hitches; on a simulator, Animation
+    Hitches alone, with CPU and memory read from the app's process on the Mac (`ps`) when this case
+    runs there -- Activity Monitor cannot record a simulator.
+    """
     _perf_ = _perf()
     _perf_._check_runs(runs, warmup)
     _bundle_ = _bundle(package)
     _info = _perf_.device_info(driver)
     _why_not = exportable()
+    _simulator = bool(_info.get('emulator'))
+    _host_metrics = _simulator and templates is None
+    _host = _host_metrics and not _why_not
+    _templates = tuple(templates) if templates is not None else ((HITCHES,) if _simulator else TEMPLATES)
     _values: Dict[str, List[float]] = {}
     _reasons: Dict[str, str] = {}
     _raw: List[str] = []
-    _templates = tuple(templates)
     for _i in range(runs):
         _pid = _app_pid(driver, _bundle_)
         _started = []
@@ -447,27 +500,45 @@ def scenario(driver, action: Callable[[], Any], runs: int, warmup: int, package:
                     'profileName': _t, 'pid': int(_pid), 'timeout': RECORD_TIMEOUT_MS})
                 _started.append(_t)
             except Exception as exc:  # noqa: BLE001 -- that template's metrics become gaps, saying why
-                _reasons[_t] = 'could not record {}: {}'.format(_t, str(exc).strip().splitlines()[0][:300]
-                                                                if str(exc).strip() else type(exc).__name__)
-        if not _started:
+                _reasons[_t] = 'could not record {}: {}'.format(_t, _first_line(exc))
+        if not _started and not _host:
             raise _perf_.PerfError('no recording started: {}'.format('; '.join(_reasons.values())))
+        _before = host_process(_pid) if _host else None
         _t0 = time.monotonic()
         try:
             action()
         finally:
             _seconds = time.monotonic() - _t0
+            _after = host_process(_pid) if _host else None
             _zips = {}
+            # each recording stopped on its own: one that failed is that template's gap, not the case's end
             for _t in _started:
-                _zips[_t] = _keep_trace(driver.execute_script('mobile: stopPerfRecord', {'profileName': _t}),
-                                        _t, _i, prefix)
+                try:
+                    _data = driver.execute_script('mobile: stopPerfRecord', {'profileName': _t})
+                    _zips[_t] = _keep_trace(_data, _t, _i, prefix)
+                except Exception as exc:  # noqa: BLE001
+                    _reasons[_t] = 'the recording of {} gave no trace: {}{}'.format(
+                        _t, _first_line(exc), ' -- ' + SIMULATOR_NOTE if _simulator and _t == ACTIVITY_MONITOR
+                        else '')
+        _raw.append('# run {}{}: pid {}, {:.2f} s{}'.format(
+            _i + 1, ' (warm-up)' if _i < warmup else '', _pid, _seconds,
+            ', ps before {} after {}'.format(_before, _after) if _host else ''))
         if _i < warmup:
             continue
+        if _host and _before and _after and _seconds > 0:
+            _values.setdefault('cpu', []).append(100.0 * (_after[0] - _before[0]) / _seconds)
+            _values.setdefault('memory', []).append(_after[1] / 1024.0)
         if _why_not:
             continue
         for _t, _zip in _zips.items():
             def _keep(name, text, _t=_t, _run=_i):
                 _raw.append('# run {} · {} · {}\n{}'.format(_run + 1, _t, name, text))
-            _metrics, _missing = read_trace(_zip, _t, _pid, _seconds, _keep)
+            try:
+                _metrics, _missing = read_trace(_zip, _t, _pid, _seconds, _keep)
+            except _perf_.PerfError as exc:
+                if not _host and _t == ACTIVITY_MONITOR:
+                    raise
+                _metrics, _missing = {}, str(exc)
             if _missing:
                 _reasons[_t] = _missing
             for _k, _v in _metrics.items():
@@ -476,13 +547,17 @@ def scenario(driver, action: Callable[[], Any], runs: int, warmup: int, package:
     _path = _perf_._raw_file((prefix or 'scenario').rstrip('_'), '\n\n'.join(_raw)) if _raw else ''
     for _key, _name, _unit in METRICS:
         _template = FROM_TEMPLATE[_key]
-        if _template not in _templates:
+        _by_host = _host_metrics and _template == ACTIVITY_MONITOR
+        if _template not in _templates and not _by_host:
             continue
+        if _by_host and _key == 'memory':
+            _name = '内存（常驻，RSS）'
         _s = _perf_.Samples(key=prefix + _key, name='{}{}'.format(label, _name), unit=_unit,
                             values=_values.get(_key, []), device=_info)
         if _key not in _values:
-            _s.unavailable = _why_not or _reasons.get(_template) or 'the trace had no {} data'.format(_name)
-        _s.record['method'] = 'xctrace'
+            _s.unavailable = _why_not or _reasons.get(_template) or (
+                'the app\'s process was not found on the Mac' if _by_host else 'the trace had no {} data'.format(_name))
+        _s.record['method'] = 'ps (simulator process on the Mac)' if _by_host else 'xctrace'
         _perf_._record(_s)
         if _path:
             _s.record['raw'] = _path
@@ -493,6 +568,7 @@ def scenario(driver, action: Callable[[], Any], runs: int, warmup: int, package:
     return _perf_.Scenario(_series)
 
 
-__all__ = ['is_ios', 'parse_table', 'toc_tables', 'activity_metrics', 'hitch_metrics', 'exportable',
+__all__ = ['is_ios', 'parse_table', 'toc_tables', 'activity_metrics', 'hitch_metrics', 'exportable', 'host_process',
+           'parse_cputime',
            'xctrace_export', 'read_trace', 'device_info', 'launches', 'scenario', 'ACTIVITY_MONITOR', 'HITCHES',
            'TEMPLATES', 'ACTIVITY_TABLES', 'HITCH_TABLES']
