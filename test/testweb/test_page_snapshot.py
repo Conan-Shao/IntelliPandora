@@ -323,7 +323,103 @@ class TestTheParts:
             url = 'http://x/a'
             main_frame = _Frame()
             frames = [main_frame]
+        assert web.snapshot(_Page()) == '# http://x/a\n(no snapshot: Target page, context or browser has been closed)\n'
 
-            def title(self):
-                return 'A'
-        assert web.snapshot(_Page()) == '# A\n# http://x/a\n(no snapshot: Target page, context or browser has been closed)\n'
+
+class TestWhatCR37Found:
+    """docs/design/reviews/37-CR37.md: each of these failed before its fix."""
+
+    def test_a_password_shown_as_text_and_fields_secret_by_name(self, site, tmp_path):
+        # "show password" makes the field type=text; a CVV or a token field never was type=password
+        site('account.html', '''
+            <label>Password <input id="pw" name="password" type="text" value="hunter2"></label>
+            <label>Answer <input name="secret_answer" value="blue-7"></label>
+            <label>API token <input id="apiToken" value="tok-19"></label>
+            <label>CVV <input name="cvv" value="417"></label>
+            <label>Card <input name="card-number" value="4111-1111"></label>
+            <label>Code <input name="otp" value="884422"></label>
+            <label>Hint <textarea name="password_hint">my dog rex</textarea></label>
+            <label>Search <input name="q" value="shoes"></label>
+            <label>Shipping <input name="shipping" value="express"></label>
+            <label>Opinion <input id="opinion" value="fine"></label>''')
+        [_case] = go(tmp_path, '''
+            import os
+
+            def test_account(page):
+                page.goto(os.environ['SITE'] + '/account.html')
+                assert False
+        ''').cases
+        _text = snapshots(_case)[0]['text']
+        assert not [_w for _w in ('hunter2', 'blue-7', 'tok-19', '417', '4111-1111', '884422', 'my dog rex') if _w in _text], _text
+        # what is not secret is still there: "shipping" and "opinion" only contain the letters of "pin"
+        assert '- textbox "Search": shoes' in _text and '- textbox "Shipping": express' in _text
+        assert '- textbox "Opinion": fine' in _text
+
+    def test_a_secret_value_the_snapshot_writes_with_other_spacing(self):
+        # the snapshot trims a value and writes a tab as a space; the field's own value has them as typed
+        _snap = '\n'.join(['- textbox "A": lead', '- textbox "B": trail', '- textbox "C": tab here', '- textbox "D": a  b'])
+        _out = web.without_secrets(_snap, [' lead', 'trail ', 'tab\there', 'a  b']).splitlines()
+        assert _out == ['- textbox "{}": {}'.format(_n, MASK) for _n in 'ABCD']
+
+    def test_spacing_in_a_real_page(self, site, tmp_path):
+        site('login.html', '<label>Password <input type="password" value="  my pass\tphrase "></label>')
+        [_case] = go(tmp_path, '''
+            import os
+
+            def test_login(page):
+                page.goto(os.environ['SITE'] + '/login.html')
+                assert False
+        ''').cases
+        _text = snapshots(_case)[0]['text']
+        assert 'phrase' not in _text and '- textbox "Password": ' + MASK in _text
+
+    def test_a_page_with_a_dialog_open_says_what_may_be_in_the_way(self, site, tmp_path, monkeypatch):
+        monkeypatch.setattr(web, 'SNAPSHOT_TIMEOUT', 700)
+        site('pay.html', '<h1>Pay</h1><button onclick="setTimeout(() => alert(1), 0)">Go</button>')
+        [_case] = go(tmp_path, '''
+            import os
+
+            def test_pay(page):
+                page.goto(os.environ['SITE'] + '/pay.html')
+                page.on('dialog', lambda dialog: None)          # left open
+                page.get_by_role('button', name='Go').click()
+                page.wait_for_timeout(300)
+                assert False
+        ''').cases
+        _text = snapshots(_case)[0]['text']
+        assert '(no snapshot: ' in _text and 'Timeout 700ms' in _text and 'JavaScript 对话框' in _text
+        # one wait for the page, not one for each thing asked of it: the address is known without asking
+        assert _text.startswith('# {}/pay.html\n(no snapshot: '.format(site.url)) and _text.count('Timeout') == 1
+
+    def test_nothing_is_asked_of_a_page_without_a_time_limit(self):
+        # page.title(), page.evaluate() and the like wait for ever on a page blocked by a dialog
+        class _Locator:
+            def __init__(self, calls):
+                self.calls = calls
+
+            def evaluate(self, expression, arg=None, timeout=None):
+                self.calls.append(('evaluate', timeout))
+                return {'title': 'T', 'secrets': ['pw']}
+
+            def aria_snapshot(self, timeout=None):
+                self.calls.append(('aria_snapshot', timeout))
+                return '- textbox "P": pw'
+
+        class _Frame:
+            url = 'http://x/a'
+
+            def __init__(self):
+                self.calls = []
+
+            def locator(self, selector):
+                return _Locator(self.calls)
+
+        class _Page:
+            url = 'http://x/a'
+
+            def __init__(self):
+                self.main_frame = _Frame()
+                self.frames = [self.main_frame]
+        _page = _Page()                      # no title(), no evaluate(): asking for them would raise
+        assert web.snapshot(_page) == '# T\n# http://x/a\n- textbox "P": ' + MASK + '\n'
+        assert _page.main_frame.calls == [('evaluate', web.SNAPSHOT_TIMEOUT), ('aria_snapshot', web.SNAPSHOT_TIMEOUT)]

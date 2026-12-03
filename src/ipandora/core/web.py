@@ -309,9 +309,23 @@ SNAPSHOT_FRAMES = 5
 SNAPSHOT_QUOTED = 20000
 """Characters of a snapshot quoted in the report and given to an agent; the file has all of it."""
 
-SENSITIVE_INPUTS = ('input[type=password], input[autocomplete*="password"], input[autocomplete^="cc-"], '
-                    'input[autocomplete="one-time-code"]')
-"""Fields whose value is never kept: a snapshot gives a field's value as text, a password's too."""
+SENSITIVE_NAMES = (r'pass(word|wd|phrase)?|pwd|secret|token|api[-_]?key|otp|one[-_]?time|cvv|cvc|'
+                   r'card[-_ ]?(number|num|no)|cc[-_]?(number|num)|(^|[^a-z])pin([^a-z]|$)')
+"""A field is secret by what it is called too: its name, id or autocomplete (lower-cased) has one of these."""
+
+PAGE_FACTS = '''(root, names) => {
+    const named = new RegExp(names);
+    const secret = Array.from(document.querySelectorAll('input, textarea')).filter(e => e.type === 'password'
+        || named.test(((e.getAttribute('name') || '') + ' ' + (e.id || '') + ' '
+                       + (e.getAttribute('autocomplete') || '')).toLowerCase()));
+    return {title: document.title, secrets: secret.map(e => e.value)};
+}'''
+"""
+A document's title, and the values of its fields that are never kept: a
+snapshot gives a field's value as text, a password's too. A field is secret
+by type -- and by name, because "show password" makes the field type=text,
+and a CVV or a token field never was a password field (CR37).
+"""
 
 _FIELD_LINE = re.compile(r'^(?P<head>\s*- (?:textbox|searchbox|combobox|spinbutton)\b.*?: )(?P<value>.+)$')
 
@@ -354,16 +368,26 @@ def _unquoted(value: str) -> str:
     return _value
 
 
+def _spaced(value: str) -> str:
+    """As a snapshot writes a value: trimmed, every run of white space one space."""
+    return ' '.join(str(value).split())
+
+
 def without_secrets(snapshot: str, secrets) -> str:
-    """`snapshot` with the value of every field replaced whose value is one of `secrets`: only there, as a whole."""
+    """
+    `snapshot` with the value of every field replaced whose value is one of
+    `secrets`: only there, as a whole. Compared as the snapshot writes
+    values -- trimmed, a tab or several spaces as one space: compared as
+    typed, a password with a space at its end was not found (CR37).
+    """
     from ipandora.core.report.redact import MASK
-    _secrets = {str(_s) for _s in secrets or () if _s}
+    _secrets = {_spaced(_s) for _s in secrets or () if _s and _spaced(_s)}
     if not _secrets:
         return snapshot
     _lines = []
     for _line in snapshot.splitlines():
         _m = _FIELD_LINE.match(_line)
-        if _m and _unquoted(_m.group('value')) in _secrets:
+        if _m and _spaced(_unquoted(_m.group('value'))) in _secrets:
             _line = _m.group('head') + MASK
         _lines.append(_line)
     return '\n'.join(_lines)
@@ -373,19 +397,32 @@ def snapshot(page) -> str:
     """
     The page as an accessibility snapshot (Playwright's `aria_snapshot`),
     under its title and address, with each frame's under its own address.
-    Values of password, payment-card and one-time-code fields are replaced.
+    Values of fields that are secret by type or by name are replaced
+    (PAGE_FACTS).
     """
-    _parts = ['# {}\n# {}'.format(page.title(), page.url)]
+    _parts = []
     _frames = [page.main_frame] + [_f for _f in page.frames if _f != page.main_frame][:SNAPSHOT_FRAMES]
     for _frame in _frames:
+        _title = ''
         try:
-            _text = _frame.locator('body').aria_snapshot(timeout=SNAPSHOT_TIMEOUT)
-            _secrets = _frame.eval_on_selector_all(SENSITIVE_INPUTS, 'els => els.map(e => e.value)')
+            # Only calls that give up at a time limit: with alert() or confirm() left open a page
+            # answers nothing, and page.title() -- which has no limit -- waited for ever, in the
+            # hook of a failing case, and the run with it (CR37). A locator's does.
+            _facts = _frame.locator('html').evaluate(PAGE_FACTS, SENSITIVE_NAMES, timeout=SNAPSHOT_TIMEOUT)
+            _title = str(_facts.get('title') or '')
+            _text = without_secrets(_frame.locator('body').aria_snapshot(timeout=SNAPSHOT_TIMEOUT),
+                                    _facts.get('secrets') or [])
         except Exception as exc:  # noqa: BLE001 -- a frame that went away, or will not answer: said, not hidden
-            _text, _secrets = '(no snapshot: {})'.format(str(exc).splitlines()[0][:200]), []
-        if _frame != page.main_frame:
+            _why = str(exc).splitlines()[0][:200]
+            if 'Timeout' in _why:
+                # the commonest reason a page does not answer at all: alert() / confirm() left open
+                _why += '。页面在时限内没有应答；常见原因是有 JavaScript 对话框（alert / confirm）还开着'
+            _text = '(no snapshot: {})'.format(_why)
+        if _frame == page.main_frame:
+            _parts.append('# {}\n# {}'.format(_title, page.url) if _title else '# {}'.format(page.url))
+        else:
             _parts.append('# frame {}'.format(_frame.url))
-        _parts.append(without_secrets(_text, _secrets))
+        _parts.append(_text)
     return '\n'.join(_parts) + '\n'
 
 
