@@ -158,6 +158,29 @@ def _number(cell) -> Optional[float]:
     return None
 
 
+def _percent(cell) -> Optional[float]:
+    """
+    A percentage, from the formatted value (`10.5%`) when it has the sign: the raw value's unit is
+    not documented, and a raw fraction (0.105) read as percent was 100 times too small (CR34).
+    """
+    _m = re.match(r'\s*(-?\d+(?:\.\d+)?)\s*%', (cell or {}).get('fmt') or '')
+    return float(_m.group(1)) if _m else _number(cell)
+
+
+DURATIONS = {'ns': 1e-6, 'µs': 1e-3, 'us': 1e-3, 'ms': 1.0, 's': 1000.0, 'min': 60000.0}
+
+
+def _milliseconds(cell) -> Optional[float]:
+    """A duration in ms: from its formatted value with its unit (`25.00 ms`); failing that, its raw value in ns."""
+    if not cell:
+        return None
+    _m = re.match(r'\s*(\d+(?:\.\d+)?)\s*(ns|µs|us|ms|s|min)\b', cell.get('fmt') or '')
+    if _m:
+        return float(_m.group(1)) * DURATIONS[_m.group(2)]
+    _raw = _number({'value': cell.get('value')})
+    return _raw / 1e6 if _raw is not None else None
+
+
 def _ours(rows, process_key: Optional[str], pid: str) -> List[Dict[str, Any]]:
     if not process_key:
         return rows
@@ -181,7 +204,7 @@ def activity_metrics(cols, rows, pid: str) -> Dict[str, float]:
         raise _perf_.PerfError('Activity Monitor has no sample of process {}; processes: {}'.format(
             pid, ', '.join(_seen) or 'none'))
     _out = {}
-    _cpus = [_v for _v in (_number(_r.get(_cpu)) for _r in _mine) if _v is not None]
+    _cpus = [_v for _v in (_percent(_r.get(_cpu)) for _r in _mine) if _v is not None]
     if _cpus:
         _out['cpu'] = statistics.mean(_cpus)
     _mems = [_v for _v in (_megabytes(_r.get(_memory)) for _r in _mine) if _v is not None]
@@ -214,9 +237,11 @@ def hitch_metrics(cols, rows, pid: str, seconds: float) -> Dict[str, float]:
     if not _duration:
         raise _perf_.PerfError('hitches table without a duration column; columns: {}'.format(_columns_seen(cols)))
     _process = _column(cols, ('process',), ('Process',), ('process',))
+    if not _process:
+        # without it every process's hitches -- SpringBoard's too -- would be counted as the app's (CR34)
+        raise _perf_.PerfError('hitches table without a process column; columns: {}'.format(_columns_seen(cols)))
     _mine = _ours(rows, _process, pid)
-    # durations are in nanoseconds
-    _total_ms = sum(_v for _v in (_number(_r.get(_duration)) for _r in _mine) if _v is not None) / 1e6
+    _total_ms = sum(_v for _v in (_milliseconds(_r.get(_duration)) for _r in _mine) if _v is not None)
     return {'hitch_ratio': _total_ms / seconds if seconds > 0 else 0.0, 'hitches': float(len(_mine))}
 
 
@@ -373,6 +398,17 @@ def _appeared(driver, until, timeout: float) -> bool:
         time.sleep(0.05)
 
 
+def _raw_evidence(group: str, raw: List[str]) -> str:
+    """What was measured or exported so far, into a file of the case's evidence."""
+    if not raw:
+        return ''
+    _path = _perf()._raw_file(group, '\n\n'.join(raw))
+    if _path:
+        from ipandora.core.evidence import recorder
+        recorder.add_artifact({'kind': 'perf-raw', 'path': _path, 'group': group})
+    return _path
+
+
 def launches(driver, key: str, name: str, cold: bool, runs: int, warmup: int, package: str, until,
              settle: float, timeout: float = LAUNCH_TIMEOUT):
     """Black-box launch times (ms): `runs` launches, the first `warmup` not counted."""
@@ -393,6 +429,10 @@ def launches(driver, key: str, name: str, cold: bool, runs: int, warmup: int, pa
             _t0 = time.monotonic()
             driver.activate_app(_bundle_)
             if until is not None and not _appeared(driver, until, timeout):
+                _raw.append('{} {} {}: {} not there after {:g}s'.format(
+                    'cold' if cold else 'warm', _i + 1, _bundle_, until[1], timeout))
+                # the launches before this one are the evidence: kept before the case fails (CR34)
+                _raw_evidence(key, _raw)
                 raise _perf_.PerfError('{} did not appear within {:g}s of launching {}'.format(
                     until[1], timeout, _bundle_))
             _ms = (time.monotonic() - _t0) * 1000.0
@@ -490,6 +530,10 @@ def scenario(driver, action: Callable[[], Any], runs: int, warmup: int, package:
     _host_metrics = _simulator and templates is None
     _host = _host_metrics and not _why_not
     _templates = tuple(templates) if templates is not None else ((HITCHES,) if _simulator else TEMPLATES)
+    # Activity Monitor last to start and first to stop, so its samples are the action's: started first, its
+    # window took in the seconds the next recorder needed to start, the app idle (CI 2026-12-03: 2.95 s
+    # of a 7 s scenario), and the mean CPU was diluted (CR34)
+    _templates = tuple(sorted(_templates, key=lambda _t: _t == ACTIVITY_MONITOR))
     _values: Dict[str, List[float]] = {}
     _reasons: Dict[str, str] = {}
     _raw: List[str] = []
@@ -514,7 +558,7 @@ def scenario(driver, action: Callable[[], Any], runs: int, warmup: int, package:
             _after = host_process(_pid) if _host else None
             _zips = {}
             # each recording stopped on its own: one that failed is that template's gap, not the case's end
-            for _t in _started:
+            for _t in reversed(_started):
                 try:
                     _data = driver.execute_script('mobile: stopPerfRecord', {'profileName': _t})
                     _zips[_t] = _keep_trace(_data, _t, _i, prefix)
@@ -539,6 +583,8 @@ def scenario(driver, action: Callable[[], Any], runs: int, warmup: int, package:
                 _metrics, _missing = read_trace(_zip, _t, _pid, _seconds, _keep)
             except _perf_.PerfError as exc:
                 if not _host and _t == ACTIVITY_MONITOR:
+                    # what xctrace exported is what shows why: kept before the case fails (CR34)
+                    _raw_evidence((prefix or 'scenario').rstrip('_'), _raw)
                     raise
                 _metrics, _missing = {}, str(exc)
             if _missing:
@@ -546,7 +592,7 @@ def scenario(driver, action: Callable[[], Any], runs: int, warmup: int, package:
             for _k, _v in _metrics.items():
                 _values.setdefault(_k, []).append(_v)
     _series = {}
-    _path = _perf_._raw_file((prefix or 'scenario').rstrip('_'), '\n\n'.join(_raw)) if _raw else ''
+    _path = _raw_evidence((prefix or 'scenario').rstrip('_'), _raw)
     for _key, _name, _unit in METRICS:
         _template = FROM_TEMPLATE[_key]
         _by_host = _host_metrics and _template == ACTIVITY_MONITOR
@@ -564,9 +610,6 @@ def scenario(driver, action: Callable[[], Any], runs: int, warmup: int, package:
         if _path:
             _s.record['raw'] = _path
         _series[_key] = _s
-    if _path:
-        from ipandora.core.evidence import recorder
-        recorder.add_artifact({'kind': 'perf-raw', 'path': _path, 'group': (prefix or 'scenario').rstrip('_')})
     return _perf_.Scenario(_series)
 
 
