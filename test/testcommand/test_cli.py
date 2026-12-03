@@ -58,6 +58,16 @@ TOOL = '''
         open(args[1], 'w').write(str(child.pid))
         print('spawned', flush=True)
         time.sleep(60)
+    elif args[:1] == ['late']:
+        # a grandchild that keeps the pipes and writes after this process is gone: "late " and a byte that is not text
+        subprocess.Popen([sys.executable, '-c', 'import sys, time; time.sleep(float(sys.argv[1])); '
+                          'sys.stdout.buffer.write(bytes([108, 97, 116, 101, 32, 255, 10])); sys.stdout.flush(); '
+                          'sys.stderr.write("late too" + chr(10)); sys.stderr.flush(); time.sleep(60)', args[1]])
+        print('spawned', flush=True)
+        print('warned', file=sys.stderr, flush=True)
+        time.sleep(60)
+    elif args[:1] == ['stdin']:
+        print('null' if os.path.samestat(os.fstat(0), os.stat(os.devnull)) else 'not null')
     elif args[:1] == ['ask']:
         answer = input('continue? ')
         print('answered ' + answer)
@@ -907,4 +917,86 @@ class TestR5:
                                        'help lists ')
         assert _dashes.expr == "an empty name ('--') is not something a tool offers"
         assert _spaces.expr == "an empty name (' ') is not something a tool offers"
+
+    def test_what_the_exit_judgements_are_called(self, shop):
+        _ok, _failed = cli.run(shop + ['say', 'x']), cli.run(shop + ['noise', '0'])
+        _failed.returncode = 1
+        assert self._plain(cli.exit_ok(_ok)) == ('命令成功（退出码 0）', True, 'exit code = 0 (expected 0)', 'api',
+                                                 'exit code == 0')
+        assert self._plain(cli.exit_is(_ok, 2)) == ('退出码为 2', False, 'exit code = 0 (expected 2); stderr: said x',
+                                                    'api', 'exit code == 2')
+        assert cli.exit_ok(_ok, name='n').name == 'n' and cli.exit_is(_ok, 0, name='n').name == 'n'
+        # nothing on stderr: nothing quoted
+        assert cli.exit_ok(_failed).expr == 'exit code = 1 (expected 0)'
+        assert cli.exit_ok(object()).expr == 'no exit code: not the result of a command (object)'
+        assert cli.exit_is(cli.Result(['x'], '0'), 0).expr == "exit code = '0', not a number (expected 0)"
+
+    def test_how_much_of_stderr_a_failed_judgement_quotes(self):
+        def _expr(stderr):
+            return cli.exit_ok(cli.Result(['x'], 1, '', stderr)).expr[len('exit code = 1 (expected 0)'):]
+        assert _expr('one\ntwo\n\nthree\n  four  \n') == '; stderr: two | three | four'     # the last three lines
+        assert _expr('y' * cli.STDERR_SHOWN) == '; stderr: ' + 'y' * cli.STDERR_SHOWN            # just fits
+        assert _expr('x' + 'y' * cli.STDERR_SHOWN) == '; stderr: …' + 'y' * cli.STDERR_SHOWN     # one more: the end of it
+        assert cli.STDERR_SHOWN == 300
+
+    def test_what_is_shown_of_arguments_and_commands(self, shop, case):
+        import pathlib
+        assert cli.shown_args([pathlib.Path('/opt') / 'tool', 'x']) == [os.path.join('/opt', 'tool'), 'x']
+        # `--token=abc` carries its value: the word after it is not one
+        assert cli.shown_args(['t', '--token=abc', 'visible']) == ['t', '--token=' + MASK, 'visible']
+        # one string is one word unless it is said to be a shell command
+        assert cli.shown_command('two words') == "'two words'"
+        assert cli.shown_command('echo token=abc', one_string=True) == 'echo token=' + MASK
+        assert cli.shown_command(['a', 'b c'], one_string=True) == "a 'b c'"
+        _r = cli.run(shop + ['say', 'abc'], mask=['abc'])
+        assert _r.shown[-1] == MASK and _r.as_tool()['args']['argv'][-1] == MASK
+
+    @pytest.mark.skipif(not POSIX, reason='a command that is everywhere')
+    def test_a_command_given_as_one_word(self):
+        _r = cli.run('true')
+        assert _r.returncode == 0 and _r.shown == ['true'] and _r.as_tool()['name'] == 'true'
+        with pytest.raises(cli.CommandNotFoundError) as _e:
+            cli.run('no-such-tool-ipandora')
+        assert "'no-such-tool-ipandora'" in str(_e.value)
+
+    def test_variables_taken_away_alone(self, shop, case):
+        _env = dict(os.environ)
+        _gone = next(_k for _k in _env if _k not in ('PATH', 'SYSTEMROOT'))
+        del _env[_gone]
+        cli.run(shop + ['say', 'x'], env=_env)
+        assert case.exchanges[0]['request_headers']['env'] == '去掉 1 个'
+
+    def test_text_or_bytes_as_subprocess_decides(self, shop):
+        assert cli.run(shop + ['bytes'], universal_newlines=False).stdout == b'ok \xff\xfe end'
+        assert cli.run(shop + ['bytes'], universal_newlines=True).stdout == 'ok \ufffd\ufffd end'
+        # an encoding or an error handler means text, as in subprocess
+        assert cli.run(shop + ['bytes'], text=False, encoding='latin-1').stdout == 'ok \xff\xfe end'
+        assert cli.run(shop + ['bytes'], text=False, errors='ignore').stdout == 'ok  end'
+        assert cli.run(shop + ['bytes'], encoding='latin-1', errors='strict').stdout == 'ok \xff\xfe end'
+
+    @pytest.mark.skipif(not POSIX, reason='file descriptors')
+    def test_stdin_is_closed_whatever_this_process_has(self, shop):
+        # give this process a stdin that never ends: the command must not inherit it
+        _read, _write = os.pipe()
+        _saved = os.dup(0)
+        os.dup2(_read, 0)
+        try:
+            assert cli.run(shop + ['stdin'], timeout=20).stdout == 'null\n'
+            assert cli.run(shop + ['stdin'], stdin=_read, timeout=20).stdout == 'not null\n'      # unless the test says
+        finally:
+            os.dup2(_saved, 0)
+            for _fd in (_saved, _read, _write):
+                os.close(_fd)
+
+    @pytest.mark.skipif(not POSIX, reason='process groups')
+    def test_what_is_read_after_the_kill_when_something_still_holds_the_pipes(self, shop, monkeypatch):
+        monkeypatch.setattr(cli, 'KILL_GRACE', 3.0)
+        # only the command is killed (no session of its own); what it started writes a second later
+        with pytest.raises(cli.CommandTimeoutError) as _e:
+            cli.run(shop + ['late', '2.5'], timeout=1.5, start_new_session=False)
+        assert _e.value.output == 'spawned\nlate \ufffd\n' and _e.value.stderr == 'warned\nlate too\n'
+        with pytest.raises(cli.CommandTimeoutError) as _e:
+            cli.run(shop + ['late', '2.5'], timeout=1.5, start_new_session=False, text=False)
+        assert _e.value.output == b'spawned\nlate \xff\n' and _e.value.stderr == b'warned\nlate too\n'
+        subprocess.run(['pkill', '-f', 'bytes..108, 97, 116, 101'], check=False)
 

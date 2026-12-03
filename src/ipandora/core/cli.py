@@ -216,11 +216,11 @@ def seen(result: Any, which: str) -> Any:
 
 
 def _secrets(mask) -> List[str]:
-    """`mask=` as a list of non-empty strings, longest first: a value that contains another is replaced whole."""
+    """`mask=` as a list of non-empty strings: one value alone, or several."""
     if mask is None:
         return []
     _values = [mask] if isinstance(mask, (str, bytes)) else list(mask)
-    return sorted({_text(_v) for _v in _values if _v}, key=lambda _s: (-len(_s), _s))
+    return sorted({_text(_v) for _v in _values if _v})
 
 
 def shown_args(args: Any, mask: Iterable[str] = ()) -> List[str]:
