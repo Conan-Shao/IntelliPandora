@@ -943,7 +943,7 @@ class TestR5:
         import pathlib
         assert cli.shown_args([pathlib.Path('/opt') / 'tool', 'x']) == [os.path.join('/opt', 'tool'), 'x']
         # `--token=abc` carries its value: the word after it is not one
-        assert cli.shown_args(['t', '--token=abc', 'visible']) == ['t', '--token=' + MASK, 'visible']
+        assert cli.shown_args(['t', '--token=abc', 'visible']) == ['t', '--token=' + MASK, 'visible']  # pragma: allowlist secret
         # one string is one word unless it is said to be a shell command
         assert cli.shown_command('two words') == "'two words'"
         assert cli.shown_command('echo token=abc', one_string=True) == 'echo token=' + MASK
