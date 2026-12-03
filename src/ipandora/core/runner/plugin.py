@@ -607,6 +607,8 @@ def _pack(item):
             _payload['faults'] = [dict(_f) for _f in _evidence.faults]
         if _evidence.app_events:
             _payload['app_events'] = [dict(_e) for _e in _evidence.app_events]
+        if _evidence.perf:
+            _payload['perf'] = [dict(_r) for _r in _evidence.perf]
         if _evidence.artifacts:
             _payload['artifacts'] = list(_evidence.artifacts)
         if _evidence.trace_shown and _evidence.trace_id:

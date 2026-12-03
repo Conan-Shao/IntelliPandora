@@ -36,6 +36,8 @@ class Source:
     """
     VISUAL = 'visual'
     """What it looks like: a screenshot against its golden image."""
+    PERF = 'perf'
+    """How fast and how light: an App's launch time, frames, CPU, memory (core/perf.py)."""
 
 
 class Kind:

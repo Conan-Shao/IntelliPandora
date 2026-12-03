@@ -1,0 +1,132 @@
+# -*- coding: utf-8 -*-
+"""
+@File  : test_perf_on_emulator.py
+@Time  : 2026-12-02
+
+App performance on a real device (core/perf.py, docs/design/decisions/20
+phase 1 acceptance), against CI's emulator and the system Settings app:
+
+1. a cold start is measurable, and 7 launches are stable enough to judge;
+2. a scrolled list gives frame statistics;
+3. `--update-baseline` accepts them, judgement and baseline together;
+4. load on the device (busy loops competing with the app for the CPU) makes
+   the frame statistics worse, and the comparison with the baseline fails;
+5. a raised baseline is a changed judgement, which --fail-on-weakened stops.
+
+Skipped unless IPANDORA_REQUIRE_EMULATOR (CI: fails without a device) or
+IPANDORA_ANDROID_DEVICE (a device you attached) is set.
+"""
+import json
+import os
+import textwrap
+
+import pytest
+
+pytest.importorskip('uiautomator2', reason='the `android` extra is not installed')
+
+from test.testandroid.test_on_emulator import REQUIRED, SETTINGS, _device  # noqa: E402
+
+pytestmark = pytest.mark.skipif(not (REQUIRED or os.environ.get('IPANDORA_ANDROID_DEVICE')),
+                                reason='no device: set IPANDORA_ANDROID_DEVICE=1 with one attached')
+
+SUITE = '''
+import os
+
+from ipandora.core import perf
+from ipandora.core.assertion import assert_all
+
+HOG = 'while :; do :; done'
+
+
+def _scroll(android):
+    for _ in range(3):
+        android.swipe_ext('up', scale=0.8)
+    for _ in range(3):
+        android.swipe_ext('down', scale=0.8)
+
+
+def test_cold_start(android):
+    starts = perf.cold_start(android)
+    assert_all(perf.no_regression(starts))
+
+
+def test_scroll(android):
+    assert android(packageName='com.android.settings').wait(timeout=30)
+    loaded = bool(os.environ.get('IPANDORA_PERF_LOAD'))
+    if loaded:
+        # busy loops at the app's priority, more than the emulator has cores: its threads wait for the CPU
+        android.shell(['sh', '-c', 'for i in 1 2 3 4 5 6 7 8; do nohup sh -c "{}" >/dev/null 2>&1 & done'.format(HOG)])
+    try:
+        feed = perf.scenario(android, lambda: _scroll(android), runs=6)
+    finally:
+        if loaded:
+            android.shell(['pkill', '-f', HOG])
+    assert_all(perf.no_regression(feed.frame_p90))
+'''
+
+
+def _records(result):
+    return json.dumps({_c.nodeid.split('::')[-1]: [{_k: _r.get(_k) for _k in (
+        'key', 'values', 'median', 'spread', 'stable', 'baseline', 'limit')} for _r in _c.perf]
+        for _c in result.cases}, ensure_ascii=False, indent=1)
+
+
+def test_performance_on_the_device(tmp_path, monkeypatch):
+    from ipandora.core import perf
+    from ipandora.core.runner import inventory, run
+    from ipandora.core.schedule import config
+    from ipandora.core.schedule.runtime import Runtime
+    from ipandora.core.triage import triage
+    _d = _device()
+    monkeypatch.setattr(Runtime, 'settings', config.deep_merge(Runtime.settings, {'android': {
+        'serial': getattr(_d, 'serial', '') or '', 'package': SETTINGS}}))
+    monkeypatch.setenv('IPANDORA_LOCK_DIR', str(tmp_path / 'locks'))
+    monkeypatch.setenv('IPANDORA_CONFIG_DIR', str(tmp_path / 'conf'))
+    monkeypatch.delenv('IPANDORA_PERF_LOAD', raising=False)
+    _suite = tmp_path / 'suite'
+    _suite.mkdir()
+    (_suite / 'test_settings_perf.py').write_text(textwrap.dedent(SUITE), encoding='utf-8')
+    _inventory = str(tmp_path / 'conf' / 'judgements.json')
+
+    # 1-2. measurable and stable; with no baseline yet the comparison is a gap
+    _first = run(str(_suite), persist=False, quiet=True, baseline='')
+    _by = {_c.nodeid.split('::')[-1]: _c for _c in _first.cases}
+    assert all(_c.outcome == 'passed' for _c in _first.cases), [(_c.nodeid, _c.message) for _c in _first.cases]
+    _start = _by['test_cold_start'].perf[0]
+    assert len(_start['values']) == 6 and all(_v > 0 for _v in _start['values']), _records(_first)
+    assert _start['stable'], _records(_first)
+    assert _start['device'].startswith('emulator ') and _start['emulator'], _start['device']
+    assert {_r['key'] for _r in _by['test_scroll'].perf} >= {'frame_p90', 'janky_ratio', 'cpu', 'memory'}, \
+        _records(_first)
+    assert [_c['kind'] for _c in _by['test_cold_start'].checks] == ['gap']
+
+    # 3. accepted: the judgement inventory and the performance baseline written together
+    _accepted = run(str(_suite), persist=False, quiet=True, baseline='', update_goldens=True)
+    _unstable = [(_c.nodeid, _r['key']) for _c in _accepted.cases for _r in _c.perf
+                 if _r['key'] in ('cold_start', 'frame_p90') and not _r['stable']]
+    assert not _unstable and all(_c.outcome == 'passed' for _c in _accepted.cases), \
+        ([(_c.nodeid, _c.message) for _c in _accepted.cases], _records(_accepted))
+    inventory.save(_inventory, inventory.updated(None, _accepted))
+    _perf = perf.baseline_path()
+    perf.save_baseline(_perf, perf.updated_baseline(perf.load_baseline(_perf), _accepted))
+
+    # 4. under load the frames get worse: a regression, to be confirmed (an emulator)
+    monkeypatch.setenv('IPANDORA_PERF_LOAD', '1')
+    _loaded = run(str(_suite), persist=False, quiet=True, baseline=_inventory, extra_args=['-k', 'test_scroll'])
+    monkeypatch.delenv('IPANDORA_PERF_LOAD')
+    _case = _loaded.cases[0]
+    _p90 = next(_r for _r in _case.perf if _r['key'] == 'frame_p90')
+    assert _case.outcome == 'failed' and _p90['regressed'], (_case.message, _records(_loaded))
+    _finding = triage(_loaded).findings[0]
+    assert (_finding.category, _finding.check_sources) == ('unknown', ['perf']), _finding.reason
+
+    # 5. someone raises the baseline: the judgement changed, --fail-on-weakened would stop it
+    _raised = perf.load_baseline(_perf)
+    for _cases in _raised['devices'].values():
+        for _metrics in _cases.values():
+            if 'cold_start' in _metrics:
+                _metrics['cold_start']['median'] *= 2
+    perf.save_baseline(_perf, _raised)
+    _again = run(str(_suite), persist=False, quiet=True, baseline=_inventory, extra_args=['-k', 'test_cold_start'])
+    assert _again.cases[0].outcome == 'passed' and any('冷启动' in str(_w) for _w in _again.weakened), \
+        (_again.cases[0].message, _again.weakened)

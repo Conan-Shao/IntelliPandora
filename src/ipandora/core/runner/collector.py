@@ -166,6 +166,7 @@ class ResultCollector:
             case.locator_failures.extend(_payload.get('locator_failures') or [])
             case.faults.extend(_payload.get('faults') or [])
             case.app_events.extend(_payload.get('app_events') or [])
+            case.perf.extend(_payload.get('perf') or [])
             if _payload.get('trace_id'):
                 case.trace_id = _payload['trace_id']
             for _artifact in _payload.get('artifacts') or []:

@@ -56,6 +56,8 @@ class CaseResult:
     """Faults the case injected (core/faults.py). Read by triage."""
     app_events: List[Dict[str, Any]] = field(default_factory=list)
     """Android and iOS: the app's crashes, ANRs and watchdog kills while the case ran (core/android.py, core/ios.py). Read by triage."""
+    perf: List[Dict[str, Any]] = field(default_factory=list)
+    """App performance series the case measured (core/perf.py): samples, median, spread, baseline, limit."""
     trace_id: str = ''
     """The case's trace, when it went out on requests the exchanges do not list -- a browser's (core/tracing.py)."""
 

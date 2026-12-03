@@ -1,0 +1,106 @@
+# App 性能
+
+在 Android 的端到端用例里量 App 的冷启动、温启动、一个场景里的帧耗时、卡顿帧比例、CPU 和内存，结果写成判定：和功能判定一样进判定清单、进基线，预算放宽或基准改大会被 `--fail-on-weakened` 拦下。设计见 [决策 20](../design/decisions/20-App性能方案.md)。
+
+现在只支持 Android（一期）。iOS 是二期，还没有做。
+
+不用装别的东西：命令是系统自带的 `am start -W`、`dumpsys gfxinfo`、`dumpsys meminfo` 和 `/proc`，经 `android` fixture 背后的 uiautomator2 在设备上执行，设备上不装任何东西。先按 [Android 自动化](android.md) 配好 `android.package` 和设备。
+
+## 写用例
+
+```python
+from ipandora.core import perf
+from ipandora.core.assertion import assert_all
+
+
+def test_cold_start(android):
+    starts = perf.cold_start(android)                 # 冷启动 7 次，第一次是预热，不计
+    assert_all(
+        starts.at_most(800),                          # 绝对预算：中位数不超过 800 ms
+        perf.no_regression(starts),                   # 和本设备的基准比
+    )
+
+
+def test_feed_scroll(android):
+    feed = perf.scenario(android, lambda: android.swipe_ext('up'), runs=5)
+    assert_all(
+        feed.janky_ratio.at_most(0.05),               # 卡顿帧比例的中位数不超过 5%
+        perf.no_regression(feed.frame_p90),
+        perf.no_regression(feed.memory),
+    )
+```
+
+| 函数 | 量什么 | 怎么量 |
+|---|---|---|
+| `perf.cold_start(android, runs=7)` | 冷启动耗时（ms） | `am start -W -S`：先杀进程再启动，读 `TotalTime`。默认启动 `android.package` 的桌面入口 Activity，`activity=` 可以指定 |
+| `perf.warm_start(android, runs=7)` | 温启动耗时（ms） | 按 HOME 退到后台，进程还在，`am start -W` 再拉起。系统可能把它记成 HOT |
+| `perf.scenario(android, action, runs=5)` | 场景里的帧、CPU、内存 | 每次执行 `action` 前 `dumpsys gfxinfo <包名> reset`，执行后读帧统计；CPU 是这段时间里 App 进程的 utime + stime 除以时长（一个核的百分比）；内存是执行后的 PSS（MB） |
+
+第一次总是预热，不算样本。`scenario` 返回的对象上每项指标一个属性：`janky_ratio`（卡顿帧比例）、`frame_p50` / `frame_p90` / `frame_p99`（帧耗时，ms）、`cpu`（%）、`memory`（MB）。这一次场景没画出任何帧时，帧指标不出现，用到它会报"not measured"。
+
+同一条用例里量两个场景，用 `prefix=` 分开它们在基准里的名字，`label=` 给判定文字加前缀：
+
+```python
+def test_login_and_feed(android):
+    login = perf.scenario(android, lambda: android(text='登录').click(), runs=4, prefix='login_', label='登录 ')
+    feed = perf.scenario(android, lambda: android.swipe_ext('up'), runs=5, prefix='feed_', label='首页 ')
+    assert_all(perf.no_regression(login.frame_p90), perf.no_regression(feed.frame_p90))
+```
+
+## 怎么判
+
+**从不只量一次。** 每项指标是一组样本，判定用中位数。四分位距超过中位数的 25%（`perf.UNSTABLE_SPREAD`）时，这组数说明不了快慢：判定不成立，写着"测量不稳定"，归因为环境。样本少于 3 个（`perf.MIN_SAMPLES`）不下判定，是缺口。
+
+**`at_most(预算)`**：中位数不超过绝对预算，单位就是这项指标的单位（`janky_ratio` 是比例，0.05 即 5%）。绝对预算只在你指定的真机上写：同一个 App 在旗舰机和千元机上差几倍，在模拟器上的绝对数字更没有意义。
+
+**`no_regression(样本)`**：和同一设备、同一条用例、同一项指标的基准比。中位数同时超过两条线才算退化：
+
+| | 相对容差 | 绝对下限 |
+|---|---|---|
+| 真机 | 基准 × 1.15 | 启动 50 ms、帧耗时 2 ms（p99 是 4 ms）、卡顿帧比例 2 个百分点、内存 5 MB、CPU 5 个百分点 |
+| 模拟器 | 基准 × 1.30 | 同上 |
+
+只有相对容差，基数很小的指标一抖就超；只有绝对下限，基数大的指标退化很多也看不出来。两者都可以在调用时改：`perf.no_regression(starts, tolerance=0.1, floor=30)`。
+
+**判定文字里带着基准、容差和设备**，例如：
+
+```text
+冷启动中位数 <= max(基准 612 ms x 1.15, 基准 + 50 ms)（Google Pixel 7 / Android 14）
+```
+
+判定清单比较的就是这段文字。有人把基准改大、把容差放宽，文字就变了，`--fail-on-weakened` 把它当"判定改变"拦下，要在评审里说明理由。这次量到的中位数、样本范围和上限写在判定的"实际"一栏里，判定清单不比较它，所以每次测得不同不算判定改变。
+
+## 基准
+
+基准存在 `conf/perf_baseline.json`，按"设备签名 → 用例 → 指标"存中位数、样本数、单位、录入日期和 App 版本号（版本号只记录，不参与比较）。设备签名是厂商、型号和系统版本，例如 `Google Pixel 7 / Android 14`；模拟器单独一类，签名以 `emulator` 开头。
+
+- **第一次在一台设备上跑**：没有基准，`no_regression` 是缺口（"冷启动：本设备没有基准"），不算通过也不算失败，报告的"判定缺口"里列出来。
+- **录入或接受新的基准**：`ipandora run --update-baseline`。这次运行里，`no_regression` 用自己量到的中位数作基准（和 `matches_golden()` 写基准图的做法一样），所以判定清单（`conf/judgements.json`）和性能基准一起更新，下一次运行做出的判定和清单里的一样。两个文件的改动和用例一起提交，评审时看 diff。
+- **只录稳定的数**：测量不稳定的指标不写进基准，命令输出里列出来。只因性能判定失败的用例也会录入：有意接受一次变慢（新功能的代价），就是在评审里看到基准变大并同意它。
+- **换了设备**：新设备上没有基准，是缺口，原来那台设备的基准不受影响。
+
+性能用例最好单独成套跑：基准和设备绑定，用例在什么设备上跑，基准就是哪台设备的。
+
+## 失败归因
+
+| 情况 | 归因 |
+|---|---|
+| 只有性能判定不成立，测量稳定，设备是真机 | **产品缺陷**（中等置信度）：性能退化。理由写明指标、中位数、基准、上限和设备 |
+| 同上，设备是模拟器 | **待确认**：模拟器的快慢受宿主机影响，理由里给出数字，提示在真机上复测 |
+| 不成立的性能判定全是"测量不稳定" | **环境**：样本离散太大，不下结论。换一台空闲的设备、关掉后台任务，或多量几次 |
+| 采集本身失败（`am start` 没有启动成功、输出不是该有的样子） | **环境**（中等置信度），写明哪一步、设备说了什么；也可能是用例给的 Activity 或包名不对 |
+| 量的时候 App 崩溃了 | 按崩溃归因：**产品缺陷** |
+| 性能判定和功能判定一起不成立 | 按功能判定归因 |
+
+## 报告
+
+测了性能的用例多一张"性能"表：指标、样本数、中位数（最小–最大）、离散、基准、变化、上限。测量不稳定的一行标成缺口的颜色并写明；退化的一行标红。每次测量的设备命令原始输出存成文件，路径列在表下面。
+
+## 限制
+
+- **启动时间是 `am start -W` 的 `TotalTime`**：到 Activity 画出第一帧为止，不是"内容加载完"。App 用 `reportFullyDrawn()` 报告的完全绘制时间现在不读。
+- **帧统计来自 `dumpsys gfxinfo`**：只覆盖系统界面框架（HWUI）画的帧。Flutter、游戏引擎和自己管 SurfaceView 的界面，这里看不到它们的帧，帧指标不出现。
+- **CPU 是一个核的百分比**：两个核跑满是 200%。只算 App 主进程，不算它的其他进程（`:remote` 之类）。
+- **内存是场景执行完后的 PSS**，不是峰值。
+- 设备一次只给一条用例（`device:<serial>` 锁），性能用例不会和别的用例在同一台设备上同时跑；但设备上别的 App 和系统任务照常运行，这就是重复测量和不稳定判定要处理的噪声。
+- CI 上的模拟器只做相对比较：框架自己的 CI 在模拟器上验收"测得出、稳定、加负载后判得出退化、基准改大被拦下"，不判绝对预算。

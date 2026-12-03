@@ -97,6 +97,7 @@ class Command(CommandBase):
             else:
                 print('  判定基线已更新  {}'.format(_saved))
                 print('  把这个文件的改动和用例改动一起提交，评审时看它的 diff 就知道判定变了什么')
+                self._update_perf_baseline(_result)
             print('')
 
         # The exit code is the run's verdict, not the report's. A suite that
@@ -113,6 +114,20 @@ class Command(CommandBase):
         # merge`: the verdict. Two implementations had already drifted -- an
         # empty run read "exit 1" in the report while the command exited 0.
         sys.exit(0 if _report.verdict['releasable'] and not _refused else 1)
+
+    @staticmethod
+    def _update_perf_baseline(result):
+        """Performance baselines (core/perf.py) from this run's stable series; only when it measured any."""
+        if not any(getattr(_c, 'perf', None) for _c in result.cases):
+            return
+        from ipandora.core import perf
+        _path = perf.baseline_path()
+        _saved = perf.save_baseline(_path, perf.updated_baseline(perf.load_baseline(_path), result))
+        print('  性能基准已更新  {}'.format(_saved))
+        _noisy = sorted({'{} {}'.format(_c.nodeid, _r.get('name', _r.get('key')))
+                         for _c in result.cases for _r in (getattr(_c, 'perf', None) or []) if not _r.get('stable')})
+        for _line in _noisy:
+            print('    没有录入（测量不稳定）：{}'.format(_line))
 
     @staticmethod
     def _write_junit(report, path):
