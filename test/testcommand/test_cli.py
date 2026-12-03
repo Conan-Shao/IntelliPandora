@@ -706,3 +706,118 @@ class TestPublicCommands:
         assert_all(cli.exit_ok(_r), field(_r, 'a.b').len() == 2, cli.stdout(_r) == '{"a":{"b":[1,2]}}\n')
         _bad = cli.run([sys.executable, '-m', 'json.tool'], input='{not json')
         assert_all(cli.exit_is(_bad, 1), cli.stderr(_bad).contains('Expecting property name'))
+
+
+class TestWhatCR35Found:
+    """docs/design/reviews/35-CR35.md: each of these failed before its fix."""
+    SECRET = 's3cr3t-Value-91'  # pragma: allowlist secret
+
+    def test_a_credential_that_starts_with_a_dash_is_hidden_too(self):
+        assert cli.shown_args(['shop', '--password', '-abc123', 'x']) == ['shop', '--password', MASK, 'x']
+        assert cli.shown_args(['shop', '--token', '-v']) == ['shop', '--token', MASK]
+        # what follows is plainly another long option: the first one took no value
+        assert cli.shown_args(['shop', '--no-password', '--region=eu']) == ['shop', '--no-password', '--region=eu']
+        assert cli.shown_args(['shop', '--token', '--verbose', 'x']) == ['shop', '--token', '--verbose', 'x']
+
+    def test_the_password_in_a_url_is_hidden(self, shop, case):
+        from ipandora.core.report.redact import redact_text
+        assert cli.shown_args(['git', 'clone', 'https://alice:hunter2@example.invalid/r.git']) == [
+            'git', 'clone', 'https://alice:{}@example.invalid/r.git'.format(MASK)]
+        assert redact_text('postgres://app:pw@db:5432/x and redis://:pw123@cache:6379/0') == \
+            'postgres://app:{0}@db:5432/x and redis://:{0}@cache:6379/0'.format(MASK)
+        # not a password: a port, a user alone, an address in prose, IPv6
+        for _plain in ('http://host:8080/p@x', 'ssh://git@example.invalid/r.git', 'see http://example.invalid: ok@x',
+                       'http://[::1]:8080/a@b', 'mailto a:b@c'):
+            assert redact_text(_plain) == _plain
+        _r = cli.run(shop + ['say', 'cloning', 'https://alice:hunter2@example.invalid/r.git'])
+        assert 'hunter2' in _r.stdout
+        from ipandora.core.report.builder import _redact_exchange
+        assert 'hunter2' not in str(_redact_exchange(case.exchanges[0]))
+
+    def test_masked_values_do_not_eat_the_mask(self, shop, case):
+        cli.run(shop + ['say', 'SEE', 'D'], mask=['EE', 'D'])
+        assert case.exchanges[0]['response_body'] == 'S{0} {0}\n'.format(MASK)
+        assert case.exchanges[0]['url'].endswith('say S{0} {0}'.format(MASK))
+
+    def test_arguments_given_as_an_iterator(self, shop, case):
+        _r = cli.run(iter(shop + ['say', 'hi']))
+        assert _r.stdout == 'hi\n' and _r.args == shop + ['say', 'hi'] and case.exchanges[0]['url'].endswith('say hi')
+
+    def test_an_exit_code_that_is_not_a_number_is_a_failed_judgement(self):
+        for _odd in ('0', None, 0.0, [0]):
+            _check = cli.exit_is(cli.Result(['x'], _odd), 0)
+            assert not _check.ok and 'expected 0' in _check.expr or 'not the result' in _check.expr, _check
+
+    def test_a_subcommand_is_not_found_in_the_prose(self):
+        _help = cli.Result(['shop', '--help'], 0, textwrap.dedent('''\
+            usage: shop [--json] {orders,logs} ...
+
+            Commands:
+              orders      list and show orders
+              logs, log   print the service log
+              stock
+            '''), '')
+        _found = {_c.claim.split()[-1]: _c.ok for _c in cli.offers(
+            _help, 'orders', 'logs', 'log', 'stock', 'list', 'show', 'service', 'print', 'usage', 'Commands')}
+        assert _found == {'orders': True, 'logs': True, 'log': True, 'stock': True, 'list': False, 'show': False,
+                          'service': False, 'print': False, 'usage': False, 'Commands': False}
+
+    def test_an_empty_name_is_not_offered(self):
+        _help = cli.Result(['shop', '--help'], 0, 'usage: shop [--json]\n', '')
+        _empty, _dashes = cli.offers(_help, '', '--')
+        assert not _empty.ok and 'empty' in _empty.expr and not _dashes.ok
+
+    @pytest.mark.skipif(shutil.which('git') is None, reason='git is not installed')
+    def test_git_subcommands(self):
+        _help = cli.run(['git', '--help'])
+        _clone, _commit, _prose = cli.offers(_help, 'clone', 'commit', 'repository')
+        assert (_clone.ok, _commit.ok, _prose.ok) == (True, True, False), _help.stdout
+
+    def test_check_true_is_the_tools_answer_whatever_stderr_says(self, shop):
+        _tool = [sys.executable, '-c', 'import sys; print("upstream timed out, could not connect", file=sys.stderr); sys.exit(3)']
+        with pytest.raises(cli.CommandFailedError) as _e:
+            cli.run(_tool, check=True)
+        _finding = classify('t::c', 'failed', raised(_e.value))
+        assert (_finding.category, _finding.confidence) == (Category.DEFECT, Confidence.MEDIUM), _finding
+
+    def test_a_command_that_could_not_be_started_for_any_reason_is_recorded(self, shop, case):
+        with pytest.raises(TypeError):
+            cli.run(shop + ['say', 'x'], env=dict(os.environ, RETRIES=3))
+        [_ex] = case.exchanges
+        assert _ex['reason'] == 'not started' and 'TypeError' in _ex['error']
+
+    def test_a_directory_is_not_a_command(self, tmp_path):
+        with pytest.raises(cli.CommandNotExecutableError) as _e:
+            cli.run([str(tmp_path)])
+        assert '不能执行' in str(_e.value)
+
+    @pytest.mark.parametrize('expected', ['ipandora.core.cli.CommandNotFoundError', 'ipandora.core.rpc.RpcUnavailableError',
+                                          'requests.exceptions.ConnectionError'])
+    def test_an_error_the_test_expected_and_did_not_get_is_not_the_environment(self, expected):
+        _finding = classify('t::c', 'failed', "E   Failed: DID NOT RAISE <class '{}'>".format(expected))
+        assert (_finding.category, _finding.confidence) == (Category.DEFECT, Confidence.MEDIUM), _finding
+        assert '没有抛出' in _finding.reason
+
+    def test_a_parallel_run_carries_the_same_evidence(self, shop, tmp_path):
+        from ipandora.core.runner import run
+        _suite = tmp_path / 'suite'
+        _suite.mkdir()
+        (_suite / 'test_shop.py').write_text(textwrap.dedent('''
+            from ipandora.core import cli
+            from ipandora.core.assertion import assert_all
+
+            SHOP = {shop!r}
+
+            def test_fail():
+                assert_all(cli.exit_ok(cli.run(SHOP + ['fail', '--token', 'abc'])))
+
+            def test_ok():
+                assert_all(cli.exit_ok(cli.run(SHOP + ['say', 'x'])))
+        ''').format(shop=shop), encoding='utf-8')
+
+        def _evidence(result):
+            return sorted((_c.nodeid, [dict(_e, ms=0, request_headers={}) for _e in _c.exchanges]) for _c in result.cases)
+        _serial = run(str(_suite), persist=False, quiet=True, baseline='')
+        _parallel = run(str(_suite), persist=False, quiet=True, baseline='', workers=2)
+        assert _evidence(_serial) == _evidence(_parallel)
+        assert _evidence(_parallel)[0][1][0]['stderr'].endswith('no such order\n')

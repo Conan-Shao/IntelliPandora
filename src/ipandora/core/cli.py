@@ -189,10 +189,16 @@ def _text(value: Any) -> str:
 
 
 def _masked_text(text: str, mask: Iterable[str]) -> str:
-    for _secret in mask:
-        if _secret:
-            text = text.replace(_secret, MASK)
-    return text
+    """
+    `text` with every value of `mask` replaced, in one pass: replaced one
+    value after another, a later value (`D`) was found again inside the mask
+    an earlier one had left (CR35). Longest first, so a value that contains
+    another goes whole.
+    """
+    _values = sorted({_s for _s in mask if _s}, key=lambda _s: (-len(_s), _s))
+    if not _values or not text:
+        return text
+    return re.sub('|'.join(re.escape(_s) for _s in _values), lambda _m: MASK, text)
 
 
 def seen(result: Any, which: str) -> Any:
@@ -214,7 +220,7 @@ def _secrets(mask) -> List[str]:
     if mask is None:
         return []
     _values = [mask] if isinstance(mask, (str, bytes)) else list(mask)
-    return sorted({_text(_v) for _v in _values if _v}, key=len, reverse=True)
+    return sorted({_text(_v) for _v in _values if _v}, key=lambda _s: (-len(_s), _s))
 
 
 def shown_args(args: Any, mask: Iterable[str] = ()) -> List[str]:
@@ -226,22 +232,28 @@ def shown_args(args: Any, mask: Iterable[str] = ()) -> List[str]:
     - every value in `mask`, wherever it appears.
 
     An option's name is all there is to go by, so `--token-file path` hides
-    the path too: too much is hidden rather than too little. A credential
-    given positionally, or after a short option (`-p X`), has no name to
-    know it by: list it in `mask=`.
+    the path too, and `--token -v` the `-v`: too much is hidden rather than
+    too little. Only a word that is plainly another long option (`--verbose`)
+    is taken to mean the option before it had no value. A credential given
+    positionally, or after a short option (`-p X`), has no name to know it
+    by: list it in `mask=`.
     """
     _args = [args] if isinstance(args, (str, bytes, os.PathLike)) else list(args)
     _out: List[str] = []
     _hide = False
     for _i, _arg in enumerate(_args):
         _word = _text(os.fspath(_arg) if isinstance(_arg, os.PathLike) else _arg)
-        if _hide and not _word.startswith('-'):
+        # hidden unless it is plainly another long option: a password may start with a dash (CR35)
+        if _hide and not _LONG_OPTION.match(_word):
             _out.append(MASK)
             _hide = False
             continue
         _hide = bool(_i and _word.startswith('-') and '=' not in _word and SECRET_KEYS.search(_word))
         _out.append(_masked_text(redact_text(_word), mask))
     return _out
+
+
+_LONG_OPTION = re.compile(r'--[A-Za-z][\w-]*(=.*)?$', re.S)
 
 
 def shown_command(args: Any, mask: Iterable[str] = (), one_string: bool = False) -> str:
@@ -337,6 +349,8 @@ def run(args, *, input=None, timeout: Optional[float] = DEFAULT_TIMEOUT, check: 
     Everything else (`shell`, `stdin`, `stdout`, `stderr`, ...) goes to
     subprocess.Popen as it is.
     """
+    if not isinstance(args, (str, bytes, os.PathLike)):
+        args = list(args)                   # read once: an iterator shown first would reach Popen empty (CR35)
     _mask = _secrets(mask)
     _shell = bool(kwargs.get('shell'))
     _shown = shown_args(args, _mask) if not (_shell and isinstance(args, (str, bytes))) else []
@@ -389,18 +403,22 @@ def run(args, *, input=None, timeout: Optional[float] = DEFAULT_TIMEOUT, check: 
     try:
         # bandit B603: the command is the test's own, given as a list; a shell only when the test passes shell=True
         _process = subprocess.Popen(args, env=_env, cwd=cwd, **kwargs)  # nosec B603
-    except OSError as exc:
+    except Exception as exc:
+        # OSError: the system would not start it. Anything else -- a value in env that is
+        # not a string -- is the call's own mistake: recorded as not started all the same (CR35)
         _program = _shown[0] if _shown else _command
         _missing_cwd = cwd is not None and not os.path.isdir(cwd)
         if isinstance(exc, FileNotFoundError) and not _missing_cwd:
-            _error: OSError = CommandNotFoundError(
+            _error: Exception = CommandNotFoundError(
                 '命令没有启动：找不到可执行文件 {!r}（不在 PATH 里，或路径不对）{}'.format(_program, _during()), exc)
         elif isinstance(exc, PermissionError) and not _missing_cwd:
             _error = CommandNotExecutableError(
-                '命令没有启动：{!r} 没有执行权限{}'.format(_program, _during()), exc)
+                '命令没有启动：{!r} 不能执行（没有执行权限，或不是可执行文件）{}'.format(_program, _during()), exc)
         else:
             _error = exc
-        _end(_entry, reason='not started', ms=_elapsed(), error=str(_error))
+        _end(_entry, reason='not started', ms=_elapsed(),
+             error=str(_error) if _error is not exc or isinstance(exc, OSError) else '{}: {}'.format(
+                 type(exc).__name__, exc))
         if _error is exc:
             raise
         raise _error from exc
@@ -466,9 +484,11 @@ def _end(entry, **fields) -> None:
 def exit_is(result: Any, expected: int, name: str = None) -> Check:
     """The exit code is exactly `expected`. A failed judgement quotes the end of stderr."""
     _code = getattr(result, 'returncode', None)
-    _ok = _code == expected and not isinstance(_code, bool)
+    _ok = isinstance(_code, int) and not isinstance(_code, bool) and _code == expected
     if _code is None:
         _expr = 'no exit code: not the result of a command ({})'.format(type(result).__name__)
+    elif not isinstance(_code, int) or isinstance(_code, bool):
+        _expr = 'exit code = {!r}, not a number (expected {})'.format(_code, expected)
     else:
         _expr = 'exit code = {} (expected {})'.format(_code if _code >= 0 else outcome(_code), expected)
         if not _ok:
@@ -546,23 +566,44 @@ def offers(result: Any, *names: str) -> List[Check]:
     A contract judgement, one for each name: what scripts and agents call
     the tool with is written down, and an option taken away fails as a
     contract change, not as whatever the first test using it happens to
-    see. A name must stand as a word of its own: `--json` is not found in
-    `--json-lines`. stdout and stderr are both read; tools differ in where
-    they print help. `--[no-]all`, as git writes it, lists both `--all` and
-    `--no-all`.
+    see. stdout and stderr are both read; tools differ in where they print
+    help.
+
+    - An option (a name starting with `-`) must stand as a word of its own:
+      `--json` is not found in `--json-lines`. `--[no-]all`, as git writes
+      it, lists both `--all` and `--no-all`.
+    - A subcommand is an ordinary word, and help is full of those: `list`
+      is not offered because a description reads "list and show orders".
+      It must be where tools list subcommands -- the first word of a line,
+      followed by its description or nothing (`  list    Show orders`,
+      `  list, ls`), or one of a group of choices (`{list,show}`, `list |
+      show`).
     """
     _help = '\n'.join(_text(_s) for _s in (seen(result, 'stdout'), seen(result, 'stderr')) if _s is not MISSING)
     # git writes an option and its negation as one word: `--[no-]all`
     _help = re.sub(r'--\[no-\]([\w-]+)', r'--\1 --no-\1', _help)
     _checks = []
-    for _name in names:
-        _found = bool(re.search(r'(?<![\w-]){}(?![\w-])'.format(re.escape(str(_name))), _help))
-        _checks.append(Check(
-            name='帮助里列出 {}'.format(_name), ok=_found,
-            expr='{} {} in the help of: {}'.format(_name, 'is' if _found else 'is not',
-                                                    getattr(result, 'command', '') or 'the command'),
-            src=Source.SCHEMA, claim='help lists {}'.format(_name)))
+    _of = getattr(result, 'command', '') or 'the command'
+    for _name in (str(_n) for _n in names):
+        if not _name.strip('-').strip():
+            _found, _expr = False, 'an empty name ({!r}) is not something a tool offers'.format(_name)
+        else:
+            _found = _listed(_name, _help)
+            _expr = '{} {} in the help of: {}'.format(_name, 'is' if _found else 'is not', _of)
+        _checks.append(Check(name='帮助里列出 {}'.format(_name), ok=_found, expr=_expr,
+                             src=Source.SCHEMA, claim='help lists {}'.format(_name)))
     return _checks
+
+
+def _listed(name: str, text: str) -> bool:
+    _n = re.escape(name)
+    if name.startswith('-'):
+        return bool(re.search(r'(?<![\w-]){}(?![\w-])'.format(_n), text))
+    # the first word of a line, then a comma, its description two spaces on, or the line's end;
+    # or one of a group: {a,b}, [a|b], a, b
+    return bool(re.search(
+        r'^[ \t]*{0}(?:[ \t]*,|[ \t]{{2,}}\S|[ \t]*$)|[{{|,(\[][ \t]*{0}(?:[ \t]*[}}|,)\]]|[ \t]{{2,}}\S|[ \t]*$)'.format(_n),
+        text, re.M))
 
 
 __all__ = ['run', 'Result', 'seen', 'exit_ok', 'exit_is', 'stdout', 'stderr', 'lines', 'json_lines', 'offers',

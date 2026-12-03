@@ -66,6 +66,7 @@ assert_all(cli.exit_ok(r), field(r, 'orders.0.id') == 'A1')
 记进证据之前，这些内容被替换成 `***REDACTED***`：
 
 - 名字像凭据的参数的值：`--token X`、`--password=X`、`--api-key X`、`-H 'Authorization: Bearer X'`。
+- URL 里的口令：`https://alice:口令@host/r.git`、`postgres://app:口令@db/x`。用户名保留。
 - `mask=` 里列出的值，无论出现在命令行、标准输入、标准输出、标准错误还是失败信息里。
 
 ```python
@@ -83,7 +84,7 @@ def test_login():
 两件事要知道：
 
 - 短选项（`-p X`）和位置参数没有名字可认，**必须**用 `mask=`。
-- 只凭名字判断，所以 `--token-file /path` 的路径也会被替换。宁可多遮。
+- 只凭名字判断，所以 `--token-file /path` 的路径也会被替换，`--token -v` 的 `-v` 也会。宁可多遮。只有后一个词明显是另一个长选项（`--verbose`）时，才认为前一个参数没有值。
 
 环境变量只记用例设置或改动了哪些变量的名字，不记值。
 
@@ -136,7 +137,10 @@ def test_orders_command_surface():
     assert_all(cli.exit_ok(help_), cli.offers(help_, 'list', 'show', '--json', '--limit'))
 ```
 
-每个名字是一条判定（"帮助里列出 `--json`"），进[判定清单](judgements.md)；不成立时归因是契约变更。名字要是独立的词：`--json` 不会在 `--json-lines` 里被找到。标准输出和标准错误都会查，因为各家工具打印帮助的位置不同。
+每个名字是一条判定（"帮助里列出 `--json`"），进[判定清单](judgements.md)；不成立时归因是契约变更。标准输出和标准错误都会查，因为各家工具打印帮助的位置不同。
+
+- 选项（以 `-` 开头）要是独立的词：`--json` 不会在 `--json-lines` 里被找到。git 的 `--[no-]all` 算作同时列出 `--all` 和 `--no-all`。
+- 子命令要出现在工具列出子命令的位置：一行的第一个词（`  list    Show orders`、`  list, ls`），或一组选项之一（`{list,show}`）。说明文字里的词不算——否则 `list` 被删掉之后，一句 "list and show orders" 就能让判定继续成立。
 
 输出的结构同理：给机器读的输出（`--json`）用 `schema_conforms` 判断，字段没了是契约变更。
 
