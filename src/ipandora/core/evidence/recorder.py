@@ -65,7 +65,7 @@ def _clip(text: Any, limit: int = MAX_BODY_CHARS):
     return _head + '\n… (truncated, {} chars total)'.format(len(text))
 
 
-OK_REASONS = {'grpc': ('OK',), 'kafka': ('DELIVERED', 'RECEIVED')}
+OK_REASONS = {'grpc': ('OK',), 'kafka': ('DELIVERED', 'RECEIVED'), 'cli': ('exit 0',), 'mcp': ('OK',)}
 """What `reason` is when a call of a protocol other than HTTP went right; the report reads the same table."""
 
 
@@ -93,9 +93,15 @@ class Exchange:
     """The W3C trace id the request went out with (core/tracing.py); '' without a traceparent."""
     protocol: str = ''
     """'grpc' for a gRPC call (core/rpc.py), 'kafka' for a message produced or
-    consumed (core/kafka.py): `reason` is then the outcome -- a status code
-    name, DELIVERED, RECEIVED, or an error name; '' while not ended -- and
-    `status` is unused. '' for HTTP."""
+    consumed (core/kafka.py), 'cli' for a command run (core/cli.py), 'mcp'
+    for a request to an MCP server (core/mcptest.py): `reason` is then the
+    outcome -- a status code name, DELIVERED, RECEIVED, `exit N`, OK /
+    isError / `error -32602`, or an error name; '' while not ended -- and
+    `status` is unused, except for a command, where it is the exit code.
+    '' for HTTP."""
+    stderr: str = ''
+    """What a command wrote to stderr (core/cli.py); `response_body` is its stdout, `request_body` its stdin.
+    For an MCP server the test started, on its `connect` entry: what the server wrote to stderr."""
 
     @property
     def ok(self) -> bool:
@@ -343,6 +349,8 @@ class Recorder:
         for _side in ('request_body', 'response_body'):
             if _side in fields:
                 fields[_side] = _clip(_readable(fields[_side]))
+        if 'stderr' in fields:
+            fields['stderr'] = _clip(fields['stderr'])
         with self._write:
             entry.update(fields)
 

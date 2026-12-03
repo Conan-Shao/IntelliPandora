@@ -26,6 +26,8 @@ CHECK_LINE = re.compile(r'\[FAIL\][ \t]*(?P<name>.*?)[ \t]*\((?P<src>\w+)\)(?:[ 
 
 TRANSPORT_MARKERS = ('HttpTimeoutError', 'HttpConnectionError', 'TransportError',
                      'RpcUnavailableError', 'RpcTimeoutError', 'KafkaUnavailableError', 'KafkaTimeoutError',
+                     'CommandNotFoundError', 'CommandNotExecutableError', 'CommandTimeoutError',
+                     'McpTimeoutError', 'McpUnreachableError', 'McpNotStartedError',
                      'ConnectionError', 'ReadTimeout', 'ConnectTimeout',
                      'could not connect', 'timed out')
 
@@ -35,7 +37,8 @@ TRANSPORT_MARKERS = ('HttpTimeoutError', 'HttpConnectionError', 'TransportError'
 RAISED_TRANSPORT = re.compile(
     r'^(?:E\s+)?(?:[\w.]+\.)?(HttpTimeoutError|HttpConnectionError|TransportError|'
     r'RpcUnavailableError|RpcTimeoutError|KafkaUnavailableError|KafkaTimeoutError|'
-    r'ConnectionError|ReadTimeout|ConnectTimeout)\b', re.MULTILINE)
+    r'CommandNotFoundError|CommandNotExecutableError|CommandTimeoutError|McpTimeoutError|McpUnreachableError|'
+    r'McpNotStartedError|ConnectionError|ReadTimeout|ConnectTimeout)\b', re.MULTILINE)
 
 # The same exception types named anywhere -- inside an eventually() expr
 # that recorded what each read raised. Not the bare phrases: "timed out" in
@@ -43,7 +46,8 @@ RAISED_TRANSPORT = re.compile(
 TRANSPORT_TYPE = re.compile(
     r'\b(HttpTimeoutError|HttpConnectionError|TransportError|RpcUnavailableError|RpcTimeoutError|'
     r'KafkaUnavailableError|KafkaTimeoutError|'
-    r'ConnectionError|ReadTimeout|'
+    r'CommandNotFoundError|CommandNotExecutableError|CommandTimeoutError|McpTimeoutError|McpUnreachableError|'
+    r'McpNotStartedError|ConnectionError|ReadTimeout|'
     r'ConnectTimeout)\b')
 
 # A gRPC call the service answered with an error status (core/rpc.py): grpcio
@@ -54,6 +58,27 @@ GRPC_ANSWER = re.compile(
     r'_(?:InactiveRpcError|MultiThreadedRendezvous) of RPC that terminated with:\s*(?:E\s+)?'
     r'status = StatusCode\.([A-Z_]+)')
 GRPC_NO_ANSWER = ('UNAVAILABLE', 'DEADLINE_EXCEEDED')
+
+# A command the test ran (core/cli.py). One that did not start was not tested;
+# one killed at its time limit usually waited for something that did not
+# answer -- but the tool is the system under test here, and a tool that hangs
+# is a defect, so that verdict is held with less confidence. A non-zero exit
+# code under check=True is the tool's own answer, like a gRPC error status.
+CLI_NOT_STARTED = ('CommandNotFoundError', 'CommandNotExecutableError')
+CLI_TIMEOUT = 'CommandTimeoutError'
+# An MCP server under test (core/mcptest.py). One that did not answer in time is like a
+# command that did not finish. One the test started that went away during a call crashed:
+# the server's defect, as an app that crashes is. A connection to a server running
+# elsewhere that closed is the environment. An error the server answered with is its answer.
+MCP_TIMEOUT = 'McpTimeoutError'
+MCP_NOT_STARTED = 'McpNotStartedError'
+MCP_UNREACHABLE = 'McpUnreachableError'
+MCP_GONE = re.compile(r'^(?:E\s+)?(?:[\w.]+\.)?McpServerGoneError: (?P<what>[^\n]*)', re.MULTILINE)
+MCP_EXITED_MARKER = 'MCP 服务进程在调用期间退出'                  # core/mcptest.py
+MCP_ANSWER = re.compile(r'^(?:E\s+)?(?:[\w.]+\.)?MCPError: (?P<what>[^\n]*)', re.MULTILINE)
+MCP_NO_ANSWER = re.compile(r"Request '[^']*' timed out|Connection closed")
+DID_NOT_RAISE = re.compile(r"DID NOT RAISE (?:<class '(?:[\w.]+\.)?(\w+)'>|\S+)")
+CLI_FAILED = re.compile(r'^(?:E\s+)?(?:[\w.]+\.)?CommandFailedError\b', re.MULTILINE)
 
 # A case that ran out of time, or waited too long for a shared resource, says
 # nothing about the system yet. Checked before everything else: a lock timeout
@@ -166,7 +191,11 @@ def classify(nodeid: str, outcome: str, message: str, locator_failures=None, fau
                             _first.split(PERF_FAILED_MARKER, 1)[1].lstrip('：: ')[:200]))
 
     _failed_checks = list(CHECK_LINE.finditer(_message))
-    _asserted = bool(_failed_checks) or 'AssertionError' in _message \
+    # pytest.raises that caught nothing names the type it waited for: a judgement that
+    # failed, not that error being raised -- `DID NOT RAISE <class '...ConnectionError'>`
+    # was "the environment is down" (CR35)
+    _not_raised = DID_NOT_RAISE.search(_message)
+    _asserted = bool(_failed_checks) or 'AssertionError' in _message or bool(_not_raised) \
         or any(_l.lstrip().startswith('assert ') for _l in _message.splitlines())
 
     _locator = _locator_finding(locator_failures, _message, _asserted)
@@ -184,9 +213,21 @@ def classify(nodeid: str, outcome: str, message: str, locator_failures=None, fau
     _raised = RAISED_TRANSPORT.search(_message)
     _grpc = GRPC_ANSWER.search(_message)
     _answered = _grpc.group(1) if _grpc and _grpc.group(1) not in GRPC_NO_ANSWER and not _raised else ''
+    # check=True and a non-zero exit code: the tool answered, and what its stderr says --
+    # "upstream timed out" -- is its own account, as a gRPC status's details are (CR35)
+    _exited = bool(CLI_FAILED.search(_message)) and not _raised
+    # an MCP server that went away, or answered with an error: what its stderr or its
+    # message says ("timed out") is its own account too. The SDK's own two errors for
+    # no answer -- not translated when the test drives the SDK itself -- are not answers
+    _gone = MCP_GONE.search(_message) if not _raised else None
+    _mcp_answer = MCP_ANSWER.search(_message) if not _raised else None
+    _mcp_silent = ''
+    if _mcp_answer and MCP_NO_ANSWER.match(_mcp_answer.group('what')):
+        _mcp_silent, _mcp_answer = _mcp_answer.group('what'), None
     _transport = _raised.group(1) if _raised else \
         next((_m for _m in TRANSPORT_MARKERS if _m in _message), None)
-    if _transport and not _answered and (_raised or not _asserted or (_exprs and all(
+    if _transport and not (_answered or _exited or _gone or _mcp_answer or _mcp_silent) and (
+            _raised or not _asserted or (_exprs and all(
             TRANSPORT_TYPE.search(_e) for _e in _exprs))):
         _marked = re.search(re.escape(INJECTED_MARKER) + r': ([^\n]*)\)', _message)
         if _marked:
@@ -194,8 +235,28 @@ def classify(nodeid: str, outcome: str, message: str, locator_failures=None, fau
             # the system's -- or the client's -- handling of that fault. Only
             # then: a real outage after the fault was undone is the environment.
             return _finding(Category.INJECTED, Confidence.HIGH,
-                            '传输失败（{}），发生在用例自己注入的故障（{}）期间：不是环境问题'.format(
+                            '{}（{}），发生在用例自己注入的故障（{}）期间：不是环境问题'.format(
+                                '命令没有按时结束' if _transport == CLI_TIMEOUT else (
+                                    'MCP 服务没有按时应答' if _transport == MCP_TIMEOUT else '传输失败'),
                                 _transport, _marked.group(1)))
+        if _transport in CLI_NOT_STARTED:
+            return _finding(Category.ENVIRONMENT, Confidence.HIGH,
+                            '命令没有启动（{}）：可执行文件不存在或不能执行，被测的命令行工具实际上没有运行'.format(_transport))
+        if _transport == CLI_TIMEOUT:
+            return _finding(Category.ENVIRONMENT, Confidence.MEDIUM,
+                            '命令在时限内没有结束，已被终止（{}）。通常是它依赖的服务没有响应；'
+                            '如果是命令自己卡住，那是缺陷'.format(_transport))
+        if _transport == MCP_TIMEOUT:
+            return _finding(Category.ENVIRONMENT, Confidence.MEDIUM,
+                            'MCP 服务在时限内没有应答（{}）。通常是它依赖的服务没有响应；'
+                            '如果是服务自己卡住，那是缺陷'.format(_transport))
+        if _transport == MCP_UNREACHABLE:
+            return _finding(Category.ENVIRONMENT, Confidence.HIGH,
+                            '连不上 MCP 服务（{}）：没有收到应答，被测服务实际上什么都没测到'.format(_transport))
+        if _transport == MCP_NOT_STARTED:
+            return _finding(Category.ENVIRONMENT, Confidence.MEDIUM,
+                            'MCP 服务没有起来（{}）：握手没有完成，工具一个都没有调用到。'
+                            '如果是服务一启动就崩溃，那是缺陷——看它的标准错误'.format(_transport))
         return _finding(Category.ENVIRONMENT, Confidence.HIGH,
                         '传输失败（{}）：没有收到响应，被测系统实际上什么都没测到'.format(_transport))
 
@@ -223,6 +284,35 @@ def classify(nodeid: str, outcome: str, message: str, locator_failures=None, fau
             return _finding(*_perf_finding(_message, perf), sources=_sources)
         return _finding(Category.DEFECT, Confidence.HIGH,
                         '{} 上的判定不成立：被测系统返回的值与判定不符'.format('/'.join(_sources)), _sources)
+
+    if _gone and not _failed_checks:
+        _marked = re.search(re.escape(INJECTED_MARKER) + r': ([^\n]*)\)', _message)
+        if _marked:
+            return _finding(Category.INJECTED, Confidence.HIGH,
+                            'MCP 服务在调用期间断开，发生在用例自己注入的故障（{}）期间：不是环境问题'.format(
+                                _marked.group(1)))
+        if MCP_EXITED_MARKER in _gone.group('what'):
+            return _finding(Category.DEFECT, Confidence.HIGH,
+                            'MCP 服务进程在调用期间退出：被测服务自己崩溃了，是产品缺陷（{}）'.format(
+                                _gone.group('what')[:200]))
+        return _finding(Category.ENVIRONMENT, Confidence.MEDIUM,
+                        'MCP 服务的连接在调用期间关闭：服务不在本次运行启动的进程里，分不清是它崩溃还是网络断开')
+    if _mcp_silent and not _failed_checks:
+        return _finding(Category.ENVIRONMENT, Confidence.MEDIUM,
+                        'MCP 服务没有应答（{}）：超时或连接关闭。如果服务是本次运行启动的而它自己退出了，那是缺陷'.format(
+                            _mcp_silent[:120]))
+    if _mcp_answer and not _failed_checks:
+        return _finding(Category.DEFECT, Confidence.MEDIUM,
+                        'MCP 服务返回了错误（{}）：这是服务的应答，不是传输失败；用例没有预期这个错误'.format(
+                            _mcp_answer.group('what')[:200]))
+
+    if _not_raised and not _failed_checks:
+        return _finding(Category.DEFECT, Confidence.MEDIUM,
+                        '用例预期会抛出 {}，实际没有抛出：被测系统的行为和用例预期的不同'.format(_not_raised.group(1)))
+
+    if _exited:
+        return _finding(Category.DEFECT, Confidence.MEDIUM,
+                        '命令以非零退出码结束（check=True）：这是被测工具自己的应答，不是环境问题；用例没有预期这个退出码')
 
     if _answered:
         return _finding(Category.DEFECT, Confidence.MEDIUM,
