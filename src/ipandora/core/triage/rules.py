@@ -26,6 +26,7 @@ CHECK_LINE = re.compile(r'\[FAIL\][ \t]*(?P<name>.*?)[ \t]*\((?P<src>\w+)\)(?:[ 
 
 TRANSPORT_MARKERS = ('HttpTimeoutError', 'HttpConnectionError', 'TransportError',
                      'RpcUnavailableError', 'RpcTimeoutError', 'KafkaUnavailableError', 'KafkaTimeoutError',
+                     'CommandNotFoundError', 'CommandNotExecutableError', 'CommandTimeoutError',
                      'ConnectionError', 'ReadTimeout', 'ConnectTimeout',
                      'could not connect', 'timed out')
 
@@ -35,6 +36,7 @@ TRANSPORT_MARKERS = ('HttpTimeoutError', 'HttpConnectionError', 'TransportError'
 RAISED_TRANSPORT = re.compile(
     r'^(?:E\s+)?(?:[\w.]+\.)?(HttpTimeoutError|HttpConnectionError|TransportError|'
     r'RpcUnavailableError|RpcTimeoutError|KafkaUnavailableError|KafkaTimeoutError|'
+    r'CommandNotFoundError|CommandNotExecutableError|CommandTimeoutError|'
     r'ConnectionError|ReadTimeout|ConnectTimeout)\b', re.MULTILINE)
 
 # The same exception types named anywhere -- inside an eventually() expr
@@ -43,6 +45,7 @@ RAISED_TRANSPORT = re.compile(
 TRANSPORT_TYPE = re.compile(
     r'\b(HttpTimeoutError|HttpConnectionError|TransportError|RpcUnavailableError|RpcTimeoutError|'
     r'KafkaUnavailableError|KafkaTimeoutError|'
+    r'CommandNotFoundError|CommandNotExecutableError|CommandTimeoutError|'
     r'ConnectionError|ReadTimeout|'
     r'ConnectTimeout)\b')
 
@@ -54,6 +57,15 @@ GRPC_ANSWER = re.compile(
     r'_(?:InactiveRpcError|MultiThreadedRendezvous) of RPC that terminated with:\s*(?:E\s+)?'
     r'status = StatusCode\.([A-Z_]+)')
 GRPC_NO_ANSWER = ('UNAVAILABLE', 'DEADLINE_EXCEEDED')
+
+# A command the test ran (core/cli.py). One that did not start was not tested;
+# one killed at its time limit usually waited for something that did not
+# answer -- but the tool is the system under test here, and a tool that hangs
+# is a defect, so that verdict is held with less confidence. A non-zero exit
+# code under check=True is the tool's own answer, like a gRPC error status.
+CLI_NOT_STARTED = ('CommandNotFoundError', 'CommandNotExecutableError')
+CLI_TIMEOUT = 'CommandTimeoutError'
+CLI_FAILED = re.compile(r'^(?:E\s+)?(?:[\w.]+\.)?CommandFailedError\b', re.MULTILINE)
 
 # A case that ran out of time, or waited too long for a shared resource, says
 # nothing about the system yet. Checked before everything else: a lock timeout
@@ -194,8 +206,16 @@ def classify(nodeid: str, outcome: str, message: str, locator_failures=None, fau
             # the system's -- or the client's -- handling of that fault. Only
             # then: a real outage after the fault was undone is the environment.
             return _finding(Category.INJECTED, Confidence.HIGH,
-                            '传输失败（{}），发生在用例自己注入的故障（{}）期间：不是环境问题'.format(
+                            '{}（{}），发生在用例自己注入的故障（{}）期间：不是环境问题'.format(
+                                '命令没有按时结束' if _transport == CLI_TIMEOUT else '传输失败',
                                 _transport, _marked.group(1)))
+        if _transport in CLI_NOT_STARTED:
+            return _finding(Category.ENVIRONMENT, Confidence.HIGH,
+                            '命令没有启动（{}）：可执行文件不存在或不能执行，被测的命令行工具实际上没有运行'.format(_transport))
+        if _transport == CLI_TIMEOUT:
+            return _finding(Category.ENVIRONMENT, Confidence.MEDIUM,
+                            '命令在时限内没有结束，已被终止（{}）。通常是它依赖的服务没有响应；'
+                            '如果是命令自己卡住，那是缺陷'.format(_transport))
         return _finding(Category.ENVIRONMENT, Confidence.HIGH,
                         '传输失败（{}）：没有收到响应，被测系统实际上什么都没测到'.format(_transport))
 
@@ -223,6 +243,10 @@ def classify(nodeid: str, outcome: str, message: str, locator_failures=None, fau
             return _finding(*_perf_finding(_message, perf), sources=_sources)
         return _finding(Category.DEFECT, Confidence.HIGH,
                         '{} 上的判定不成立：被测系统返回的值与判定不符'.format('/'.join(_sources)), _sources)
+
+    if CLI_FAILED.search(_message):
+        return _finding(Category.DEFECT, Confidence.MEDIUM,
+                        '命令以非零退出码结束（check=True）：这是被测工具自己的应答，不是环境问题；用例没有预期这个退出码')
 
     if _answered:
         return _finding(Category.DEFECT, Confidence.MEDIUM,

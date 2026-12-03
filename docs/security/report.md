@@ -17,7 +17,7 @@
 | 依赖漏洞 | `requirements/bench.txt`：Android 对比作业专用：框架的 android 组 + Appium 客户端（不安装到用户环境） | 通过：40 个包，0 个已知漏洞 |
 | 依赖漏洞 | `bench/android/package-lock.json`：Android 对比作业专用：Appium 服务端与 UiAutomator2 驱动（npm，不安装到用户环境） | 通过：256 个包，3 个已知漏洞（均已登记例外） |
 | 依赖漏洞 | `bench/ios/package-lock.json`：iOS 验收作业专用：Appium 服务端与 XCUITest 驱动（npm，不安装到用户环境） | 通过：273 个包，2 个已知漏洞（均已登记例外） |
-| 自身代码 | `src/`，bandit 静态扫描 | 通过：0 个未处理问题，42 处经评估标注（理由见下） |
+| 自身代码 | `src/`，bandit 静态扫描 | 通过：0 个未处理问题，44 处经评估标注（理由见下） |
 | 许可证 | 运行环境 133 个分发包、工具链与对比作业 109 个（含间接依赖） | 通过：其余在白名单内，text-unidecode 经人工审查（见下） |
 | npm 锁文件 | 285 个包（含间接依赖）：哈希、来源、许可证 | 通过：全部来自 npm 官方仓库、带 sha512；许可证在白名单内，BlueOak-1.0.0、CC-BY-3.0、WTFPL 经人工审查（见下） |
 | 组件登记 | 40 个直接依赖与 CI 动作 | 通过：与代码声明一致 |
@@ -57,6 +57,7 @@ bandit 报出、经评估不构成问题的地方，在源码里标注 `# nosec`
 | B314 | `src/ipandora/core/ios.py` | expat resolves no external entities, and Python's expat limits entity expansion |
 | B314 | `src/ipandora/core/perf_ios.py` | expat resolves no external entities, and Python's expat limits entity expansion |
 | B404 | `src/ipandora/core/chaosmesh.py` | kubectl runs as a list of arguments, never through a shell (_kubectl) |
+| B404 | `src/ipandora/core/cli.py` | running the command under test is this module's purpose; never through a shell unless the test asks |
 | B404 | `src/ipandora/core/consistency.py` | the checker is a Java tool run as a child process, never through a shell |
 | B404 | `src/ipandora/core/eval/coding.py` | the graders run git and the agent's tests as child processes, never through a shell |
 | B404 | `src/ipandora/core/eval/testgen.py` | pytest and git, run in the work directory with argument lists, never a shell |
@@ -69,6 +70,7 @@ bandit 报出、经评估不构成问题的地方，在源码里标注 `# nosec`
 | B405 | `src/ipandora/core/perf_ios.py` | the XML is what xctrace on this Mac exported from a trace this case recorded |
 | B405 | `src/ipandora/core/report/junit.py` | this module builds XML and never parses it |
 | B603 | `src/ipandora/core/chaosmesh.py` | a list of arguments, no shell; the executable is kubectl, resolved on PATH or configured |
+| B603 | `src/ipandora/core/cli.py` | the command is the test's own, given as a list; a shell only when the test passes shell=True |
 | B603 | `src/ipandora/core/consistency.py` | a java executable we located, asking its version; no shell |
 | B603 | `src/ipandora/core/consistency.py` | the verified checker jar, our own arguments and file; no shell |
 | B603 | `src/ipandora/core/eval/coding.py` | a fixed argument list with the git found on PATH; no shell |
