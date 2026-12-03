@@ -128,6 +128,10 @@ class TestEvidence:
         assert 'no such order: missing' in _connect['stderr'] and _connect['ms'] < 20000
 
     def test_a_session_that_outlives_a_case_records_in_the_case_that_calls(self, shop):
+        # After a session's first call_tool the SDK lists the tools by itself, to check results against their
+        # schemas. That request belongs to whichever case calls first: made here, outside a case, so that what
+        # the two cases below record does not depend on which test used the session before this one.
+        shop.call_tool('add', {'a': 0, 'b': 0})
         recorder.begin('one')
         shop.call_tool('add', {'a': 1, 'b': 1})
         _one = recorder.end('one')
