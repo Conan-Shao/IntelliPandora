@@ -287,8 +287,10 @@ def read_trace(zipped: str, template: str, pid: str, seconds: float, keep: Calla
         if not _schema:
             keep('toc', _toc)
             if template == HITCHES:
-                return {}, 'this trace has no hitches table (a simulator records none); tables: {}'.format(
-                    ', '.join(_tables) or 'none')
+                # a simulator's trace (CI 2026-12-03, iOS 26.2) has hitches-summary and hitches-*-interval
+                # tables but not this one, the hitches themselves
+                return {}, 'this trace has no hitches table (on a simulator xctrace writes only hitches-summary and ' \
+                           'interval tables, not read); tables: {}'.format(', '.join(sorted(set(_tables))) or 'none')
             raise _perf().PerfError('this trace has no Activity Monitor table ({}); tables: {}'.format(
                 ' / '.join(_wanted), ', '.join(_tables) or 'none'))
         _text = xctrace_export(_trace, xpath=table_xpath(_schema))

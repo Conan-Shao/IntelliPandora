@@ -249,7 +249,7 @@ class TestScenarios:
         assert _f.memory.name == '内存（常驻，RSS）' and _f.cpu.record['method'].startswith('ps')
         # the hitches template records, but a simulator's trace has no hitches table
         _c = _f.hitch_ratio.at_most(5)
-        assert _c.is_gap and _c.name == '卡顿时长比：没有测到' and 'no hitches table' in _c.expr
+        assert _c.is_gap and _c.name == '卡顿时长比：没有测到' and 'no hitches table' in _c.expr and 'hitches-summary' in _c.expr
         assert perf.no_regression(_f.hitches).is_gap
 
     def test_a_template_the_device_cannot_record(self):

@@ -82,7 +82,7 @@ def test_feed_scroll(ios):
 - **trace 只能在 Mac 上读**。`xctrace export` 是 Xcode 的工具，所以用例要和 Appium 服务在同一台 Mac 上跑（`ios.server` 是本机地址）。不满足时 trace 照样录、照样存成证据，但每项指标都是缺口，写明原因，不出通过。
 - **模拟器上录性能，Appium 要开 `perf_record`**：`appium --allow-insecure xcuitest:perf_record`（Appium 3 起要带驱动名前缀）。只放开这一项，服务仍只监听本机。真机不需要。
 - **模拟器上 CPU 和内存从 Mac 上读**：Instruments 的 Activity Monitor 录不了模拟器（xctrace 报"Activity monitoring service not available on this device"）。模拟器里的 App 就是 Mac 上的一个进程，所以在模拟器上框架不录 Activity Monitor，改用 `ps` 读这个进程：CPU 是场景期间的 CPU 时间除以时长，内存是场景结束时的常驻内存（RSS，判定名字里写明）。这要求用例跑在那台 Mac 上，否则是缺口。
-- **模拟器上录不到卡顿**：模拟器的 trace 里没有 hitches 表，`hitch_ratio` 和 `hitches` 在模拟器上是缺口，写明"模拟器录不到"。卡顿要在真机上量。
+- **模拟器上量不到卡顿**：模拟器的 trace 里有 `hitches-summary` 和各种 `hitches-*-interval` 表，但没有记录每一次卡顿的 `hitches` 表，`hitch_ratio` 和 `hitches` 在模拟器上是缺口，写明原因。卡顿要在真机上量。
 - 某个模板在这台设备上录不了（老系统、真机上没有对应的 Instruments 组件），那个模板的指标是缺口，写明驱动的报错；两个模板都录不了，按"采集失败"处理。
 
 每次录的 `.trace` 打成 zip 存进证据，报告里列出路径：解压后用 Instruments 打开，能看到完整的时间线。
