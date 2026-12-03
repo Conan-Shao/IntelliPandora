@@ -59,19 +59,24 @@ def test_scroll(android):
     loaded = bool(os.environ.get('IPANDORA_PERF_LOAD'))
     if loaded:
         # busy loops at the app's priority, more than the emulator has cores: its threads wait for the CPU
-        android.shell(['sh', '-c', 'for i in 1 2 3 4 5 6 7 8; do nohup sh -c "{}" >/dev/null 2>&1 & done'.format(HOG)])
+        # each ends by itself after 90 s: on a device this busy, the kill afterwards may not get through
+        android.shell(['sh', '-c', 'for i in 1 2 3 4 5 6 7 8; do nohup timeout 90 sh -c "{}" >/dev/null 2>&1 & done'.format(
+            HOG)])
     try:
         feed = perf.scenario(android, lambda: _scroll(android), runs=6)
     finally:
         if loaded:
-            android.shell(['pkill', '-f', HOG])
+            try:
+                android.shell(['pkill', '-f', HOG], timeout=30)
+            except Exception:  # noqa: BLE001 -- they end by themselves
+                pass
     assert_all(perf.no_regression(feed.frame_p90))
 '''
 
 
 def _records(result):
     return json.dumps({_c.nodeid.split('::')[-1]: [{_k: _r.get(_k) for _k in (
-        'key', 'values', 'median', 'spread', 'stable', 'baseline', 'limit')} for _r in _c.perf]
+        'key', 'values', 'median', 'spread', 'stable', 'baseline', 'limit', 'regressed')} for _r in _c.perf]
         for _c in result.cases}, ensure_ascii=False, indent=1)
 
 
@@ -131,7 +136,7 @@ def test_performance_on_the_device(tmp_path, monkeypatch):
     monkeypatch.delenv('IPANDORA_PERF_LOAD')
     _case = _loaded.cases[0]
     _p90 = next(_r for _r in _case.perf if _r['key'] == 'frame_p90')
-    assert _case.outcome == 'failed' and _p90['regressed'], (_case.message, _records(_loaded))
+    assert _case.outcome == 'failed' and _p90.get('regressed'), (_case.message, _records(_loaded))
     _finding = triage(_loaded).findings[0]
     assert (_finding.category, _finding.check_sources) == ('unknown', ['perf']), _finding.reason
 
