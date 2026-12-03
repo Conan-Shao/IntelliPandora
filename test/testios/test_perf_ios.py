@@ -228,8 +228,8 @@ class TestScenarios:
         assert _f.hitch_ratio.values == [80.0, 80.0] and _f.hitches.values == [2.0, 2.0]
         assert _f.memory.name == '内存（物理占用，峰值）' and _f.hitch_ratio.unit == 'ms/s'
         _starts = [_c for _c in _d.calls if _c[0] == 'startPerfRecord']
-        assert _starts == [('startPerfRecord', perf_ios.ACTIVITY_MONITOR, 4242),
-                           ('startPerfRecord', perf_ios.HITCHES, 4242)] * 3 and not _d.recording
+        assert _starts == [('startPerfRecord', perf_ios.HITCHES, 4242),
+                           ('startPerfRecord', perf_ios.ACTIVITY_MONITOR, 4242)] * 3 and not _d.recording
         # every recording kept; what xctrace exported for the counted runs kept as text
         _kinds = [_a['kind'] for _a in _evidence.artifacts]
         assert _kinds.count('perf-trace') == 6 and _kinds.count('perf-raw') == 1
@@ -390,3 +390,63 @@ class TestWhatTheSimulatorRunTaught:
         assert perf_ios.host_process('4242') is None
         assert _ran[0] == ['/bin/ps', '-o', 'time=,rss=', '-p', '4242']
         assert perf_ios.host_process('not a pid') is None
+
+
+class TestWhatCR34Found:
+    """docs/design/reviews/34-CR34.md"""
+
+    def test_activity_monitor_starts_last_and_stops_first(self):
+        # started first, its window took in the seconds the hitches recorder needed to start (CI: 2.95 s)
+        _d = _device()
+        perf.scenario(_d, lambda: None, runs=2, package=BUNDLE)
+        _order = [(_c[0], _c[1]) for _c in _d.calls if _c[0] in ('startPerfRecord', 'stopPerfRecord')][:4]
+        assert _order == [('startPerfRecord', perf_ios.HITCHES), ('startPerfRecord', perf_ios.ACTIVITY_MONITOR),
+                          ('stopPerfRecord', perf_ios.ACTIVITY_MONITOR), ('stopPerfRecord', perf_ios.HITCHES)]
+
+    def test_a_percentage_is_read_where_it_says_percent(self):
+        _xml = samples.ACTIVITY.format(schema='sysmon-process').replace(
+            'fmt="10.0%">10.0<', 'fmt="10.0%">0.100<').replace('fmt="30.0%">30.0<', 'fmt="30.0%">0.300<')
+        _cols, _rows = perf_ios.parse_table(_xml)
+        assert perf_ios.activity_metrics(_cols, _rows, '4242')['cpu'] == pytest.approx(50.0 / 3)
+        assert perf_ios._percent({'value': '12.5', 'fmt': ''}) == 12.5
+
+    def test_a_duration_is_read_with_its_unit(self):
+        assert perf_ios._milliseconds({'value': '25000000', 'fmt': '25.00 ms'}) == 25.0
+        assert perf_ios._milliseconds({'value': '999', 'fmt': '1.5 s'}) == 1500.0
+        assert perf_ios._milliseconds({'value': '999', 'fmt': '250 µs'}) == pytest.approx(0.25)
+        assert perf_ios._milliseconds({'value': '25000000', 'fmt': ''}) == 25.0
+
+    def test_hitches_without_a_process_column_are_not_counted_as_the_apps(self):
+        _xml = samples.HITCHES.replace(
+            '<col><mnemonic>process</mnemonic><name>Process</name><engineering-type>process</engineering-type></col>\n',
+            '')
+        for _cell in ('<process id="3" fmt="Shop (4242)"><pid id="4" fmt="4242">4242</pid></process>',
+                      '<process ref="3"/>', '<process id="8" fmt="SpringBoard (99)"><pid id="9" fmt="99">99</pid></process>'):
+            _xml = _xml.replace(_cell, '')
+        _cols, _rows = perf_ios.parse_table(_xml)
+        with pytest.raises(perf.PerfError, match='without a process column'):
+            perf_ios.hitch_metrics(_cols, _rows, '4242', 2.0)
+
+    def test_what_xctrace_exported_is_kept_when_the_columns_are_not_there(self, monkeypatch, _quiet):
+        # the first run on a real device: the export that shows the real columns must survive the failure
+        monkeypatch.setattr(perf_ios, 'xctrace_export', lambda trace, toc=False, xpath='': (
+            samples.TOC.format(schema='activity-monitor-process-live') if toc else samples.HITCHES))
+        recorder.begin('test_shop.py::test_feed')
+        try:
+            with pytest.raises(perf.PerfError, match='without the columns expected'):
+                perf.scenario(_device(), lambda: None, runs=2, package=BUNDLE,
+                              templates=(perf_ios.ACTIVITY_MONITOR,))
+        finally:
+            _evidence = recorder.end('test_shop.py::test_feed')
+        _raw = [_a for _a in _evidence.artifacts if _a['kind'] == 'perf-raw']
+        assert len(_raw) == 1 and '<mnemonic>duration</mnemonic>' in open(_raw[0]['path'], encoding='utf-8').read()
+
+    def test_the_launches_are_kept_when_the_element_never_appears(self):
+        recorder.begin('test_shop.py::test_start')
+        try:
+            with pytest.raises(perf.PerfError, match='did not appear'):
+                perf.cold_start(PerfDriver(), runs=2, package=BUNDLE, until=(AppiumBy.ACCESSIBILITY_ID, 'Nowhere'))
+        finally:
+            _evidence = recorder.end('test_shop.py::test_start')
+        _raw = [_a for _a in _evidence.artifacts if _a['kind'] == 'perf-raw']
+        assert len(_raw) == 1 and 'Nowhere not there after 30s' in open(_raw[0]['path'], encoding='utf-8').read()
