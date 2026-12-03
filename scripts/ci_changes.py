@@ -11,7 +11,7 @@ A pull request now runs what its change can break:
 | output     | true when the pull request changes                                   |
 |------------|----------------------------------------------------------------------|
 | code       | anything but documentation (docs/, *.md, llms.txt)                   |
-| android    | core/android.py, test/testandroid/                                   |
+| android    | core/android.py, core/perf.py, test/testandroid/                     |
 | chaos_mesh | core/chaosmesh.py, core/faults.py, the kind setup, its acceptance    |
 | netem      | core/netem.py, core/faults.py, its acceptance                        |
 | kafka      | core/kafka.py, core/netem.py, test/testkafka/                        |
@@ -41,7 +41,7 @@ EVERYTHING = ('.github/workflows/ci.yml', 'scripts/ci_changes.py', 'requirements
 """Files every job runs on: a change to one runs them all."""
 
 JOBS = {
-    'android': ('src/ipandora/core/android.py', 'test/testandroid/*'),
+    'android': ('src/ipandora/core/android.py', 'src/ipandora/core/perf.py', 'test/testandroid/*'),
     'chaos_mesh': ('src/ipandora/core/chaosmesh.py', 'src/ipandora/core/faults.py', 'test/testfaults/kind/*',
                    'test/testfaults/test_chaosmesh_on_kind.py'),
     'netem': ('src/ipandora/core/netem.py', 'src/ipandora/core/faults.py', 'test/testfaults/test_netem_on_docker.py'),
