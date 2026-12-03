@@ -889,3 +889,22 @@ class TestR5:
             cli.run(['no-such-tool-ipandora'])
         assert (_e.value.errno, _e.value.filename) == (errno.ENOENT, 'no-such-tool-ipandora') and _e.value.strerror
         assert type(_e.value.__cause__) is FileNotFoundError
+
+    def test_what_the_exceptions_carry(self, shop):
+        with pytest.raises(cli.CommandFailedError) as _e:
+            cli.run(shop + ['fail'], check=True)
+        _err = _e.value
+        assert _err.cmd == shop + ['fail'] and _err.output == '' and _err.stdout == ''
+        assert _err.stderr.endswith('no such order\n') and _err.returncode == 2
+        with pytest.raises(cli.CommandTimeoutError) as _e:
+            cli.run(shop + ['sleep', '30'], timeout=0.5)
+        assert _e.value.cmd == shop + ['sleep', '30'] and _e.value.timeout == 0.5
+
+    def test_what_is_said_of_an_empty_name(self):
+        _help = cli.Result(['shop', '--help'], 0, 'usage: shop [--json] [--]\n', '')
+        _empty, _dashes, _spaces = cli.offers(_help, '', '--', ' ')
+        assert self._plain(_empty) == ('帮助里列出 ', False, "an empty name ('') is not something a tool offers", 'schema',
+                                       'help lists ')
+        assert _dashes.expr == "an empty name ('--') is not something a tool offers"
+        assert _spaces.expr == "an empty name (' ') is not something a tool offers"
+
