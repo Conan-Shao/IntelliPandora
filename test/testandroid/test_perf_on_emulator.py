@@ -54,6 +54,11 @@ def test_cold_start(android):
     assert_all(perf.no_regression(starts))
 
 
+def test_warm_start(android):
+    starts = perf.warm_start(android, runs=6)
+    assert_all(perf.no_regression(starts))
+
+
 def test_scroll(android):
     assert android(packageName='com.android.settings').wait(timeout=30)
     loaded = bool(os.environ.get('IPANDORA_PERF_LOAD'))
@@ -107,6 +112,9 @@ def test_performance_on_the_device(tmp_path, monkeypatch):
     assert {_r['key'] for _r in _by['test_scroll'].perf} >= {'frame_p90', 'janky_ratio', 'cpu', 'memory'}, \
         _records(_first)
     assert [_c['kind'] for _c in _by['test_cold_start'].checks] == ['gap']
+    # CR33: warm starts had never run on a device -- HOME, then `am start -W` with the process alive
+    _warm = _by['test_warm_start'].perf[0]
+    assert len(_warm['values']) == 5 and all(_v > 0 for _v in _warm['values']), _records(_first)
 
     # 3. accepted: the judgement inventory and the performance baseline written together. The frames'
     # p90 is stable on this emulator; its cold starts often are not (CI, 2026-12-03: 764-1656 ms,
@@ -116,19 +124,22 @@ def test_performance_on_the_device(tmp_path, monkeypatch):
     _scroll = _by['test_scroll']
     assert _scroll.outcome == 'passed' and next(_r for _r in _scroll.perf if _r['key'] == 'frame_p90')['stable'], \
         (_scroll.message, _records(_accepted))
-    _start = _by['test_cold_start']
-    if not _start.perf[0]['stable']:
-        assert _start.outcome == 'failed' and perf.UNSTABLE_MARKER in _start.message, _start.message
-        _noise = next(_f for _f in triage(_accepted).findings if _f.nodeid == _start.nodeid)
-        assert (_noise.category, _noise.check_sources) == ('environment', ['perf']), _noise.reason
-    else:
-        assert _start.outcome == 'passed', _start.message
+    _findings = {_f.nodeid: _f for _f in triage(_accepted).findings}
+    for _name in ('test_cold_start', 'test_warm_start'):
+        _start = _by[_name]
+        if not _start.perf[0]['stable']:
+            assert _start.outcome == 'failed' and perf.UNSTABLE_MARKER in _start.message, _start.message
+            _noise = _findings[_start.nodeid]
+            assert (_noise.category, _noise.check_sources) == ('environment', ['perf']), _noise.reason
+        else:
+            assert _start.outcome == 'passed', _start.message
     inventory.save(_inventory, inventory.updated(None, _accepted))
     _perf = perf.baseline_path()
     perf.save_baseline(_perf, perf.updated_baseline(perf.load_baseline(_perf), _accepted))
     _saved = [_m for _cases in perf.load_baseline(_perf)['devices'].values() for _m in _cases.values()]
     assert any('frame_p90' in _m for _m in _saved)
-    assert any('cold_start' in _m for _m in _saved) == _start.perf[0]['stable']   # noise is not recorded
+    for _name, _key in (('test_cold_start', 'cold_start'), ('test_warm_start', 'warm_start')):
+        assert any(_key in _m for _m in _saved) == _by[_name].perf[0]['stable']      # noise is not recorded
 
     # 4. under load the frames get worse: a regression, to be confirmed (an emulator)
     monkeypatch.setenv('IPANDORA_PERF_LOAD', '1')

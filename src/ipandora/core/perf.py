@@ -43,6 +43,7 @@ What it adds to the numbers:
    performance table), and the raw output of every command is kept as a file.
 """
 import json
+import math
 import os
 import re
 import statistics
@@ -168,16 +169,21 @@ def _shell(device, args: List[str], timeout: float = 60) -> str:
     return str(getattr(_out, 'output', _out) or '')
 
 
-_devices: Dict[str, Dict[str, Any]] = {}
+INFO_ATTR = '_ipandora_perf_device'
 _lock = threading.Lock()
 
 
 def device_info(device) -> Dict[str, Any]:
-    """{'signature', 'emulator'} of the device: what a baseline is kept for. Asked once per device."""
-    _key = str(getattr(device, 'serial', '') or id(device))
+    """
+    {'signature', 'emulator'} of the device: what a baseline is kept for. Asked once per
+    connection and kept on it, not in a table keyed by serial (CR33): a process that serves
+    many runs -- the MCP server -- saw another device under the same serial (`emulator-5554`
+    is every first emulator) and compared it with the first one's baselines.
+    """
     with _lock:
-        if _key in _devices:
-            return _devices[_key]
+        _cached = getattr(device, INFO_ATTR, None)
+    if isinstance(_cached, dict):
+        return _cached
 
     def _prop(name):
         try:
@@ -191,7 +197,10 @@ def device_info(device) -> Dict[str, Any]:
     _info = {'signature': '{}{} / Android {}'.format('emulator ' if _emulator else '', _name, _release or '?'),
              'emulator': _emulator}
     with _lock:
-        _devices[_key] = _info
+        try:
+            setattr(device, INFO_ATTR, _info)
+        except (AttributeError, TypeError):
+            pass                     # a device object that takes no attribute is asked again next time
     return _info
 
 
@@ -321,7 +330,10 @@ class Samples:
 
     def at_most(self, budget: float, label: str = '') -> Check:
         """The median within an absolute budget, in the metric's unit (a ratio for janky_ratio)."""
-        _claim = '{}中位数 <= {}'.format(label or self.name, self._value(budget))
+        # the unit in the subject and a bare number after the operator, so the judgement inventory reads the
+        # bound: with `<= 800 ms` it could not, and a budget tightened to 700 was gated as changed (CR33)
+        _claim = '{}中位数（{}） <= {:g}'.format(label or self.name, '比例' if self.unit == 'ratio' else self.unit,
+                                            float(budget))
         # not `or`: a Check is falsy when it does not hold
         _check = self._blocked(_claim)
         if _check is None:
@@ -335,7 +347,10 @@ def _record(samples: Samples, raw: str = '') -> Samples:
     """The series into the case's evidence, the raw output into a file next to the other artifacts."""
     samples.record.update({
         'key': samples.key, 'name': samples.name, 'unit': samples.unit, 'values': list(samples.values),
-        'median': samples.median, 'low': samples.low, 'high': samples.high, 'spread': samples.spread,
+        'median': samples.median, 'low': samples.low, 'high': samples.high,
+        # an infinite spread (a median of 0 with runs that were not) is unstable all the same; written as
+        # Infinity it made the report's JSON something a strict parser rejects (CR33)
+        'spread': samples.spread if samples.spread is None or math.isfinite(samples.spread) else None,
         'stable': samples.stable, 'device': samples.device.get('signature', ''), 'emulator': samples.emulator})
     if raw:
         _path = _raw_file(samples.key, raw)
@@ -534,7 +549,10 @@ def load_baseline(path: str = '') -> Dict[str, Any]:
     if not os.path.isfile(_path):
         return {'devices': {}}
     with open(_path, 'r', encoding='utf-8') as _f:
-        _data = json.load(_f)
+        try:
+            _data = json.load(_f)
+        except ValueError as exc:
+            raise ValueError('{} is not a performance baseline: {}'.format(_path, exc)) from exc
     if not isinstance(_data, dict) or not isinstance(_data.get('devices'), dict):
         raise ValueError('{} is not a performance baseline'.format(_path))
     return _data
