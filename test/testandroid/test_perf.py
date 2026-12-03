@@ -322,6 +322,18 @@ class TestMeasuring:
             perf.cold_start(PerfDevice(), runs=1, package=PACKAGE)
         with pytest.raises(ValueError, match='warm-up'):
             perf.scenario(PerfDevice(), lambda: None, runs=1, package=PACKAGE)
+        with pytest.raises(ValueError, match=r'runs \(3\) must be more than warmup \(3\)'):
+            perf.cold_start(PerfDevice(), runs=3, warmup=3, package=PACKAGE)
+        with pytest.raises(ValueError, match='warmup at least 1'):
+            perf.warm_start(PerfDevice(), runs=3, warmup=0, package=PACKAGE)
+
+    def test_more_warm_up_runs(self):
+        # CI's emulator, just booted: the first two cold starts were 1165 and 1177 ms, the rest 694-1010
+        PerfDevice.starts = [1165, 1177, 782, 694, 772, 1010, 760]
+        assert perf.cold_start(PerfDevice(), runs=7, warmup=2, package=PACKAGE).values == [782, 694, 772, 1010, 760]
+        _d = PerfDevice()
+        _d.frame_step = 1
+        assert perf.scenario(_d, lambda: None, runs=4, warmup=2, package=PACKAGE).frame_p90.values == [16.0, 17.0]
 
     def test_a_scenario(self):
         _d = PerfDevice()

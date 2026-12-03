@@ -36,7 +36,7 @@ def test_feed_scroll(android):
 | `perf.warm_start(android, runs=7)` | 温启动耗时（ms） | 按 HOME 退到后台，进程还在，`am start -W` 再拉起。系统可能把它记成 HOT |
 | `perf.scenario(android, action, runs=5)` | 场景里的帧、CPU、内存 | 每次执行 `action` 前 `dumpsys gfxinfo <包名> reset`，执行后读帧统计；CPU 是这段时间里 App 进程的 utime + stime 除以时长（一个核的百分比）；内存是执行后的 PSS（MB） |
 
-第一次总是预热，不算样本。`scenario` 返回的对象上每项指标一个属性：`janky_ratio`（卡顿帧比例）、`frame_p50` / `frame_p90` / `frame_p99`（帧耗时，ms）、`cpu`（%）、`memory`（MB）。这一次场景没画出任何帧时，帧指标不出现，用到它会报"not measured"。
+第一次总是预热，不算样本；`warmup=` 可以多预热几次（`runs` 要大于它）。刚开机的设备头几次启动明显慢——框架自己的 CI 上，模拟器开机后 Settings 的前两次冷启动是 1165、1177 ms，之后是 694–1010 ms，只预热一次时离散 39%，判成了"测量不稳定"。`scenario` 返回的对象上每项指标一个属性：`janky_ratio`（卡顿帧比例）、`frame_p50` / `frame_p90` / `frame_p99`（帧耗时，ms）、`cpu`（%）、`memory`（MB）。这一次场景没画出任何帧时，帧指标不出现，用到它会报"not measured"。
 
 同一条用例里量两个场景，用 `prefix=` 分开它们在基准里的名字，`label=` 给判定文字加前缀：
 

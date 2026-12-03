@@ -6,7 +6,7 @@
 App performance on a real device (core/perf.py, docs/design/decisions/20
 phase 1 acceptance), against CI's emulator and the system Settings app:
 
-1. a cold start is measurable, and 7 launches are stable enough to judge;
+1. a cold start is measurable, and 7 counted launches are stable enough to judge;
 2. a scrolled list gives frame statistics;
 3. `--update-baseline` accepts them, judgement and baseline together;
 4. load on the device (busy loops competing with the app for the CPU) makes
@@ -46,7 +46,9 @@ def _scroll(android):
 
 
 def test_cold_start(android):
-    starts = perf.cold_start(android)
+    # the emulator was just booted: its first cold starts of Settings are slower (CI 2026-12-03:
+    # 1165 and 1177 ms, then 694-1010), so three are warm-up
+    starts = perf.cold_start(android, runs=10, warmup=3)
     assert_all(perf.no_regression(starts))
 
 
@@ -93,7 +95,7 @@ def test_performance_on_the_device(tmp_path, monkeypatch):
     _by = {_c.nodeid.split('::')[-1]: _c for _c in _first.cases}
     assert all(_c.outcome == 'passed' for _c in _first.cases), [(_c.nodeid, _c.message) for _c in _first.cases]
     _start = _by['test_cold_start'].perf[0]
-    assert len(_start['values']) == 6 and all(_v > 0 for _v in _start['values']), _records(_first)
+    assert len(_start['values']) == 7 and all(_v > 0 for _v in _start['values']), _records(_first)
     assert _start['stable'], _records(_first)
     assert _start['device'].startswith('emulator ') and _start['emulator'], _start['device']
     assert {_r['key'] for _r in _by['test_scroll'].perf} >= {'frame_p90', 'janky_ratio', 'cpu', 'memory'}, \

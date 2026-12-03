@@ -362,10 +362,15 @@ def _raw_file(key: str, raw: str) -> str:
 
 # -- measurements --------------------------------------------------------------------------------------
 
+def _check_runs(runs: int, warmup: int) -> None:
+    if warmup < 1 or runs <= warmup:
+        raise ValueError('perf: runs ({}) must be more than warmup ({}), and warmup at least 1 -- '
+                         'the first run is always a warm-up'.format(runs, warmup))
+
+
 def _starts(device, key: str, name: str, cold: bool, runs: int, package: str, activity: str,
-            settle: float) -> Samples:
-    if runs < 2:
-        raise ValueError('perf: runs is at least 2 -- the first launch is a warm-up')
+            settle: float, warmup: int = 1) -> Samples:
+    _check_runs(runs, warmup)
     _pkg = _package(package)
     _comp = _component(_pkg, activity) if activity else _launcher(device, _pkg)
     _info = device_info(device)
@@ -384,7 +389,7 @@ def _starts(device, key: str, name: str, cold: bool, runs: int, package: str, ac
             _out = _shell(device, _args)
             _raw.append('$ {}\n{}'.format(' '.join(_args), _out))
             _start = parse_start(_out)
-            if _i > 0:
+            if _i >= warmup:
                 _values.append(_start['total'])
             time.sleep(settle)
     except PerfError:
@@ -401,22 +406,23 @@ def _starts(device, key: str, name: str, cold: bool, runs: int, package: str, ac
 
 
 def cold_start(device, runs: int = RUNS, package: str = '', activity: str = '', key: str = 'cold_start',
-               name: str = '冷启动', settle: float = SETTLE) -> Samples:
+               name: str = '冷启动', settle: float = SETTLE, warmup: int = 1) -> Samples:
     """
     `runs` cold launches of the app (`am start -W -S`: the process killed first), the first a
-    warm-up; the launch times in ms. `package` defaults to the case's app, `activity` to its
+    warm-up (the first `warmup`: a device just booted is slower for its first few launches);
+    the launch times in ms. `package` defaults to the case's app, `activity` to its
     launcher activity. The app is left running.
     """
-    return _starts(device, key, name, True, runs, package, activity, settle)
+    return _starts(device, key, name, True, runs, package, activity, settle, warmup)
 
 
 def warm_start(device, runs: int = RUNS, package: str = '', activity: str = '', key: str = 'warm_start',
-               name: str = '温启动', settle: float = SETTLE) -> Samples:
+               name: str = '温启动', settle: float = SETTLE, warmup: int = 1) -> Samples:
     """
     `runs` warm launches: the app sent to the background (HOME) and started again with its
     process alive. The first is a warm-up. A system may report these as HOT.
     """
-    return _starts(device, key, name, False, runs, package, activity, settle)
+    return _starts(device, key, name, False, runs, package, activity, settle, warmup)
 
 
 def _pid(device, package: str) -> str:
@@ -455,7 +461,7 @@ class Scenario:
 
 
 def scenario(device, action: Callable[[], Any], runs: int = SCENARIO_RUNS, package: str = '',
-             prefix: str = '', label: str = '') -> Scenario:
+             prefix: str = '', label: str = '', warmup: int = 1) -> Scenario:
     """
     Run `action` `runs` times (the first a warm-up) and measure each run: its frames
     (`dumpsys gfxinfo`, reset before), the app's CPU over it (/proc, utime + stime over the
@@ -464,8 +470,7 @@ def scenario(device, action: Callable[[], Any], runs: int = SCENARIO_RUNS, packa
     the app gave no data for (no frame rendered) is left out. `prefix` keeps two scenarios
     of one case apart in the baseline; `label` prefixes their names.
     """
-    if runs < 2:
-        raise ValueError('perf: runs is at least 2 -- the first run is a warm-up')
+    _check_runs(runs, warmup)
     _pkg = _package(package)
     _info = device_info(device)
     _hz_ = _hz(device)
@@ -481,7 +486,7 @@ def scenario(device, action: Callable[[], Any], runs: int = SCENARIO_RUNS, packa
         _mem_out = _shell(device, ['dumpsys', 'meminfo', _pkg], timeout=30)
         _raw.append('# run {}\n$ dumpsys gfxinfo {}\n{}\n$ dumpsys meminfo {}\n{}'.format(
             _i + 1, _pkg, _frames_out, _pkg, _mem_out))
-        if _i == 0:
+        if _i < warmup:
             continue
         _run = dict(parse_frames(_frames_out))
         if _c0 is not None and _c1 is not None and _t1 > _t0 and _pid_ == _pid(device, _pkg):
