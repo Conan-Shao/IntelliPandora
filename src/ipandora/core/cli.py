@@ -605,6 +605,26 @@ COMMANDS_HEADING = re.compile(r'^\s*(?:available\s+|positional\s+)?(?:sub)?comma
 COMMAND_LINE = re.compile(r'^(?P<indent>[ \t]+)(?P<names>[a-z][\w-]*(?:,\s*[a-z][\w-]*)*)(?:[ \t]{2,}\S.*)?$')
 
 
+def _option_lines(text: str) -> List[str]:
+    """
+    The lines of a help that list options: the usage, with its indented continuation, and the
+    lines that start with an option. Not the prose -- `pip install --help` mentions `--hash`, an
+    option of requirements files, not of pip install; read from the prose it was an option of the
+    tool, and its rewording a "taken away" (CR41). On git, pip, json.tool, venv, ls, curl and tar
+    nothing else is lost.
+    """
+    _out, _usage = [], False
+    for _line in text.splitlines():
+        _stripped = _line.strip()
+        if re.match(r'(?i)usage:', _stripped):
+            _usage = True
+        elif _usage and (not _stripped or not _line[:1].isspace()):
+            _usage = False
+        if _usage or _stripped.startswith('-'):
+            _out.append(_line)
+    return _out
+
+
 def program_of(result: Any) -> str:
     """The program a result ran: `git` for git, `pip` for `python -m pip`."""
     _args = getattr(result, 'args', None) or []
@@ -620,7 +640,8 @@ def program_of(result: Any) -> str:
 def surface(result: Any, name: str = None):
     """
     What the tool's help offers, as a contract.Surface for `contract.no_breaking_change()`
-    (docs/design/decisions/27): every long option (`--json`; git's `--[no-]all` as both), every
+    (docs/design/decisions/27): every long option of its usage and option lines (`--json`; git's
+    `--[no-]all` as both), every
     subcommand of a group of choices (argparse's `{list,show}`), and every name listed under a
     `Commands:` heading (click, cobra, pip). Only what can be read without guessing at the help's
     layout: short options and subcommands written any other way are not part of it -- a missing
@@ -630,8 +651,9 @@ def surface(result: Any, name: str = None):
     _help = '\n'.join(_text(_s) for _s in (seen(result, 'stdout'), seen(result, 'stderr')) if _s is not MISSING)
     _help = re.sub(r'--\[no-\]([\w-]+)', r'--\1 --no-\1', _help)
     _surface = contract.Surface(kind='cli', name=name or program_of(result))
-    for _option in LONG_OPTION.findall(_help):
-        _surface.items['option ' + _option] = {}
+    for _line in _option_lines(_help):
+        for _option in LONG_OPTION.findall(_line):
+            _surface.items['option ' + _option] = {}
     for _group in CHOICES.findall(_help):
         for _command in _group.split(','):
             _surface.items['command ' + _command] = {}
