@@ -48,7 +48,7 @@ def test_add_to_cart(page):
 
 ## 缓存
 
-默认 `cache='cold'`：每次加载都不用 HTTP 缓存，量的是第一次来的用户看到的速度。用的仍是用例的页面，cookie 和登录态都在；量完缓存恢复。这一项通过 Chrome DevTools Protocol 实现，**只有 Chromium 能用**；Firefox、WebKit 上要写 `cache='warm'`，否则会直接报错说明。
+默认 `cache='cold'`：每次加载都不用 HTTP 缓存，也绕过 Service Worker（它有自己的缓存，离线优先的站点、PWA 都靠它），量的是第一次来的用户看到的速度。用的仍是用例的页面，cookie 和登录态都在；量完缓存恢复。这一项通过 Chrome DevTools Protocol 实现，**只有 Chromium 能用**；Firefox、WebKit 上要写 `cache='warm'`，否则会直接报错说明。
 
 `cache='warm'`：缓存照常，预热的那一次把它装满，量的是回头客看到的速度。
 

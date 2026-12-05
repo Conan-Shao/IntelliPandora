@@ -46,7 +46,8 @@ class TestInTheRun:
         _html = to_html(build(_first))
         assert '累积布局偏移（CLS）' in _html and '浏览器性能条目的原始数据' in _html
         _cls = next(_r for _r in _case.perf if _r['key'] == 'cls')
-        assert '{:.3f}'.format(_cls['median']) in _html                   # a score, not "0.1 score"
+        # the table's cell, median (lowest–highest), as a score: the number alone is in the judgement's text too
+        assert '{:.3f}（{:.3f}–{:.3f}）'.format(_cls['median'], _cls['low'], _cls['high']) in _html
         # accepted: the next run judges the transfer against it
         _path = str(tmp_path / 'perf_baseline.json')
         perf.save_baseline(_path, perf.updated_baseline({}, _first))

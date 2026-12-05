@@ -37,8 +37,15 @@ BUSY_CLICK = 120
 BUSY_AFTER_PAINT = 150
 """Milliseconds of a task started after the first paint: 100 ms of it past the long-task line."""
 
+BUSY_BEFORE_PAINT = 120
+"""Milliseconds of a script in the head, before anything is painted: not blocking time, which counts after FCP."""
+
+LATE_BLOCK = 300
+"""Milliseconds after load that a block larger than anything before it appears: the last LCP candidate."""
+
 SHOP = '''<!doctype html><html><head><meta charset="utf-8"><title>Shop</title>
-<link rel="stylesheet" href="s.css"></head><body>
+<link rel="stylesheet" href="s.css">
+<script>const t0 = performance.now(); while (performance.now() - t0 < {before}) {{}}</script></head><body>
 <h1>Shop</h1><p id="p">Hero image and three items</p>
 <button id="add" onclick="const t = performance.now(); while (performance.now() - t < {click}) {{}}; this.textContent = 'Added'">Add</button>
 <button id="quick" onclick="this.dataset.n = (+this.dataset.n || 0) + 1">Quick</button>
@@ -52,7 +59,23 @@ SHOP = '''<!doctype html><html><head><meta charset="utf-8"><title>Shop</title>
     const d = document.createElement('div'); d.style.height = '150px'; d.textContent = 'Sale';
     document.body.insertBefore(d, document.body.firstChild);
   }}, 100));
-</script></body></html>'''.format(click=BUSY_CLICK, busy=BUSY_AFTER_PAINT)
+  // later, at the end of the page (nothing moves): a block larger than everything before it
+  addEventListener('load', () => setTimeout(() => {{
+    const p = document.createElement('p'); p.style.font = '40px sans-serif';
+    p.textContent = 'Winter sale on every tea and every cup in the shop, this week only. '.repeat(3);
+    document.body.appendChild(p);
+  }}, {late}));
+</script></body></html>'''.format(click=BUSY_CLICK, busy=BUSY_AFTER_PAINT, before=BUSY_BEFORE_PAINT, late=LATE_BLOCK)
+
+OFFLINE = '''<!doctype html><html><head><meta charset="utf-8"><title>Offline first</title>
+<link rel="stylesheet" href="s.css"></head><body><h1>Offline-first shop</h1>
+<script>navigator.serviceWorker.register('sw.js')</script></body></html>'''
+
+WORKER = '''
+self.addEventListener('install', (e) => {{ self.skipWaiting(); e.waitUntil(caches.open('v1').then((c) => c.addAll(['s.css']))); }});
+self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()));
+self.addEventListener('fetch', (e) => e.respondWith(caches.match(e.request).then((r) => r || fetch(e.request))));
+'''.replace('{{', '{').replace('}}', '}')
 
 CSS = 'body { font: 16px sans-serif; margin: 2em }\n' * 300          # 13 KB
 
@@ -75,6 +98,8 @@ def site(tmp_path_factory):
     (_root / 'shop.html').write_text(SHOP, encoding='utf-8')
     (_root / 'other.html').write_text('<!doctype html><title>Other</title><h1>Other</h1>', encoding='utf-8')
     (_root / 's.css').write_text(CSS, encoding='utf-8')
+    (_root / 'offline.html').write_text(OFFLINE, encoding='utf-8')
+    (_root / 'sw.js').write_text(WORKER, encoding='utf-8')
     (_root / 'empty.html').write_text('<!doctype html><title>Empty</title><body></body>', encoding='utf-8')
 
     class _Quiet(SimpleHTTPRequestHandler):
@@ -130,8 +155,11 @@ class TestPageLoad:
         assert sorted(_load.series) == ['cls', 'fcp', 'lcp', 'load', 'tbt', 'transfer', 'ttfb']
         for _s in _load.series.values():
             assert _s.n == 3 and not _s.unavailable, _s.key                   # the first load is a warm-up
-        # the task after the first paint: 150 ms, 100 of it past the line (timers are coarse: a few ms)
-        assert 80 <= _load.tbt.median <= 160, _load.tbt.values
+        # the task after the first paint: 150 ms, 100 of it past the line (timers are coarse: a few ms);
+        # the head script's 120 ms come before anything is painted and are not counted (with them: ~170)
+        assert 80 <= _load.tbt.median <= 140, _load.tbt.values
+        # the largest contentful paint is the last candidate: the block that comes 300 ms after load
+        assert _load.lcp.median >= _load.fcp.median + LATE_BLOCK - 50, (_load.fcp.values, _load.lcp.values)
         # a banner 150 px high pushed in above everything: a shift, the same every time
         assert _load.cls.median > 0.01 and _load.cls.spread == 0
         assert _load.ttfb.median <= _load.fcp.median <= _load.lcp.median
@@ -158,6 +186,18 @@ class TestPageLoad:
         _warm = perf.page_load(tab, site + '/shop.html', runs=3, cache='warm', prefix='warm_')
         assert _warm.transfer.median < _cold.transfer.median - len(CSS) / 1024.0 / 2
         assert _warm.lcp.key == 'warm_lcp'
+
+    def test_cold_is_cold_behind_a_service_worker_too(self, site, tab, case):
+        # the worker keeps the stylesheet in a cache of its own, which the HTTP cache setting does not reach:
+        # cold, each load transferred half a kilobyte (CR39)
+        tab.goto(site + '/offline.html')
+        tab.wait_for_function('navigator.serviceWorker.controller !== null', timeout=10000)
+        _cold = perf.page_load(tab, site + '/offline.html', runs=3)
+        assert all(_v >= len(CSS) / 1024.0 for _v in _cold.transfer.values), _cold.transfer.values
+        # and the worker is in use again afterwards
+        tab.goto(site + '/offline.html')
+        _css = tab.evaluate("performance.getEntriesByType('resource').filter(r => r.name.endsWith('s.css'))[0]")
+        assert _css['transferSize'] < len(CSS) / 2
 
     def test_the_cache_is_turned_back_on(self, site, tab, case):
         perf.page_load(tab, site + '/shop.html', runs=2)

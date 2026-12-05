@@ -228,18 +228,18 @@ def load_values(reading: Dict[str, Any]) -> Dict[str, float]:
 
 def interaction_values(reading: Dict[str, Any]) -> Dict[str, float]:
     """
-    The metrics of one interaction: its latency -- the longest event of the longest interaction,
-    as INP counts it -- and the long tasks in it. Input events but no entry: faster than the browser
-    reports, counted as EVENT_THRESHOLD ms. No input event at all: no latency.
+    The metrics of one interaction: its latency -- the longest event that belongs to an
+    interaction (it has an interactionId), which is what INP takes from one action -- and the long
+    tasks in it. Input events but no entry: faster than the browser reports, counted as
+    EVENT_THRESHOLD ms. No input event at all: no latency. (The events were grouped by interaction
+    first; the longest of the longest is the longest, and the grouping changed nothing: CR39.)
     """
     _out: Dict[str, float] = {}
     _supported = reading.get('supported') or []
-    _longest: Dict[Any, float] = {}
-    for _id, _duration, _ in reading.get('events') or ():
-        _longest[_id] = max(_longest.get(_id, 0.0), float(_duration))
+    _durations = [float(_duration) for _, _duration, _ in reading.get('events') or ()]
     if 'event' in _supported:
-        if _longest:
-            _out['inp'] = max(max(_longest.values()), float(EVENT_THRESHOLD))
+        if _durations:
+            _out['inp'] = max(max(_durations), float(EVENT_THRESHOLD))
         elif reading.get('inputs'):
             _out['inp'] = float(EVENT_THRESHOLD)
     if 'longtask' in _supported:
@@ -299,8 +299,9 @@ def page_load(page, url: str = '', runs: Optional[int] = None, cache: str = 'col
     (the load event's end) and `.transfer` (KB over the network: the document and its resources;
     a cross-origin resource that does not send Timing-Allow-Origin counts as 0).
 
-    `cache='cold'`: the HTTP cache is off for these loads (through the Chrome DevTools Protocol,
-    so Chromium only) -- the cookies, storage and login of the page stay. `cache='warm'`: the
+    `cache='cold'`: the HTTP cache is off for these loads and service workers are bypassed
+    (through the Chrome DevTools Protocol, so Chromium only) -- the cookies, storage and login
+    of the page stay. `cache='warm'`: the
     cache stays on, and the warm-up fills it. The page is left on `url`.
     """
     perf = _perf()
@@ -321,6 +322,9 @@ def page_load(page, url: str = '', runs: Optional[int] = None, cache: str = 'col
         _cdp = page.context.new_cdp_session(page)
         _cdp.send('Network.enable')
         _cdp.send('Network.setCacheDisabled', {'cacheDisabled': True})
+        # a service worker answers from a cache of its own, which the HTTP cache setting does not reach:
+        # an offline-first site loaded "cold" transferred 0.5 KB a load, its stylesheet alone being 68 (CR39)
+        _cdp.send('Network.setBypassServiceWorker', {'bypass': True})
     _values: Dict[str, List[float]] = {}
     _raw: List[Dict[str, Any]] = []
     _supported: List[str] = []
@@ -349,7 +353,10 @@ def page_load(page, url: str = '', runs: Optional[int] = None, cache: str = 'col
     finally:
         if _cdp is not None:
             try:
+                # detaching ends the session's overrides as well (CR39: the mutant that skips these
+                # two lines survives); said here all the same, so what is turned back on is written down
                 _cdp.send('Network.setCacheDisabled', {'cacheDisabled': False})
+                _cdp.send('Network.setBypassServiceWorker', {'bypass': False})
                 _cdp.detach()
             except Exception as exc:  # noqa: BLE001 -- a page closed by the case takes its session with it
                 logger.debug('perf: the cache of a page that is gone is not turned back on: %s', exc)
