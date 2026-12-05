@@ -675,3 +675,52 @@ class TestWhatCR38Found:
         assert str(_again) == 'MCP 服务已经不在了：它在更早的一次调用中就已经断开'
         assert classify('t::c', 'failed', raised(_again)).category == Category.ENVIRONMENT
 
+
+class TestWhatIsRaisedInsideTheBlock:
+    """
+    What a test raises inside `with mcptest.connect(...)` comes out as itself. It came out of the
+    SDK's task group wrapped in an exception group: a failed judgement read "+-----" in the report,
+    and pytest.skip() was an error (found while building contract baselines, decision 27).
+    """
+
+    def test_a_failed_judgement(self):
+        with pytest.raises(AssertionError) as _raised:
+            with mcptest.connect(SHOP, timeout=20) as _server:
+                assert_all(mcptest.tool_ok(_server.call_tool('echo', {'text': 'x'})),
+                           mcptest.text(_server.call_tool('echo', {'text': 'x'})) == 'y')
+        assert type(_raised.value) is AssertionError and '[FAIL]' in str(_raised.value)
+
+    def test_a_skip(self):
+        # pytest takes a group of skips for a skip, so pytest.raises cannot tell: the type itself is asserted
+        _raised = None
+        try:
+            with mcptest.connect(SHOP, timeout=20):
+                pytest.skip('no data for this case')
+        except BaseException as exc:  # noqa: BLE001 -- whatever comes out is what is checked
+            _raised = exc
+        assert type(_raised) is pytest.skip.Exception, repr(_raised)
+
+    def test_in_a_run_the_report_has_the_judgement(self, tmp_path):
+        from ipandora.core.runner import run
+        _suite = tmp_path / 'suite'
+        _suite.mkdir()
+        (_suite / 'test_shop.py').write_text(textwrap.dedent('''
+            import pytest
+            from ipandora.core import mcptest
+            from ipandora.core.assertion import assert_all
+
+            SHOP = {shop!r}
+
+            def test_inside():
+                with mcptest.connect(SHOP, timeout=20) as shop:
+                    assert_all(mcptest.text(shop.call_tool('echo', {{'text': 'x'}})) == 'y')
+
+            def test_skipped_inside():
+                with mcptest.connect(SHOP, timeout=20):
+                    pytest.skip('no data')
+        ''').format(shop=SHOP), encoding='utf-8')
+        _result = run(str(_suite), persist=False, quiet=True, baseline='')
+        _by = {_c.nodeid.split('::')[-1]: _c for _c in _result.cases}
+        assert _by['test_inside'].outcome == 'failed' and '[FAIL]' in _by['test_inside'].message
+        assert _by['test_skipped_inside'].outcome == 'skipped'
+

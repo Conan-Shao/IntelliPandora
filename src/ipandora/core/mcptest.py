@@ -405,6 +405,13 @@ class Session:
         return error
 
 
+def _holds(error: BaseException, wanted: BaseException) -> bool:
+    """`wanted` is `error`, or inside it: an exception group, however nested."""
+    if error is wanted:
+        return True
+    return any(_holds(_e, wanted) for _e in getattr(error, 'exceptions', None) or ())
+
+
 def _unwrapped(error: BaseException) -> BaseException:
     """The one error inside an exception group of one: a task group reports a single failure that way."""
     while isinstance(error, BaseException) and getattr(error, 'exceptions', None) and len(error.exceptions) == 1:
@@ -463,6 +470,7 @@ def connect(server, *, timeout: Optional[float] = DEFAULT_TIMEOUT, env: Optional
         _transport = server
 
     _recording = Recording(_transport, _target, _mask)
+    _raised_inside: List[BaseException] = []
     _reachable_by = 'process' if _started else ('url' if isinstance(server, str) else 'transport')
     _where = {'server': _target}
     if _started and env:
@@ -529,8 +537,19 @@ def connect(server, *, timeout: Optional[float] = DEFAULT_TIMEOUT, env: Optional
             _ended('OK', session=_session)
             try:
                 yield _session
+            except BaseException as exc:
+                _raised_inside.append(exc)
+                raise
             finally:
                 _closing(_session)
+    except BaseException as exc:
+        # What the test raised inside the `with` -- a failed judgement, pytest.skip(), require() -- came
+        # out of the SDK's task group wrapped in an exception group: the report read "+-----" for the
+        # failed judgements, and a skip was an error (found with decision 27). Raised again as itself.
+        if _raised_inside and exc is not _raised_inside[0] and _holds(exc, _raised_inside[0]):
+            _own = _raised_inside[0]
+            raise _own.with_traceback(_own.__traceback__) from _own.__cause__
+        raise
     finally:
         if _errlog is not None:
             _errlog.close()
@@ -627,6 +646,69 @@ def _listed(listing: Any):
     if isinstance(listing, (list, tuple)):
         return 'tool', {str(getattr(_i, 'name', '')): _i for _i in listing}
     return '', None
+
+
+PAGES = 100
+"""Pages of one listing read at most: a server whose cursor never ends does not hang the case."""
+
+
+def _all_pages(method, attr: str):
+    _items, _cursor = [], None
+    for _ in range(PAGES):
+        _result = method(cursor=_cursor) if _cursor else method()
+        _items += list(getattr(_result, attr, None) or [])
+        _cursor = getattr(_result, 'next_cursor', None)
+        if not _cursor:
+            return _items, ''
+    return _items, 'more than {} pages of {}'.format(PAGES, attr)
+
+
+def _dump(item) -> Dict[str, Any]:
+    return item.model_dump(exclude_none=True, by_alias=True) if hasattr(item, 'model_dump') else dict(item)
+
+
+def surface(server, name: str = None):
+    """
+    Everything the server offers, as a contract.Surface for `contract.no_breaking_change()`
+    (docs/design/decisions/27): its tools with their input and output schemas, its prompts and
+    their arguments, its resources and resource templates -- each list the server declares in
+    its capabilities, every page of it. `name` keys the baseline; by default the name the server
+    gives itself when it starts (`serverInfo.name`).
+    """
+    from ipandora.core import contract
+    _client = getattr(server, 'client', server)
+    _info = getattr(_client, 'server_info', None)
+    _caps = getattr(_client, 'server_capabilities', None)
+    _surface = contract.Surface(kind='mcp', name=name or getattr(_info, 'name', '') or 'server')
+    _lists = (('tools', 'tools', 'list_tools'), ('prompts', 'prompts', 'list_prompts'),
+              ('resources', 'resources', 'list_resources'),
+              ('resources', 'resource_templates', 'list_resource_templates'))
+    for _capability, _attr, _method in _lists:
+        if _caps is not None and getattr(_caps, _capability, None) is None:
+            continue                                  # not offered: not part of the surface, not a gap
+        _items, _note = _all_pages(getattr(server, _method), _attr)
+        if _note:
+            _surface.notes.append(_note)
+        for _item in _items:
+            _d = _dump(_item)
+            if _attr == 'tools':
+                _entry = {'description': _d.get('description', ''), 'input': _d.get('inputSchema') or {}}
+                if _d.get('outputSchema'):
+                    _entry['output'] = _d['outputSchema']
+                _surface.items['tool ' + _d.get('name', '')] = _entry
+            elif _attr == 'prompts':
+                _surface.items['prompt ' + _d.get('name', '')] = {
+                    'description': _d.get('description', ''),
+                    'arguments': {_a.get('name', ''): {'required': bool(_a.get('required')),
+                                                       'description': _a.get('description', '')}
+                                  for _a in _d.get('arguments') or []}}
+            elif _attr == 'resources':
+                _surface.items['resource ' + str(_d.get('uri', ''))] = {
+                    'description': _d.get('description', ''), 'mime': _d.get('mimeType', '')}
+            else:
+                _surface.items['template ' + str(_d.get('uriTemplate', ''))] = {
+                    'description': _d.get('description', ''), 'mime': _d.get('mimeType', '')}
+    return _surface
 
 
 def offers(listing: Any, *names: str) -> List[Check]:

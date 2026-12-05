@@ -144,6 +144,8 @@ def test_orders_command_surface():
 
 输出的结构同理：给机器读的输出（`--json`）用 `schema_conforms` 判断，字段没了是契约变更。
 
+**整个命令面**：`contract.no_breaking_change(cli.surface(cli.run(['shop', '--help'])))` 把帮助里的全部长选项和子命令记成基准，之后少了任何一个都判定不成立，不用逐个写下来。见 [契约基准](contract.md)。
+
 ## 报告里看到什么
 
 每条命令是报告"请求"一节里的一行，和 HTTP 请求排在一起：`CLI`、命令行、`exit 0` / `exit 2` / `signal SIGSEGV` / `timeout`、耗时。展开是工作目录和时限、标准输入（有的话）、标准输出、标准错误。失败的命令默认展开。

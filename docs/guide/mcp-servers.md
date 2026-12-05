@@ -101,6 +101,8 @@ def test_what_agents_rely_on():
 
 这些判定进[判定清单](judgements.md)：有人删掉一条 `accepts`，会作为"判定被移除"报出来。
 
+**整个能力面**：`contract.no_breaking_change(mcptest.surface(server))` 把全部工具、参数和结果的 schema、提示词、资源记成基准，之后的每一处破坏性变化（工具没了、新增必填参数、枚举收窄、结果字段没了……）都判定不成立，包括没有哪条用例写到的。见 [契约基准](contract.md)。
+
 ## 没有应答，还是答错了
 
 | 发生了什么 | 用例里抛出的 | 归因 |

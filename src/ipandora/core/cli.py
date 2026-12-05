@@ -597,6 +597,61 @@ def offers(result: Any, *names: str) -> List[Check]:
     return _checks
 
 
+LONG_OPTION = re.compile(r'(?<![\w-])(--[A-Za-z](?:[\w-]*\w)?)(?![\w-])')
+"""A long option, whole: not `--no-` where help wrapped `--no-indent` across two lines."""
+CHOICES = re.compile(r'\{([\w-]+(?:,[\w-]+)+)\}')
+COMMANDS_HEADING = re.compile(r'^\s*(?:available\s+|positional\s+)?(?:sub)?commands?(?:\s+arguments)?\s*:?\s*$',
+                              re.IGNORECASE)
+COMMAND_LINE = re.compile(r'^(?P<indent>[ \t]+)(?P<names>[a-z][\w-]*(?:,\s*[a-z][\w-]*)*)(?:[ \t]{2,}\S.*)?$')
+
+
+def program_of(result: Any) -> str:
+    """The program a result ran: `git` for git, `pip` for `python -m pip`."""
+    _args = getattr(result, 'args', None) or []
+    _args = _args.split() if isinstance(_args, str) else [str(_a) for _a in _args]
+    if not _args:
+        return 'tool'
+    _first = os.path.basename(_args[0])
+    if _first.lower().startswith('python') and '-m' in _args[1:-1]:
+        return _args[_args.index('-m', 1) + 1]
+    return _first or 'tool'
+
+
+def surface(result: Any, name: str = None):
+    """
+    What the tool's help offers, as a contract.Surface for `contract.no_breaking_change()`
+    (docs/design/decisions/27): every long option (`--json`; git's `--[no-]all` as both), every
+    subcommand of a group of choices (argparse's `{list,show}`), and every name listed under a
+    `Commands:` heading (click, cobra, pip). Only what can be read without guessing at the help's
+    layout: short options and subcommands written any other way are not part of it -- a missing
+    one would be a false "taken away". `name` keys the baseline; by default the program's name.
+    """
+    from ipandora.core import contract
+    _help = '\n'.join(_text(_s) for _s in (seen(result, 'stdout'), seen(result, 'stderr')) if _s is not MISSING)
+    _help = re.sub(r'--\[no-\]([\w-]+)', r'--\1 --no-\1', _help)
+    _surface = contract.Surface(kind='cli', name=name or program_of(result))
+    for _option in LONG_OPTION.findall(_help):
+        _surface.items['option ' + _option] = {}
+    for _group in CHOICES.findall(_help):
+        for _command in _group.split(','):
+            _surface.items['command ' + _command] = {}
+    _lines = _help.splitlines()
+    for _i, _line in enumerate(_lines):
+        if not COMMANDS_HEADING.match(_line):
+            continue
+        for _entry in _lines[_i + 1:]:
+            if not _entry.strip():
+                break
+            _m = COMMAND_LINE.match(_entry)
+            if not _m:
+                break
+            for _command in re.split(r',\s*', _m.group('names')):
+                _surface.items['command ' + _command] = {}
+    if not _surface.items:
+        _surface.notes.append('the help offers no long option and no subcommand this can read')
+    return _surface
+
+
 def _listed(name: str, text: str) -> bool:
     _n = re.escape(name)
     if name.startswith('-'):

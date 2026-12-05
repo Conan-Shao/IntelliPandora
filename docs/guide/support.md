@@ -28,6 +28,7 @@
 | gRPC（同步调用） | 已验证 | 见 [gRPC 接口](grpc.md)。`grpc.aio` 不支持 |
 | Kafka | 已验证 | CI 起真实的 broker。见 [Kafka 消息](kafka.md) |
 | 命令行工具（CLI） | 已验证 | 被测对象是公开的命令（git、python）和一个测试用的脚本。见 [命令行工具](cli.md)。交互式命令（要伪终端的）不支持；Windows 未验证 |
+| 契约基准（MCP 的能力面、CLI 的命令面） | 已验证 | MCP：用官方 SDK 写的服务的两个版本，逐项核对每一类变化的归类。CLI：git、pip、json.tool 的真实帮助和构造的帮助。见 [契约基准](contract.md)。CLI 只读长选项和两种写法的子命令 |
 | MCP 服务（作为被测对象） | 已验证 | stdio 和 Streamable HTTP 两种连接方式；被测对象是用官方 SDK 写的服务和框架自己的 `ipandora mcp`。见 [MCP 服务](mcp-servers.md)。官方的参考服务（npm 包）没有验收过；需要 SDK 2.x。框架自己作为 MCP 服务供 agent 调用是另一回事，见 [接入 agent](agents.md) |
 | 其他消息队列、数据库协议 | 不支持 | 用例里可以直接用对应的客户端库，判定和报告照常工作，但请求不会自动进证据 |
 
