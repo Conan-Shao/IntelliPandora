@@ -69,14 +69,42 @@ def against(report: ReportData, previous: Dict[str, Any], source: str) -> Dict[s
             (_still if _was in _FAILING else _newly).append(_case.nodeid)
         elif _was in _FAILING and _case.status == Status.PASS:
             _recovered.append(_case.nodeid)
+    _perf = previous_perf(report, previous)
     return {'source': source,
             'run_id': str(previous.get('run_id', '')),
+            'perf_compared': _perf,
             'generated': str(previous.get('generated', '')),
             'selector': str(previous.get('selector', '')),
             'env': str(previous.get('env', '')),
             'newly_failing': _newly,
             'still_failing': _still,
             'recovered': _recovered}
+
+
+def previous_perf(report: ReportData, previous: Dict[str, Any]) -> int:
+    """
+    Each performance series (core/perf.py) of this run gets the median the previous run measured for
+    the same case, metric and device -- `previous`, and whether that series was stable -- for the
+    report's "上次" column (docs/design/decisions/20 §7). A series measured on another device, or
+    not at all, gets none: two devices' figures do not compare. Returns how many series got one.
+    """
+    _before = {}
+    for _c in previous.get('cases', []):
+        if not isinstance(_c, dict):
+            continue
+        for _r in _c.get('perf') or []:
+            if isinstance(_r, dict) and isinstance(_r.get('median'), (int, float)):
+                _before[(str(_c.get('nodeid') or _c.get('name')), _r.get('key'), _r.get('device'))] = _r
+    _n = 0
+    for _case in report.cases:
+        for _r in getattr(_case, 'perf', None) or []:
+            _was = _before.get((_case.nodeid, _r.get('key'), _r.get('device')))
+            if _was is None:
+                continue
+            _r['previous'] = _was['median']
+            _r['previous_stable'] = bool(_was.get('stable'))
+            _n += 1
+    return _n
 
 
 def cached(report: ReportData, directory: str = None) -> Optional[Dict[str, Any]]:
