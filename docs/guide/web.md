@@ -36,7 +36,9 @@ def test_pay(page: Page):
   - alert: Payment service unavailable
   ```
 
-  口令框、卡号框、验证码框（`type=password`，或 `autocomplete` 是 `current-password` / `new-password` / `cc-*` / `one-time-code`）里的值在快照里被替换掉。注意快照会把输入框的值原样写出来：**用普通文本框自己实现的口令输入认不出来**，页面要用标准写法。
+  快照会把输入框的值原样写出来，所以敏感输入框的值要替换掉。按两样认：类型（`type=password`），以及名字——`name`、`id`、`autocomplete` 里有 `password`、`pwd`、`secret`、`token`、`otp`、`cvv`、`cvc`、`card-number`、`pin` 等字样的输入框和文本域。按名字认是因为"显示口令"之后口令框的类型就是 `text` 了。**两样都认不出来的敏感输入框（比如 `name="field7"` 的口令框）不会被替换**：给它一个说得出用途的名字。
+
+  页面上开着 `alert()` / `confirm()` 时取不到快照（对话框开着，页面不执行脚本），那一行会写明；这时看截图和 trace。
 - **选择器失效还是元素真没了。** 选择器找不到元素时，框架不会一律算成用例的问题：
   - 用例通过时，会记住每个选择器指向的是什么元素（角色和无障碍名称，例如 `button "付款"`）。
   - 下次找不到时，在页面上按这个角色和名称再找一次。
