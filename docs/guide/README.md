@@ -20,7 +20,7 @@
 | Android App 自动化（uiautomator2） | [Android 自动化](android.md) |
 | iOS App 自动化（Appium XCUITest） | [iOS 自动化](ios.md) |
 | App 性能：冷 / 温启动、帧耗时与卡顿、CPU、内存，按设备存基准，退化写成判定（Android；iOS 用 Instruments） | [App 性能](performance.md) |
-| Web 性能：页面加载的 LCP、CLS、TTFB、FCP、TBT、传输量，交互的 INP，规则和基准与 App 性能相同 | [Web 性能](web-performance.md) |
+| Web 性能：页面加载的 LCP、CLS、TTFB、FCP、TBT、传输量，交互的 INP，规则和基准与 App 性能相同；可以限速（CPU、网络） | [Web 性能](web-performance.md) |
 | 在真机上跑：设备上的设置、iOS 签名和隧道、真机上取不到的证据、多台设备、云真机、常见报错 | [在真机上跑](devices.md) |
 | 截图和基准图比对 | [图像判定](visual.md) |
 | `conf/` 目录、按环境叠加、测试数据 | [配置、环境与测试数据](config.md) |
