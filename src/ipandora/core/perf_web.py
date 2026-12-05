@@ -31,10 +31,12 @@ Every read of the page is a locator call with a time limit: a page with a
 JavaScript dialog left open answers nothing, and an unlimited call waited
 for ever (CR38).
 """
+import contextlib
 import json
 import os
 import platform
-from typing import Any, Callable, Dict, List, Optional
+from dataclasses import dataclass
+from typing import Any, Callable, Dict, List, Optional, Union
 
 from ipandora.utils.log import logger
 
@@ -142,6 +144,116 @@ READ_INTERACTION = '''() => new Promise((resolve) => {
              inputs: kept.inputs, t0: kept.t0});
   }, 0)));
 })'''
+
+
+@dataclass(frozen=True)
+class Throttle:
+    """
+    A slower machine and network for a measurement (decision 25, phase 2), through the Chrome
+    DevTools Protocol, so Chromium only. `cpu`: how many times slower the page's main thread runs
+    (1 is the machine's own speed); `latency`: milliseconds added to each request; `download` and
+    `upload`: kilobits per second, 0 for no limit.
+
+    The CPU is slowed relative to the machine the browser runs on: 4x on a fast CI machine and 4x
+    on a laptop are not the same speed. That is why the machine stays in the signature.
+    """
+    cpu: float = 1.0
+    latency: float = 0.0
+    download: float = 0.0
+    upload: float = 0.0
+
+    def __post_init__(self):
+        if self.cpu < 1:
+            raise ValueError('perf: Throttle(cpu=) is how many times slower, 1 or more')
+        if min(self.latency, self.download, self.upload) < 0:
+            raise ValueError('perf: Throttle latency, download and upload are 0 or more (0: no limit)')
+        if self.cpu == 1 and not (self.latency or self.download or self.upload):
+            raise ValueError('perf: a Throttle that slows nothing -- leave throttle= out')
+
+    @property
+    def spec(self) -> str:
+        """What it slows, as a signature and a metric's name carry it: a changed throttle reads differently."""
+        _parts = ['CPU {:g}x'.format(self.cpu)] if self.cpu != 1 else []
+        if self.latency or self.download or self.upload:
+            _parts.append('网络 {:g} ms / 下行 {} / 上行 {}'.format(
+                self.latency, '{:g} kbps'.format(self.download) if self.download else '不限',
+                '{:g} kbps'.format(self.upload) if self.upload else '不限'))
+        return '，'.join(_parts)
+
+
+THROTTLES = {
+    # Lighthouse's default for mobile, applied in the browser as DevTools throttling does: slow 4G --
+    # a 150 ms round trip, 1.6 Mbps down, 750 Kbps up, scaled as Lighthouse scales them to throttle a
+    # real connection (latency x 3.75, throughput x 0.9: 562.5 ms, 1.6 x 1024 x 0.9, 750 x 0.9) --
+    # and a CPU four times slower. Written out: the products are not exact in floating point
+    'mobile': Throttle(cpu=4, latency=562.5, download=1474.56, upload=675),
+}
+"""Named throttles: throttle='mobile'."""
+
+
+def throttle_of(value: Union[None, str, Throttle]) -> Optional[Throttle]:
+    if value is None or isinstance(value, Throttle):
+        return value
+    if value in THROTTLES:
+        return THROTTLES[value]
+    raise ValueError('perf: throttle= is one of {} or a perf.Throttle(...)'.format(', '.join(sorted(THROTTLES))))
+
+
+@contextlib.contextmanager
+def _overrides(page, info: Dict[str, Any], cold: bool, throttle: Optional[Throttle]):
+    """
+    The cache turned off and the throttle applied for the measurement, then put back: through one
+    session of the Chrome DevTools Protocol, which only Chromium has.
+    """
+    if not (cold or throttle):
+        yield
+        return
+    if info.get('browser') != 'chromium':
+        _browser = info.get('browser') or 'this browser'
+        if cold:
+            raise ValueError("perf: cache='cold' turns the cache off through the Chrome DevTools Protocol, which "
+                             "only Chromium has -- on {} use cache='warm'".format(_browser))
+        raise ValueError('perf: throttle= slows the page through the Chrome DevTools Protocol, which only '
+                         'Chromium has -- {} cannot be throttled'.format(_browser))
+    _cdp = page.context.new_cdp_session(page)
+    try:
+        _cdp.send('Network.enable')
+        if cold:
+            _cdp.send('Network.setCacheDisabled', {'cacheDisabled': True})
+            # a service worker answers from a cache of its own, which the HTTP cache setting does not reach:
+            # an offline-first site loaded "cold" transferred 0.5 KB a load, its stylesheet alone being 68 (CR39)
+            _cdp.send('Network.setBypassServiceWorker', {'bypass': True})
+        if throttle is not None:
+            if throttle.latency or throttle.download or throttle.upload:
+                _cdp.send('Network.emulateNetworkConditions', {
+                    'offline': False, 'latency': throttle.latency,
+                    # bytes per second, from kilobits as Lighthouse converts them; -1 is no limit
+                    'downloadThroughput': throttle.download * 1024 / 8 if throttle.download else -1,
+                    'uploadThroughput': throttle.upload * 1024 / 8 if throttle.upload else -1})
+            if throttle.cpu != 1:
+                _cdp.send('Emulation.setCPUThrottlingRate', {'rate': throttle.cpu})
+        yield
+    finally:
+        try:
+            # detaching ends the session's overrides as well (CR39: the mutant that skips these
+            # lines survives); said here all the same, so what is turned back on is written down
+            if cold:
+                _cdp.send('Network.setCacheDisabled', {'cacheDisabled': False})
+                _cdp.send('Network.setBypassServiceWorker', {'bypass': False})
+            if throttle is not None:
+                _cdp.send('Network.emulateNetworkConditions',
+                          {'offline': False, 'latency': 0, 'downloadThroughput': -1, 'uploadThroughput': -1})
+                _cdp.send('Emulation.setCPUThrottlingRate', {'rate': 1})
+            _cdp.detach()
+        except Exception as exc:  # noqa: BLE001 -- a page closed by the case takes its session with it
+            logger.debug('perf: the overrides of a page that is gone are not put back: %s', exc)
+
+
+def _throttled(info: Dict[str, Any], throttle: Optional[Throttle]) -> Dict[str, Any]:
+    """The signature of a throttled measurement: its own baseline, never compared with the machine's own speed."""
+    if throttle is None:
+        return info
+    return dict(info, signature='{} / 限速 {}'.format(info['signature'], throttle.spec), throttle=throttle.spec)
 
 
 def _perf():
@@ -263,7 +375,11 @@ def _series(metrics, values: Dict[str, List[float]], supported: List[str], info:
             _why = nothing.get(_key, '')
             if not _why:
                 continue
-        _out[_key] = perf.Samples(key=prefix + _key, name='{}{}'.format(label, _name), unit=_unit,
+        # the throttle in the name, so in every claim: at_most(2500) without it is an easier judgement
+        _named = '{}{}'.format(label, _name)
+        if info.get('throttle'):
+            _named = '{}（限速 {}）'.format(_named, info['throttle'])
+        _out[_key] = perf.Samples(key=prefix + _key, name=_named, unit=_unit,
                                   values=[] if _why else values[_key], device=info, unavailable=_why)
     return _out
 
@@ -291,7 +407,8 @@ def _keep(perf, series, raw: List[Dict[str, Any]], group: str) -> None:
 
 
 def page_load(page, url: str = '', runs: Optional[int] = None, cache: str = 'cold', prefix: str = '',
-              label: str = '', warmup: int = 1, wait_until: str = 'load', settle: float = SETTLE):
+              label: str = '', warmup: int = 1, wait_until: str = 'load', settle: float = SETTLE,
+              throttle: Union[None, str, Throttle] = None):
     """
     Load `url` (by default the page's own address) `runs` times in the case's page, the first
     `warmup` not counted, and read each load's metrics once the network is quiet: `.ttfb`, `.fcp`,
@@ -303,6 +420,9 @@ def page_load(page, url: str = '', runs: Optional[int] = None, cache: str = 'col
     (through the Chrome DevTools Protocol, so Chromium only) -- the cookies, storage and login
     of the page stay. `cache='warm'`: the
     cache stays on, and the warm-up fills it. The page is left on `url`.
+
+    `throttle='mobile'` (or a `perf.Throttle(...)`) loads on a slower CPU and network -- Chromium
+    only. The throttle is in the signature, so in the baseline, and in every metric's name.
     """
     perf = _perf()
     _runs = perf.SCENARIO_RUNS if runs is None else runs
@@ -313,22 +433,12 @@ def page_load(page, url: str = '', runs: Optional[int] = None, cache: str = 'col
     if not _url or _url == 'about:blank':
         raise ValueError('perf: no address to load -- pass url= or open the page first')
     _taken(prefix, [_m[0] for _m in LOAD_METRICS])
-    _info = browser_info(page)
-    _cdp = None
-    if cache == 'cold':
-        if _info.get('browser') != 'chromium':
-            raise ValueError("perf: cache='cold' turns the cache off through the Chrome DevTools Protocol, which "
-                             "only Chromium has -- on {} use cache='warm'".format(_info.get('browser') or 'this browser'))
-        _cdp = page.context.new_cdp_session(page)
-        _cdp.send('Network.enable')
-        _cdp.send('Network.setCacheDisabled', {'cacheDisabled': True})
-        # a service worker answers from a cache of its own, which the HTTP cache setting does not reach:
-        # an offline-first site loaded "cold" transferred 0.5 KB a load, its stylesheet alone being 68 (CR39)
-        _cdp.send('Network.setBypassServiceWorker', {'bypass': True})
+    _throttle = throttle_of(throttle)
+    _info = _throttled(browser_info(page), _throttle)
     _values: Dict[str, List[float]] = {}
     _raw: List[Dict[str, Any]] = []
     _supported: List[str] = []
-    try:
+    with _overrides(page, _info, cache == 'cold', _throttle):
         for _i in range(_runs):
             page.goto(_url, wait_until=wait_until)
             try:
@@ -350,16 +460,6 @@ def page_load(page, url: str = '', runs: Optional[int] = None, cache: str = 'col
                 continue
             for _k, _v in load_values(_reading).items():
                 _values.setdefault(_k, []).append(_v)
-    finally:
-        if _cdp is not None:
-            try:
-                # detaching ends the session's overrides as well (CR39: the mutant that skips these
-                # two lines survives); said here all the same, so what is turned back on is written down
-                _cdp.send('Network.setCacheDisabled', {'cacheDisabled': False})
-                _cdp.send('Network.setBypassServiceWorker', {'bypass': False})
-                _cdp.detach()
-            except Exception as exc:  # noqa: BLE001 -- a page closed by the case takes its session with it
-                logger.debug('perf: the cache of a page that is gone is not turned back on: %s', exc)
     _series_ = _series(LOAD_METRICS, _values, _supported, _info, prefix, label,
                        {'fcp': '页面没有画出任何内容（文字、图片、非空白的画布）',
                         'lcp': '页面没有给出最大内容绘制：没有可见的文字或图片，或者加载期间有输入'})
@@ -368,6 +468,8 @@ def page_load(page, url: str = '', runs: Optional[int] = None, cache: str = 'col
     for _s in _series_.values():
         _s.record['url'] = _url
         _s.record['cache'] = cache
+        if _throttle is not None:
+            _s.record['throttle'] = _throttle.spec
     return perf.Scenario(_series_)
 
 
@@ -379,64 +481,68 @@ def _keep_failed(perf, raw, group: str) -> None:
 
 
 def interaction(page, action: Callable[[], Any], runs: Optional[int] = None, prefix: str = '', label: str = '',
-                warmup: int = 1, settle: float = SETTLE, reset: Optional[Callable[[], Any]] = None):
+                warmup: int = 1, settle: float = SETTLE, reset: Optional[Callable[[], Any]] = None,
+                throttle: Union[None, str, Throttle] = None):
     """
     Run `action` -- a click, a key press, a fill -- `runs` times on the case's page, the first
     `warmup` not counted, and measure each: `.inp`, the latency of the interaction as INP counts
     it (from the input to the next paint, the longest event of the longest interaction), and
     `.blocking`, what its long tasks spent past 50 ms. `reset`, when given, runs before each action
     and is not measured (to close the dialog the action opened). An action that leaves the page
-    takes the measurement with it: measure navigations with page_load().
+    takes the measurement with it: measure navigations with page_load(). `throttle=` as for
+    page_load(); `reset` runs throttled too.
     """
     perf = _perf()
     _runs = perf.SCENARIO_RUNS if runs is None else runs
     perf._check_runs(_runs, warmup)
     _taken(prefix, [_m[0] for _m in INTERACTION_METRICS])
-    _info = browser_info(page)
+    _throttle = throttle_of(throttle)
+    _info = _throttled(browser_info(page), _throttle)
     _values: Dict[str, List[float]] = {}
     _raw: List[Dict[str, Any]] = []
     _supported: List[str] = []
     _group = (prefix or 'interaction').rstrip('_')
-    for _i in range(_runs):
-        if reset is not None:
-            reset()
-        try:
-            _supported = list(_read(page, START_INTERACTION, EVENT_THRESHOLD) or _supported)
-        except Exception as exc:  # noqa: BLE001 -- the page did not answer before the action
-            _keep_failed(perf, _raw, _group)
-            raise perf.PerfError('浏览器：第 {} 次交互之前页面没有应答（{}）'.format(
-                _i + 1, str(exc).splitlines()[0][:160])) from exc
-        try:
-            action()
-        except BaseException:
-            # the observers and listeners would stay on the page for the rest of the case
+    with _overrides(page, _info, False, _throttle):
+        for _i in range(_runs):
+            if reset is not None:
+                reset()
             try:
-                _read(page, READ_INTERACTION)
-            except Exception as exc:  # noqa: BLE001 -- the action's own error is the one raised
-                logger.debug('perf: the observers of a failed action were not removed: %s', exc)
-            raise
-        page.wait_for_timeout(settle * 1000)
-        try:
-            _reading = _read(page, READ_INTERACTION)
-        except Exception as exc:  # noqa: BLE001 -- said as a measurement that failed, with what was read
-            _keep_failed(perf, _raw, _group)
-            raise perf.PerfError('浏览器：读不到第 {} 次交互的性能条目（{}）'.format(
-                _i + 1, str(exc).splitlines()[0][:160])) from exc
-        if _reading is None:
-            _keep_failed(perf, _raw, _group)
-            raise perf.PerfError('浏览器：第 {} 次交互之后页面换了（{}），交互的计时随原来的页面一起没了；'
-                                 '测页面跳转请用 page_load()'.format(_i + 1, page.url))
-        _reading.update({'run': _i + 1, 'warmup': _i < warmup})
-        _raw.append(_reading)
-        if _i < warmup:
-            continue
-        for _k, _v in interaction_values(_reading).items():
-            _values.setdefault(_k, []).append(_v)
+                _supported = list(_read(page, START_INTERACTION, EVENT_THRESHOLD) or _supported)
+            except Exception as exc:  # noqa: BLE001 -- the page did not answer before the action
+                _keep_failed(perf, _raw, _group)
+                raise perf.PerfError('浏览器：第 {} 次交互之前页面没有应答（{}）'.format(
+                    _i + 1, str(exc).splitlines()[0][:160])) from exc
+            try:
+                action()
+            except BaseException:
+                # the observers and listeners would stay on the page for the rest of the case
+                try:
+                    _read(page, READ_INTERACTION)
+                except Exception as exc:  # noqa: BLE001 -- the action's own error is the one raised
+                    logger.debug('perf: the observers of a failed action were not removed: %s', exc)
+                raise
+            page.wait_for_timeout(settle * 1000)
+            try:
+                _reading = _read(page, READ_INTERACTION)
+            except Exception as exc:  # noqa: BLE001 -- said as a measurement that failed, with what was read
+                _keep_failed(perf, _raw, _group)
+                raise perf.PerfError('浏览器：读不到第 {} 次交互的性能条目（{}）'.format(
+                    _i + 1, str(exc).splitlines()[0][:160])) from exc
+            if _reading is None:
+                _keep_failed(perf, _raw, _group)
+                raise perf.PerfError('浏览器：第 {} 次交互之后页面换了（{}），交互的计时随原来的页面一起没了；'
+                                     '测页面跳转请用 page_load()'.format(_i + 1, page.url))
+            _reading.update({'run': _i + 1, 'warmup': _i < warmup})
+            _raw.append(_reading)
+            if _i < warmup:
+                continue
+            for _k, _v in interaction_values(_reading).items():
+                _values.setdefault(_k, []).append(_v)
     _series_ = _series(INTERACTION_METRICS, _values, _supported, _info, prefix, label,
                        {'inp': '动作里没有输入事件（点击、按键），没有交互延迟可测'})
     _keep(perf, _series_, _raw, _group)
     return perf.Scenario(_series_)
 
 
-__all__ = ['page_load', 'interaction', 'browser_info', 'is_page', 'cls', 'blocking', 'load_values',
-           'interaction_values', 'LOAD_METRICS', 'INTERACTION_METRICS', 'EVENT_THRESHOLD', 'LONG_TASK']
+__all__ = ['page_load', 'interaction', 'Throttle', 'THROTTLES', 'throttle_of', 'browser_info', 'is_page', 'cls',
+           'blocking', 'load_values', 'interaction_values', 'LOAD_METRICS', 'INTERACTION_METRICS', 'EVENT_THRESHOLD', 'LONG_TASK']

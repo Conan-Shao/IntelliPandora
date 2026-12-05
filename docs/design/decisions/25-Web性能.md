@@ -108,3 +108,14 @@ chromium 158 headless / 1280x720 / Linux x86_64, 4 CPU
 - **交互延迟不再按交互归组**：第 3 节"按 `interactionId` 归组……取最长的那个交互"——最长的最长就是最长，归组不改变结果，已删掉；现在直接取属于交互的事件（`interactionId` 非零）里最长的一个。
 - 审查报告：`docs/design/reviews/39-CR39.md`。
 
+## 附：二期，限速（2026-12-05）
+
+第 6 节的第一项。`page_load()` 和 `interaction()` 加 `throttle=`：`'mobile'`（Lighthouse 默认的移动端条件），或 `perf.Throttle(cpu=, latency=, download=, upload=)`。
+
+- **怎么做**：和冷缓存同一个 Chrome DevTools Protocol 会话，`Network.emulateNetworkConditions`（每个请求加延迟、限上下行速率）和 `Emulation.setCPUThrottlingRate`。量完放开；会话断开时浏览器也会放开。只有 Chromium。
+- **`'mobile'` 的数值**：Lighthouse 的慢速 4G 是往返 150 ms、下行 1.6 Mbps、上行 750 Kbps，用在真实连接上时它乘以系数（延迟 x 3.75，速率 x 0.9），得到每个请求加 562.5 ms、下行 1474.56 kbps、上行 675 kbps；CPU 慢 4 倍。Lighthouse 默认用的是"模拟"限速（不限速加载一次，再按模型推算），这里是真的变慢，数字和 Lighthouse 报告上的不能直接比。
+- **基准和判定**：限速条件写进签名（`… / 限速 CPU 4x，网络 562.5 ms / 下行 1474.56 kbps / 上行 675 kbps`），限速和不限速的测量各有各的基准；也写进每个指标的名字，所以进判定文字。只进签名不够：`at_most()` 的判定文字里没有签名，去掉限速后同一个预算变容易了，判定文字却不变，`--fail-on-weakened` 看不见。
+- **CPU 降速是相对的**：慢 4 倍是相对跑浏览器的这台机器。签名里本来就有机器的规格，不另外处理。
+- **测试页面的工作量要固定**：一期的测试页面用"忙到时间到"的循环造长任务，CPU 慢了它只是少做事、不会变长。测 CPU 降速的页面改成固定的循环次数，次数在测试里按这台机器的速度校准。
+- 验收：`test/testweb/test_web_perf.py` 的 `TestThrottle`——延迟进 TTFB、下行速率限住加载、CPU 慢了长任务和交互变长、量完放开、签名与判定文字、基准分开、非 Chromium 报错。
+
