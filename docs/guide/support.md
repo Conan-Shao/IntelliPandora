@@ -63,7 +63,8 @@
 | iOS 模拟器：卡顿 | 不支持 | 模拟器的 trace 里没有记录每次卡顿的表，写成缺口 |
 | Web 性能：Chromium | 已验证 | 本地起的站点，数字是构造出来的。见 [Web 性能](web-performance.md) |
 | Web 性能：Firefox | 未验证 | 本机测过：CLS 和 TBT 是缺口（Firefox 不提供这两种条目），冷缓存不可用。CI 只装了 Chromium |
-| Web 性能：限速（CPU、网络） | 不支持 | 计划中 |
+| Web 性能：限速（CPU、网络），Chromium | 已验证 | 本地起的站点：每个请求加的延迟出现在 TTFB 里，下行限速让加载变慢，CPU 降速让固定工作量的长任务和交互变长，量完放开。见 [Web 性能](web-performance.md#限速) |
+| Web 性能：限速，Firefox、WebKit | 不支持 | 限速通过 Chrome DevTools Protocol 实现，别的浏览器上直接报错 |
 
 ## 分布式系统
 
