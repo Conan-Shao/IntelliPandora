@@ -101,3 +101,10 @@ chromium 158 headless / 1280x720 / Linux x86_64, 4 CPU
 ## 7. 验收
 
 `test/testweb/test_web_perf.py`：本地起一个站点，数字是构造出来的——首屏之后 150 ms 的长任务（TBT 约 100 ms）、load 之后插入的 150 px 横幅（固定的布局偏移）、处理时间 120 ms 的按钮（INP 不小于 120 ms）、已知大小的文件（冷加载的传输量）。另有冷热缓存的对比、测量后缓存恢复、对话框开着时不挂住、动作让页面跳走、没有输入的动作、两次测量同名、Firefox 上的缺口（按 Firefox 实测的条目类型构造）。`test/testweb/test_web_perf_run.py` 经 `run()` 走一遍报告和 `--update-baseline`。
+
+## 附：CR39 的修正（2026-12-05）
+
+- **冷缓存也绕过 Service Worker**：第 3 节的冷缓存只用 `Network.setCacheDisabled` 关掉了 HTTP 缓存。Service Worker 有自己的缓存，离线优先的站点冷加载每次只传 0.5 KB（样式表本身 68 KB）。现在冷缓存期间请求同时绕过 Service Worker（`Network.setBypassServiceWorker`）。
+- **交互延迟不再按交互归组**：第 3 节"按 `interactionId` 归组……取最长的那个交互"——最长的最长就是最长，归组不改变结果，已删掉；现在直接取属于交互的事件（`interactionId` 非零）里最长的一个。
+- 审查报告：`docs/design/reviews/39-CR39.md`。
+
