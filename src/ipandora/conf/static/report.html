@@ -379,7 +379,7 @@
           <h3>性能 · {{ case.perf|length }} 项指标 · {{ case.perf[0].device }}</h3>
           <div class="scroll" style="margin-top:8px;border:0">
           <table class="checks">
-            <thead><tr><th scope="col">指标</th><th scope="col">样本</th><th scope="col">中位数（最小–最大）</th><th scope="col">离散</th><th scope="col">基准</th><th scope="col">变化</th><th scope="col">上限</th></tr></thead>
+            <thead><tr><th scope="col">指标</th><th scope="col">样本</th><th scope="col">中位数（最小–最大）</th>{% if nr %}<th scope="col">上次</th>{% endif %}<th scope="col">离散</th><th scope="col">基准</th><th scope="col">变化</th><th scope="col">上限</th></tr></thead>
             <tbody>
             {%- macro v(x, unit) %}{% if x is none or x is undefined %}—{% elif unit == 'ratio' %}{{ '%.1f'|format(x * 100) }}%{% else %}{{ '%g'|format(x|round(1)) }} {{ unit }}{% endif %}{% endmacro %}
             {%- for p in case.perf %}
@@ -387,6 +387,9 @@
               <td class="e">{{ p.name }}</td>
               <td class="r">{{ p['values']|length }}</td>
               <td class="e">{% if p.unavailable %}没有测到：{{ p.unavailable }}{% else %}{{ v(p.median, p.unit) }}（{{ v(p.low, p.unit) }}–{{ v(p.high, p.unit) }}）{% endif %}</td>
+              {%- if nr %}
+              <td class="e">{% if p.previous is defined and p.previous is not none %}{{ v(p.previous, p.unit) }}{% if p.median is not none and p.previous %}（{{ '%+.0f'|format((p.median - p.previous) / p.previous * 100) }}%）{% endif %}{% if not p.previous_stable %} · 上次不稳定{% endif %}{% else %}—{% endif %}</td>
+              {%- endif %}
               <td class="r">{% if p.spread is none %}—{% else %}{{ '%.0f'|format(p.spread * 100) }}%{% endif %}{% if not p.stable and not p.unavailable and p['values']|length >= 3 %} · 测量不稳定{% endif %}</td>
               <td class="e">{{ v(p.baseline, p.unit) }}</td>
               <td class="r">{% if p.baseline and p.median is not none %}{{ '%+.0f'|format((p.median - p.baseline) / p.baseline * 100) }}%{% else %}—{% endif %}</td>
@@ -444,6 +447,7 @@
           {%- elif a.kind == 'screenshot' %}<div class="trace">截图<code>{{ a.path }}</code></div>
           {%- elif a.kind == 'trace' %}<div class="trace">回放（逐步重现失败过程）<code>{{ a.command }}</code></div>
           {%- elif a.kind == 'device-log' %}<details class="step" open><summary><span class="tag">设备 {{ a.group }}</span> 用例期间的设备日志（App 自己的日志行和崩溃） <code>{{ a.path }}</code></summary><pre class="hdr">{{ a.text }}</pre></details>
+          {%- elif a.kind == 'a11y-snapshot' %}<details class="step"><summary><span class="tag">页面 {{ a.group }}</span> 失败时页面上有什么（无障碍快照：标题、按钮及其状态、输入框里的值、提示） <code>{{ a.path }}</code></summary><pre class="hdr">{{ a.text }}</pre></details>
           {%- elif a.kind == 'hierarchy' %}<div class="trace">失败时界面的控件树<code>{{ a.path }}</code></div>
           {%- elif a.kind == 'webview' %}<div class="trace">失败时网页（{{ a.group }}）的 HTML<code>{{ a.path }}</code></div>
           {%- elif a.kind == 'console-log' %}<details class="step" open><summary><span class="tag">网页 {{ a.group }}</span> 用例期间的 JavaScript 控制台（错误和警告在前） <code>{{ a.path }}</code></summary><pre class="hdr">{{ a.text }}</pre></details>

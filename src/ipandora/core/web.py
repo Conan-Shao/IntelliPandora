@@ -291,6 +291,177 @@ def _diagnose(locator, method: str) -> None:
     _evidence.locator_failures.append(_entry)
 
 
+# -- failure evidence: the page as an accessibility snapshot -------------------------
+#
+# What was on the page when the case failed, as text: headings, links, buttons and
+# their states, fields and what is in them, alerts. A screenshot says the same to a
+# person; this says it to whoever reads text -- an agent asked to fix the case, a diff
+# between two runs -- at a fraction of the size, and without opening the trace
+# (docs/design/decisions/21 §4, item 5).
+
+SNAPSHOT_TIMEOUT = 2000
+"""Milliseconds to wait for one page's snapshot: a page that hangs costs the failing case this, no more."""
+
+SNAPSHOT_PAGES = 4
+SNAPSHOT_FRAMES = 5
+"""Pages of a case, and frames of a page, that are kept: the first ones."""
+
+SNAPSHOT_QUOTED = 20000
+"""Characters of a snapshot quoted in the report and given to an agent; the file has all of it."""
+
+SENSITIVE_NAMES = (r'pass(word|wd|phrase)?|pwd|secret|token|api[-_]?key|otp|one[-_]?time|cvv|cvc|'
+                   r'card[-_ ]?(number|num|no)|cc[-_]?(number|num)|(^|[^a-z])pin([^a-z]|$)')
+"""A field is secret by what it is called too: its name, id or autocomplete (lower-cased) has one of these."""
+
+PAGE_FACTS = '''(root, names) => {
+    const named = new RegExp(names);
+    const secret = Array.from(document.querySelectorAll('input, textarea')).filter(e => e.type === 'password'
+        || named.test(((e.getAttribute('name') || '') + ' ' + (e.id || '') + ' '
+                       + (e.getAttribute('autocomplete') || '')).toLowerCase()));
+    return {title: document.title, secrets: secret.map(e => e.value)};
+}'''
+"""
+A document's title, and the values of its fields that are never kept: a
+snapshot gives a field's value as text, a password's too. A field is secret
+by type -- and by name, because "show password" makes the field type=text,
+and a CVV or a token field never was a password field (CR37).
+"""
+
+_FIELD_LINE = re.compile(r'^(?P<head>\s*- (?:textbox|searchbox|combobox|spinbutton)\b.*?: )(?P<value>.+)$')
+
+
+def pages_of(funcargs) -> list:
+    """
+    The open pages of a case, from its fixtures: every page of the browser
+    when the case has pytest-playwright's (its contexts live as long as a
+    case), otherwise the pages and contexts among its fixtures themselves.
+    """
+    from ipandora.utils.log import logger
+    _pages = []
+
+    def _add(page):
+        if page not in _pages and not page.is_closed() and page.url != 'about:blank':
+            _pages.append(page)
+    for _name, _value in list((funcargs or {}).items()):
+        try:
+            if hasattr(_value, 'contexts') and hasattr(_value, 'new_context'):          # a Browser
+                for _context in _value.contexts:
+                    for _page in _context.pages:
+                        _add(_page)
+            elif hasattr(_value, 'pages') and hasattr(_value, 'new_page'):              # a BrowserContext
+                for _page in _value.pages:
+                    _add(_page)
+            elif hasattr(_value, 'goto') and hasattr(_value, 'is_closed'):              # a Page
+                _add(_value)
+        except Exception as exc:  # noqa: BLE001 -- a browser that is gone: the pages found so far are still read
+            logger.debug('no pages from the fixture %s: %s', _name, exc)
+    return _pages[:SNAPSHOT_PAGES]
+
+
+def _unquoted(value: str) -> str:
+    _value = value.strip()
+    if len(_value) >= 2 and _value[0] == _value[-1] and _value[0] in '"\'':
+        try:
+            return json.loads(_value) if _value[0] == '"' else _value[1:-1]
+        except ValueError:
+            return _value[1:-1]
+    return _value
+
+
+def _spaced(value: str) -> str:
+    """As a snapshot writes a value: trimmed, every run of white space one space."""
+    return ' '.join(str(value).split())
+
+
+def without_secrets(snapshot: str, secrets) -> str:
+    """
+    `snapshot` with the value of every field replaced whose value is one of
+    `secrets`: only there, as a whole. Compared as the snapshot writes
+    values -- trimmed, a tab or several spaces as one space: compared as
+    typed, a password with a space at its end was not found (CR37).
+    """
+    from ipandora.core.report.redact import MASK
+    _secrets = {_spaced(_s) for _s in secrets or () if _s and _spaced(_s)}
+    if not _secrets:
+        return snapshot
+    _lines = []
+    for _line in snapshot.splitlines():
+        _m = _FIELD_LINE.match(_line)
+        if _m and _spaced(_unquoted(_m.group('value'))) in _secrets:
+            _line = _m.group('head') + MASK
+        _lines.append(_line)
+    return '\n'.join(_lines)
+
+
+def snapshot(page) -> str:
+    """
+    The page as an accessibility snapshot (Playwright's `aria_snapshot`),
+    under its title and address, with each frame's under its own address.
+    Values of fields that are secret by type or by name are replaced
+    (PAGE_FACTS).
+    """
+    _parts = []
+    _frames = [page.main_frame] + [_f for _f in page.frames if _f != page.main_frame][:SNAPSHOT_FRAMES]
+    for _frame in _frames:
+        _title = ''
+        try:
+            # Only calls that give up at a time limit: with alert() or confirm() left open a page
+            # answers nothing, and page.title() -- which has no limit -- waited for ever, in the
+            # hook of a failing case, and the run with it (CR37). A locator's does.
+            _facts = _frame.locator('html').evaluate(PAGE_FACTS, SENSITIVE_NAMES, timeout=SNAPSHOT_TIMEOUT)
+            _title = str(_facts.get('title') or '')
+            _text = without_secrets(_frame.locator('body').aria_snapshot(timeout=SNAPSHOT_TIMEOUT),
+                                    _facts.get('secrets') or [])
+        except Exception as exc:  # noqa: BLE001 -- a frame that went away, or will not answer: said, not hidden
+            _why = str(exc).splitlines()[0][:200]
+            if 'Timeout' in _why:
+                # the commonest reason a page does not answer at all: alert() / confirm() left open
+                _why += '。页面在时限内没有应答；常见原因是有 JavaScript 对话框（alert / confirm）还开着'
+            _text = '(no snapshot: {})'.format(_why)
+        if _frame == page.main_frame:
+            _parts.append('# {}\n# {}'.format(_title, page.url) if _title else '# {}'.format(page.url))
+        else:
+            _parts.append('# frame {}'.format(_frame.url))
+        _parts.append(_text)
+    return '\n'.join(_parts) + '\n'
+
+
+def keep_evidence(nodeid: str, funcargs) -> list:
+    """
+    The accessibility snapshot of each page the failing case has open, as a
+    file and -- its beginning -- in the report. Taken when the case fails,
+    before its fixtures close the pages. Nothing for a case without a page.
+    """
+    _pages = pages_of(funcargs)
+    if not _pages:
+        return []
+    import tempfile
+    import time
+    from ipandora.core.assertion.visual import ARTIFACTS_VAR
+    from ipandora.core.report.redact import redact_text
+    from ipandora.utils.log import logger
+    _dir = os.environ.get(ARTIFACTS_VAR) or os.path.join(tempfile.gettempdir(), 'ipandora-web')
+    os.makedirs(_dir, exist_ok=True)
+    _base = os.path.join(_dir, '{}-{}'.format(re.sub(r'[^A-Za-z0-9_.-]+', '_', nodeid)[-100:], int(time.time() * 1000)))
+    _out = []
+    for _n, _page in enumerate(_pages, 1):
+        try:
+            _text = redact_text(snapshot(_page))
+            _address = redact_text(_page.url)
+        except Exception as exc:  # noqa: BLE001 -- evidence must never break the run
+            logger.debug('no accessibility snapshot of a page of %s: %s', nodeid, exc)
+            continue
+        _path = '{}-page{}.aria.yaml'.format(_base, _n)
+        with open(_path, 'w', encoding='utf-8') as _f:
+            _f.write(_text)
+        _quoted = _text if len(_text) <= SNAPSHOT_QUOTED else \
+            _text[:SNAPSHOT_QUOTED].rsplit('\n', 1)[0] + '\n… (truncated, {} chars in the file)\n'.format(len(_text))
+        _out.append({'kind': 'a11y-snapshot', 'path': os.path.abspath(_path), 'group': _address, 'text': _quoted})
+    for _entry in _out:
+        recorder.add_artifact(_entry)
+    return _out
+
+
 # -- memory across runs -------------------------------------------------------------
 
 def artifacts_dir(run_id: str) -> str:
