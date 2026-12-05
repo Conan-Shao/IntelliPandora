@@ -100,9 +100,9 @@ class TestWhatItSays:
         _inventory = inspect.getsource(inventory)
         assert "'no_passing_record'" in _inventory and "'newly_failing'" in _inventory
         # and what it says the terminal shows, the terminal shows
-        from ipandora.run.commands.run import Command
-        assert '每类最多 {} 条'.format(Command.SHOWN_PER_CATEGORY) in _text
-        assert '"（从没通过过）"' in _text and "'（从没通过过）'" in inspect.getsource(Command)
+        from ipandora.run import summary
+        assert '每类最多 {} 条'.format(summary.SHOWN_PER_CATEGORY) in _text
+        assert '"{}"'.format(summary.NEVER_PASSED) in _text
 
     def test_every_category_triage_gives_is_explained(self):
         from ipandora.core.triage.category import Category

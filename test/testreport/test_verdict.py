@@ -163,6 +163,15 @@ class TestAgainstBaseline:
         _run.against_baseline = {'newly_failing': ['a']}
         assert RunResult.from_dict(_run.to_dict()).against_baseline == {'newly_failing': ['a']}
         assert _run.summary()['newly_failing'] == ['a']
+        assert 'no_passing_record' not in _run.summary()
+
+    def test_an_agent_on_mcp_hears_which_never_passed(self):
+        # CR42: the terminal marks them; the MCP summary listed only the newly failing
+        _run = self.result(a='failed')
+        _run.against_baseline = {'newly_failing': [], 'no_passing_record': ['a']}
+        _summary = _run.summary()
+        assert _summary['no_passing_record'] == ['a'] and 'newly_failing' not in _summary
+        assert 'requirement' in _summary['no_passing_record_hint']
 
 
 class TestAgainstRun:
