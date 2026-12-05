@@ -13,6 +13,7 @@ Pages are served by a local HTTP server; every suite runs through run().
 import os
 import textwrap
 import threading
+import time
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 
@@ -111,6 +112,15 @@ def snapshots(case):
     return [_a for _a in case.artifacts if _a['kind'] == 'a11y-snapshot']
 
 
+def body(text):
+    """
+    A snapshot without its title and address lines. The address has the local
+    server's port, a random number: "no 4111 anywhere in the snapshot" failed
+    the day the port was 34111 (CR38).
+    """
+    return '\n'.join(_l for _l in text.splitlines() if not _l.startswith('# '))
+
+
 class TestWhatIsKept:
 
     def test_a_failed_case_has_what_was_on_its_page(self, site, tmp_path):
@@ -135,13 +145,13 @@ class TestWhatIsKept:
         _text = _shot['text']
         assert '- textbox "Password": ' + MASK in _text and '- textbox "Card": ' + MASK in _text  # pragma: allowlist secret
         assert '- textbox "Code": ' + MASK in _text
-        assert '4111' not in _text and '123456' not in _text and 'tok-abc123' not in _text
+        assert '4111' not in body(_text) and '123456' not in body(_text) and 'tok-abc123' not in _text
         # a field holding the very value of a secret one is hidden with it: the password typed in the wrong box
         assert '- textbox "Coupon": ' + MASK in _text
         # the same characters in the page's own words are the page's
         assert 'your password is not hunter2, is it' in _text and '- textbox "Email": ann@example.invalid' in _text
         with open(_shot['path'], encoding='utf-8') as _f:
-            assert '4111' not in _f.read()
+            assert '4111' not in body(_f.read())
 
     def test_a_passing_case_keeps_nothing(self, site, tmp_path):
         site('checkout.html', CHECKOUT_PAGE.replace('<button disabled>', '<button>'))
@@ -220,7 +230,7 @@ class TestWhereItIsRead:
         _html = to_html(build(go(tmp_path, CHECKOUT)))
         assert '失败时页面上有什么（无障碍快照' in _html and '页面 {}/checkout.html'.format(site.url) in _html
         assert '- button &#34;Pay 100.00&#34; [disabled]' in _html and '- alert: Payment service unavailable' in _html
-        assert '4111' not in _html and 'data:image/png;base64,' in _html           # next to the screenshot, not instead
+        assert '4111 1111' not in _html and 'data:image/png;base64,' in _html      # next to the screenshot, not instead
 
     def test_explain_gives_an_agent_the_page(self, site, tmp_path, monkeypatch):
         site('checkout.html', CHECKOUT_PAGE)
@@ -228,7 +238,7 @@ class TestWhereItIsRead:
         [_failure] = explain(_result.run_id)['failures']
         [_page] = _failure['pages']
         assert _page['url'] == site.url + '/checkout.html' and os.path.isfile(_page['file'])
-        assert '- button "Pay 100.00" [disabled]' in _page['snapshot'] and '4111' not in _page['snapshot']
+        assert '- button "Pay 100.00" [disabled]' in _page['snapshot'] and '4111' not in body(_page['snapshot'])
         # an API failure is as it was: no key that says nothing
         _plain = go(tmp_path, '''
             def test_plain():
@@ -281,6 +291,9 @@ class TestTheParts:
 
     def test_pages_are_found_among_the_fixtures_whatever_they_are_called(self):
         class _Page:
+            __module__ = 'playwright.sync_api._generated'
+            __qualname__ = 'Page'
+
             def __init__(self, url, closed=False):
                 self.url, self._closed = url, closed
 
@@ -291,6 +304,8 @@ class TestTheParts:
                 return self._closed
 
         class _Context:
+            __module__ = 'playwright.sync_api._generated'
+
             def __init__(self, pages):
                 self.pages = pages
 
@@ -298,11 +313,14 @@ class TestTheParts:
                 pass
 
         class _Browser:
+            __module__ = 'playwright.sync_api._generated'
+
             def __init__(self, contexts):
                 self.contexts = contexts
 
             def new_context(self):
                 pass
+        _Page.__name__, _Context.__name__, _Browser.__name__ = 'Page', 'BrowserContext', 'Browser'
         _a, _b, _c = _Page('http://x/a'), _Page('http://x/b'), _Page('http://x/c')
         _closed, _blank = _Page('http://x/closed', closed=True), _Page('about:blank')
         assert web.pages_of({'buyer': _a, 'n': 3, 'name': 'x'}) == [_a]
@@ -350,7 +368,8 @@ class TestWhatCR37Found:
                 assert False
         ''').cases
         _text = snapshots(_case)[0]['text']
-        assert not [_w for _w in ('hunter2', 'blue-7', 'tok-19', '417', '4111-1111', '884422', 'my dog rex') if _w in _text], _text
+        assert not [_w for _w in ('hunter2', 'blue-7', 'tok-19', '417', '4111-1111', '884422', 'my dog rex')
+                    if _w in body(_text)], _text
         # what is not secret is still there: "shipping" and "opinion" only contain the letters of "pin"
         assert '- textbox "Search": shoes' in _text and '- textbox "Shipping": express' in _text
         assert '- textbox "Opinion": fine' in _text
@@ -375,14 +394,17 @@ class TestWhatCR37Found:
 
     def test_a_page_with_a_dialog_open_says_what_may_be_in_the_way(self, site, tmp_path, monkeypatch):
         monkeypatch.setattr(web, 'SNAPSHOT_TIMEOUT', 700)
-        site('pay.html', '<h1>Pay</h1><button onclick="setTimeout(() => alert(1), 0)">Go</button>')
+        site('pay.html', '<h1>Pay</h1><button>Go</button>')
+        # The dialog is opened from a timer started by evaluate(), which has answered by then. Opened by
+        # a click on the button it raced the click's own return: on a busy machine the dialog came
+        # first, the click waited its 30 seconds, and what followed is TestWhatCR38Found's (CR38)
         [_case] = go(tmp_path, '''
             import os
 
             def test_pay(page):
                 page.goto(os.environ['SITE'] + '/pay.html')
                 page.on('dialog', lambda dialog: None)          # left open
-                page.get_by_role('button', name='Go').click()
+                page.evaluate('setTimeout(() => alert(1), 0)')
                 page.wait_for_timeout(300)
                 assert False
         ''').cases
@@ -423,3 +445,131 @@ class TestWhatCR37Found:
         _page = _Page()                      # no title(), no evaluate(): asking for them would raise
         assert web.snapshot(_page) == '# T\n# http://x/a\n- textbox "P": ' + MASK + '\n'
         assert _page.main_frame.calls == [('evaluate', web.SNAPSHOT_TIMEOUT), ('aria_snapshot', web.SNAPSHOT_TIMEOUT)]
+
+
+class TestWhatCR38Found:
+    """docs/design/reviews/38-CR38.md: failed before its fix."""
+
+    def test_a_fixture_that_is_not_playwrights_is_not_asked_anything(self):
+        # an Appium driver's `contexts` is a property that asks the device; a mock answers yes to everything
+        from unittest import mock
+        _asked = []
+
+        class _Driver:
+            @property
+            def contexts(self):
+                _asked.append('contexts')
+                raise RuntimeError('the session is gone')
+
+            @property
+            def pages(self):
+                _asked.append('pages')
+                return []
+
+            def __getattr__(self, name):
+                _asked.append(name)
+                return lambda *args, **kwargs: None
+        assert web.pages_of({'ios': _Driver(), 'client': mock.MagicMock(), 'n': 3}) == []
+        assert _asked == []
+
+    def test_the_real_objects_are_still_found(self, site, tmp_path):
+        site('a.html', '<h1>A</h1>')
+        [_case] = go(tmp_path, '''
+            import os
+
+            def test_a(page, context, browser):
+                page.goto(os.environ['SITE'] + '/a.html')
+                assert False
+        ''').cases
+        assert [_s['group'].rsplit('/', 1)[1] for _s in snapshots(_case)] == ['a.html']
+
+    def test_an_action_on_a_page_with_a_dialog_left_open_fails_as_it_does_in_playwright(
+            self, site, tmp_path, monkeypatch):
+        # Before the fix this test did not end: looking the locator up before the click, and again to
+        # diagnose the click that failed, called locator.count(), which has no time limit
+        monkeypatch.setattr(web, 'COUNT_TIMEOUT', 500)
+        monkeypatch.setattr(web, 'SNAPSHOT_TIMEOUT', 700)
+        site('pay.html', '<h1>Pay</h1><button>Go</button>')
+        _started = time.monotonic()
+        [_case] = go(tmp_path, '''
+            import os
+
+            def test_pay(page):
+                page.goto(os.environ['SITE'] + '/pay.html')
+                page.on('dialog', lambda dialog: None)          # left open
+                page.evaluate('setTimeout(() => alert(1), 0)')
+                page.wait_for_timeout(300)
+                page.get_by_role('button', name='Go').click(timeout=1500)
+        ''').cases
+        assert _case.outcome == 'failed' and 'Timeout 1500ms exceeded' in _case.message     # Playwright's own
+        assert time.monotonic() - _started < 30
+        assert _case.locator_failures == []              # nothing could be looked at: no verdict on the locator
+        assert 'JavaScript 对话框' in snapshots(_case)[0]['text']
+
+    def test_counting_is_limited_or_not_done_at_all(self):
+        # no falling back to locator.count() for an object without Playwright's internals: that is the call that hangs
+        class _Locator:
+            asked = []
+
+            def count(self):
+                self.asked.append('count')
+                return 1
+
+            def aria_snapshot(self, timeout=None):
+                self.asked.append('aria_snapshot')
+                return '- button "Go"'
+        assert web.identity_of(_Locator()) is None and _Locator.asked == []
+
+    def test_the_limit_stands_on_two_private_names_of_playwright(self):
+        # web.count() says why. The day an upgrade renames them, this says so before the locator tests do
+        import inspect
+        from playwright._impl._locator import Locator as _Impl
+        from playwright.sync_api import Locator
+        assert callable(getattr(Locator, '_sync', None)) and inspect.iscoroutinefunction(_Impl.count)
+
+    def test_a_page_of_the_asynchronous_api_is_not_read(self):
+        # its locator calls give coroutines: read as a page, each failing case left some never awaited
+        _Page = type('Page', (), {'__module__': 'playwright.async_api._generated', 'url': 'http://x/a',
+                                  'is_closed': lambda self: False})
+        assert web.pages_of({'page': _Page()}) == []
+
+
+class TestWithTheOtherEvidenceOfThisBatch:
+    """
+    A command, an MCP call and a page in one failing case. Each kind of
+    evidence was built and tested on its own branch; the report template was
+    changed on two of them, and nothing ran the three together (CR38).
+    """
+
+    def test_one_case_with_a_command_an_mcp_call_and_a_page(self, site, tmp_path, monkeypatch):
+        pytest.importorskip('mcp')
+        monkeypatch.setenv('SHOP', os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                                                'testmcptest', 'shop_server.py'))
+        site('a.html', '<h1>Order A1</h1><button>Refund</button>')
+        _result = go(tmp_path, '''
+            import os
+            import sys
+
+            from ipandora.core import cli, mcptest
+            from ipandora.core.assertion import assert_all
+
+            def test_refund(page):
+                page.goto(os.environ['SITE'] + '/a.html')
+                assert_all(cli.exit_ok(cli.run([sys.executable, '-c', 'print("from the command")'])))
+                with mcptest.connect([sys.executable, os.environ['SHOP']], timeout=20) as shop:
+                    assert_all(mcptest.tool_ok(shop.call_tool('add', {'a': 1, 'b': 2})))
+                assert page.get_by_role('button', name='Refund').is_disabled()
+        ''', persist=True)
+        [_case] = _result.cases
+        assert _case.outcome == 'failed'
+        _by_protocol = {}
+        for _ex in _case.exchanges:
+            _by_protocol.setdefault(_ex['protocol'], []).append(_ex['url'])
+        assert len(_by_protocol['cli']) == 1 and 'tools/call add' in _by_protocol['mcp']
+        assert [_s['group'].rsplit('/', 1)[1] for _s in snapshots(_case)] == ['a.html']
+        _html = to_html(build(_result))
+        for _shown in ('标准输出', 'from the command', 'tools/call add', '<h5>参数</h5>',
+                       '失败时页面上有什么（无障碍快照', '- button &#34;Refund&#34;'):
+            assert _shown in _html, _shown
+        [_failure] = explain(_result.run_id)['failures']
+        assert '- button "Refund"' in _failure['pages'][0]['snapshot']

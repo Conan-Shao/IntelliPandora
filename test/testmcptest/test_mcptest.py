@@ -609,3 +609,69 @@ class TestWhatCR36Found:
             with mcptest.connect(_url, timeout=5):
                 pass
         assert 'hunter2' not in str(_e.value) + str(case.exchanges) and 'abc123' not in str(_e.value) + str(case.exchanges)
+
+
+class TestWhatCR38Found:
+    """docs/design/reviews/38-CR38.md: failed before its fix."""
+
+    def test_only_the_case_that_crashed_the_server_is_a_defect(self):
+        with mcptest.connect(SHOP, timeout=20) as _server:
+            recorder.begin('suite/test_shop.py::test_refund')
+            with pytest.raises(mcptest.McpServerGoneError) as _first:
+                _server.call_tool('crash', {})
+            recorder.end('suite/test_shop.py::test_refund')
+            recorder.begin('suite/test_shop.py::test_later')
+            with pytest.raises(mcptest.McpServerGoneError) as _later:
+                _server.call_tool('add', {'a': 1, 'b': 1})
+            _evidence = recorder.end('suite/test_shop.py::test_later')
+        assert str(_first.value).startswith('MCP 服务进程在调用期间退出：')
+        assert str(_later.value).startswith(
+            'MCP 服务已经不在了：它在用例 suite/test_shop.py::test_refund 里更早的一次调用中就已经退出; stderr: ')
+        assert _later.value.code == -32000 and _later.value.stderr.endswith('fatal: out of cheese\n')
+        # the call never became a request -- the connection was closed -- and is in the case's evidence all the same
+        [_ex] = _evidence.exchanges
+        assert (_ex['url'], _ex['reason'], _ex['error']) == ('call_tool add', 'not sent', str(_later.value))
+        assert _ex['protocol'] == 'mcp' and _ex['request_headers'] == {'server': cli.shown_command(SHOP)}
+        _found = [classify('t::c', 'failed', raised(_e.value)) for _e in (_first, _later)]
+        assert [(_f.category, _f.confidence) for _f in _found] == [
+            (Category.DEFECT, Confidence.HIGH), (Category.ENVIRONMENT, Confidence.HIGH)], _found
+        assert '这条用例没有测到' in _found[1].reason and 'test_refund' in _found[1].reason
+
+    def test_a_whole_run_counts_the_crash_once(self, tmp_path):
+        from ipandora.core.runner import run
+        from ipandora.core.triage import triage
+        _suite = tmp_path / 'suite'
+        _suite.mkdir()
+        (_suite / 'test_shop.py').write_text(textwrap.dedent('''
+            import pytest
+            from ipandora.core import mcptest
+            from ipandora.core.assertion import assert_all
+
+            SHOP = {shop!r}
+
+            @pytest.fixture(scope='module')
+            def shop():
+                with mcptest.connect(SHOP, timeout=20) as server:
+                    yield server
+
+            def test_1_crash(shop):
+                shop.call_tool('crash', {{}})
+
+            def test_2_add(shop):
+                assert_all(mcptest.tool_ok(shop.call_tool('add', {{'a': 1, 'b': 2}})))
+
+            def test_3_order(shop):
+                assert_all(mcptest.tool_ok(shop.call_tool('order', {{'order_id': 'A1'}})))
+        ''').format(shop=SHOP), encoding='utf-8')
+        _result = run(str(_suite), persist=False, quiet=True, baseline='')
+        _found = {_f.nodeid.split('::')[-1]: _f.category for _f in triage(_result).findings}
+        assert _found == {'test_1_crash': Category.DEFECT, 'test_2_add': Category.ENVIRONMENT,
+                          'test_3_order': Category.ENVIRONMENT}
+
+    def test_a_connection_elsewhere_that_stays_closed(self):
+        _session = mcptest.Session(None, None, mcptest.Recording(None, 'remote'), started=False)
+        _session.translated(MCPError(-32000, 'Connection closed'))
+        _again = _session.translated(MCPError(-32000, 'Connection closed'))
+        assert str(_again) == 'MCP 服务已经不在了：它在更早的一次调用中就已经断开'
+        assert classify('t::c', 'failed', raised(_again)).category == Category.ENVIRONMENT
+
