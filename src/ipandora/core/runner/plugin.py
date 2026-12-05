@@ -434,6 +434,7 @@ def pytest_runtest_makereport(item, call):
             and not _excinfo.errisinstance(pytest.skip.Exception):
         _keep_service_logs(item)
         _keep_device_evidence(item, _excinfo)
+        _keep_page_evidence(item)
     if call.when != 'call' or _excinfo is None \
             or not _excinfo.errisinstance(AssertionError):
         return None
@@ -460,6 +461,21 @@ def _keep_service_logs(item) -> None:
         # inside pytest_runtest_makereport: an exception here is an INTERNALERROR
         # that ends the whole session, not one case's missing logs
         logger.warning('could not keep the service logs of %s: %s', item.nodeid, exc)
+
+
+def _keep_page_evidence(item) -> None:
+    """
+    A case failed with browser pages open (core/web.py): what is on each of
+    them now, as an accessibility snapshot, before the fixtures close them.
+    """
+    _funcargs = getattr(item, 'funcargs', None)
+    if not _funcargs:
+        return
+    try:
+        from ipandora.core import web
+        web.keep_evidence(item.nodeid, _funcargs)
+    except Exception as exc:  # noqa: BLE001 -- evidence must never break the run
+        logger.warning('could not keep the page evidence of %s: %s', item.nodeid, exc)
 
 
 _LOOKUP_ERRORS = ('NoSuchElementException', 'TimeoutException')

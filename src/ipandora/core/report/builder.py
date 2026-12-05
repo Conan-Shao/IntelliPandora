@@ -15,7 +15,7 @@ from ipandora.core.report.redact import redact, redact_body
 EMBEDDED = ('screenshot', 'golden', 'actual', 'diff')
 """Artifact kinds shown as images in the report."""
 
-QUOTED = ('service-log', 'device-log', 'console-log')
+QUOTED = ('service-log', 'device-log', 'console-log', 'a11y-snapshot')
 """Artifact kinds whose text is quoted in the report, redacted. A kind left out here showed an empty
 section: the web view's console was (CR31)."""
 
