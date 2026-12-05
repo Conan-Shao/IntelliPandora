@@ -79,6 +79,15 @@ self.addEventListener('fetch', (e) => e.respondWith(caches.match(e.request).then
 
 CSS = 'body { font: 16px sans-serif; margin: 2em }\n' * 300          # 13 KB
 
+# A fixed amount of work, not a fixed time: a loop that runs until a time is up does less under a slowed
+# CPU, it does not take longer. ?n= is how many rounds -- calibrated on the machine (TestThrottle.rounds).
+WORK = '''<!doctype html><html><head><meta charset="utf-8"><title>Work</title></head><body><h1>Work</h1>
+<button id="work" onclick="window.spin(); this.textContent = 'Done'">Work</button>
+<script>
+  window.spin = () => {{ let x = 0; const n = +new URLSearchParams(location.search).get('n'); for (let i = 0; i < n; i++) {{ x += Math.sqrt(i) }} return x }};
+  requestAnimationFrame(() => setTimeout(window.spin, 50));
+</script></body></html>'''.replace('{{', '{').replace('}}', '}')
+
 
 def _browser_or_skip():
     from playwright.sync_api import sync_playwright
@@ -101,6 +110,7 @@ def site(tmp_path_factory):
     (_root / 'offline.html').write_text(OFFLINE, encoding='utf-8')
     (_root / 'sw.js').write_text(WORKER, encoding='utf-8')
     (_root / 'empty.html').write_text('<!doctype html><title>Empty</title><body></body>', encoding='utf-8')
+    (_root / 'work.html').write_text(WORK, encoding='utf-8')
 
     class _Quiet(SimpleHTTPRequestHandler):
         def log_message(self, *args):
@@ -368,3 +378,80 @@ class TestTheMetricsAsDefined:
         assert perf_web.interaction_values(_reading) == {'inp': 136.0, 'blocking': 0.0}
         assert perf_web.interaction_values(dict(_reading, events=[]))['inp'] == perf_web.EVENT_THRESHOLD
         assert 'inp' not in perf_web.interaction_values(dict(_reading, events=[], inputs=0))
+
+
+class TestThrottle:
+    """Decision 25, phase 2: a slower CPU and network, through the Chrome DevTools Protocol."""
+
+    @staticmethod
+    def rounds(tab, site, ms):
+        """How many rounds of the work page's loop take `ms` on this machine, unthrottled."""
+        tab.goto(site + '/work.html?n=0')
+        _per_ms = tab.evaluate('''() => { const t = performance.now(); let x = 0, i = 0;
+            while (performance.now() - t < 100) { for (let j = 0; j < 1000; j++, i++) x += Math.sqrt(i) } return i / 100 }''')
+        return int(_per_ms * ms)
+
+    def test_the_network_latency_is_in_the_first_byte(self, site, tab, case):
+        _slow = perf.page_load(tab, site + '/other.html', runs=3, throttle=perf.Throttle(latency=300))
+        assert min(_slow.ttfb.values) >= 280, _slow.ttfb.values
+        _own = perf.page_load(tab, site + '/other.html', runs=3, prefix='own_')
+        assert max(_own.ttfb.values) < 200, _own.ttfb.values       # and put back afterwards
+
+    def test_the_download_is_limited(self, site, tab, case):
+        # shop.html and its 13 KB stylesheet at 100 kbit/s: well over a second
+        _slow = perf.page_load(tab, site + '/shop.html', runs=2, throttle=perf.Throttle(download=100))
+        assert min(_slow.load.values) >= 1000, _slow.load.values
+
+    def test_the_cpu_is_slowed(self, site, tab, case):
+        _url = '{}/work.html?n={}'.format(site, self.rounds(tab, site, 40))
+        _own = perf.page_load(tab, _url, runs=3)
+        _slow = perf.page_load(tab, _url, runs=3, prefix='slow_', throttle=perf.Throttle(cpu=6))
+        # a 40 ms task blocks nothing; six times slower, about 240 ms, of which some 190 past the line
+        assert _own.tbt.median < 30 and _slow.tbt.median >= 100, (_own.tbt.values, _slow.tbt.values)
+
+    def test_an_interaction_on_a_slower_cpu(self, site, tab, case):
+        tab.goto('{}/work.html?n={}'.format(site, self.rounds(tab, site, 40)))
+        _button = tab.locator('#work')
+        _own = perf.interaction(tab, _button.click, runs=3)
+        _slow = perf.interaction(tab, _button.click, runs=3, prefix='slow_', throttle=perf.Throttle(cpu=6))
+        assert _slow.inp.median >= 2 * _own.inp.median, (_own.inp.values, _slow.inp.values)
+        assert _slow.inp.name == '交互延迟（INP）（限速 CPU 6x）' and _slow.inp.record['device'].endswith('/ 限速 CPU 6x')
+
+    def test_its_own_baseline_and_its_own_claim(self, site, tab, case, tmp_path):
+        _own = perf.page_load(tab, site + '/other.html', runs=4)
+        _slow = perf.page_load(tab, site + '/other.html', runs=4, prefix='slow_', throttle='mobile')
+        _spec = 'CPU 4x，网络 562.5 ms / 下行 1474.56 kbps / 上行 675 kbps'
+        assert _slow.load.device['signature'] == '{} / 限速 {}'.format(_own.load.device['signature'], _spec)
+        assert _slow.load.record['throttle'] == _spec and 'throttle' not in _own.load.record
+        # taking the throttle away changes the claim: --fail-on-weakened sees it
+        assert _slow.load.at_most(5000).claim == 'load 事件（限速 {}）中位数（ms） <= 5000'.format(_spec)
+        assert _own.load.at_most(5000).claim == 'load 事件中位数（ms） <= 5000'
+        # a baseline of the machine's own speed is not one for the throttled measurement
+        perf.save_baseline(str(tmp_path / 'conf' / 'perf_baseline.json'), {'devices': {
+            _own.load.device['signature']: {case.nodeid: {'load': {'median': 50.0}, 'slow_load': {'median': 50.0}}}}})
+        assert not perf.no_regression(_own.load).is_gap
+        assert perf.no_regression(_slow.load).is_gap
+
+    def test_what_a_throttle_is(self):
+        assert perf_web.throttle_of('mobile') == perf.Throttle(cpu=4, latency=562.5, download=1474.56, upload=675)
+        assert perf_web.throttle_of(None) is None
+        assert perf.Throttle(cpu=2).spec == 'CPU 2x'
+        assert perf.Throttle(latency=40, upload=500).spec == '网络 40 ms / 下行 不限 / 上行 500 kbps'
+        with pytest.raises(ValueError, match="one of mobile or a perf.Throttle"):
+            perf_web.throttle_of('3g')
+        with pytest.raises(ValueError, match='slows nothing'):
+            perf.Throttle()
+        with pytest.raises(ValueError, match='1 or more'):
+            perf.Throttle(cpu=0.5)
+        with pytest.raises(ValueError, match='0 or more'):
+            perf.Throttle(latency=-1)
+
+    def test_chromium_only(self, site, tab, case, monkeypatch):
+        monkeypatch.setattr(perf_web, 'browser_info', lambda _p: {'signature': 'firefox 157 / 1000x700', 'browser':
+                                                                    'firefox', 'kind': 'browser', 'emulator': False})
+        with pytest.raises(ValueError, match='only Chromium has -- firefox cannot be throttled'):
+            perf.page_load(tab, site + '/shop.html', cache='warm', throttle='mobile')
+        tab.goto(site + '/shop.html')
+        with pytest.raises(ValueError, match='firefox cannot be throttled'):
+            perf.interaction(tab, tab.locator('#quick').click, throttle='mobile')
+

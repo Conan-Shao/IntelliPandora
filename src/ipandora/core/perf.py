@@ -51,10 +51,11 @@ import threading
 import time
 from dataclasses import dataclass, field
 from datetime import date
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional, Union
 
 from ipandora.core.assertion.check import Check, Kind, Source
 from ipandora.core.evidence import recorder
+from ipandora.core.perf_web import Throttle  # perf.Throttle(...): a web measurement's throttle
 
 SOURCE = Source.PERF
 """The judgement dimension of every performance check (Check.src)."""
@@ -627,28 +628,31 @@ def scenario(device, action: Callable[[], Any], runs: int = SCENARIO_RUNS, packa
 # -- web pages ------------------------------------------------------------------------------------------
 
 def page_load(page, url: str = '', runs: int = SCENARIO_RUNS, cache: str = 'cold', prefix: str = '', label: str = '',
-              warmup: int = 1, wait_until: str = 'load', settle: Optional[float] = None) -> Scenario:
+              warmup: int = 1, wait_until: str = 'load', settle: Optional[float] = None,
+              throttle: Union[None, str, Throttle] = None) -> Scenario:
     """
     A web page loaded `runs` times in the case's Playwright page (the first a warm-up): `.ttfb`,
     `.fcp`, `.lcp`, `.cls`, `.tbt`, `.load`, `.transfer`. `cache='cold'` (Chromium) turns the HTTP
-    cache off for the loads, `'warm'` keeps it. Read from the browser's own performance entries;
-    one the browser does not have is a gap (core/perf_web.py, docs/design/decisions/25).
+    cache off for the loads, `'warm'` keeps it. `throttle='mobile'` or a `Throttle(...)` (Chromium)
+    loads on a slower CPU and network. Read from the browser's own performance entries; one the
+    browser does not have is a gap (core/perf_web.py, docs/design/decisions/25).
     """
     from ipandora.core import perf_web
     return perf_web.page_load(page, url, runs, cache, prefix, label, warmup, wait_until,
-                              perf_web.SETTLE if settle is None else settle)
+                              perf_web.SETTLE if settle is None else settle, throttle)
 
 
 def interaction(page, action: Callable[[], Any], runs: int = SCENARIO_RUNS, prefix: str = '', label: str = '',
-                warmup: int = 1, settle: Optional[float] = None, reset: Optional[Callable[[], Any]] = None) -> Scenario:
+                warmup: int = 1, settle: Optional[float] = None, reset: Optional[Callable[[], Any]] = None,
+                throttle: Union[None, str, Throttle] = None) -> Scenario:
     """
     `action` on the case's Playwright page `runs` times (the first a warm-up): `.inp`, its latency
     from the input to the next paint as INP counts it, and `.blocking`, its long tasks past 50 ms
-    (core/perf_web.py).
+    (core/perf_web.py). `throttle=` as for page_load().
     """
     from ipandora.core import perf_web
     return perf_web.interaction(page, action, runs, prefix, label, warmup,
-                                perf_web.SETTLE if settle is None else settle, reset)
+                                perf_web.SETTLE if settle is None else settle, reset, throttle)
 
 
 # -- baselines -----------------------------------------------------------------------------------------
@@ -778,7 +782,7 @@ def save_baseline(path: str, data: Dict[str, Any]) -> str:
     return os.path.abspath(path)
 
 
-__all__ = ['Samples', 'Scenario', 'PerfError', 'cold_start', 'warm_start', 'scenario', 'page_load', 'interaction',
+__all__ = ['Samples', 'Scenario', 'PerfError', 'cold_start', 'warm_start', 'scenario', 'page_load', 'interaction', 'Throttle',
            'no_regression', 'updating', 'shown',
            'device_info', 'load_baseline', 'updated_baseline', 'save_baseline', 'baseline_path',
            'parse_start', 'parse_frames', 'parse_memory', 'parse_cpu_ticks', 'parse_activity',

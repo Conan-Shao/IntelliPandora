@@ -52,6 +52,36 @@ def test_add_to_cart(page):
 
 `cache='warm'`：缓存照常，预热的那一次把它装满，量的是回头客看到的速度。
 
+## 限速
+
+CI 的机器比用户的手机快得多，网络也近得多：在那里 LCP 200 ms，用户手上可能是 3 秒。`throttle=` 让这次测量跑在更慢的 CPU 和网络上：
+
+```python
+from ipandora.core import perf
+from ipandora.core.assertion import assert_all
+
+
+def test_home_on_a_phone(page):
+    home = perf.page_load(page, 'https://shop.example/', throttle='mobile')
+    assert_all(home.lcp.at_most(2500), perf.no_regression(home.lcp))
+
+
+def test_home_on_a_slow_network(page):
+    home = perf.page_load(page, 'https://shop.example/', throttle=perf.Throttle(latency=300, download=1600))
+    assert_all(home.lcp.at_most(4000))
+```
+
+- `'mobile'` 是 Lighthouse 默认的移动端条件：CPU 慢 4 倍，慢速 4G（每个请求加 562.5 ms，下行 1474.56 kbps，上行 675 kbps）。
+- `perf.Throttle(cpu=, latency=, download=, upload=)`：`cpu` 是慢几倍；`latency` 是每个请求加多少毫秒；`download`、`upload` 是 kbps，0 表示不限。
+- `interaction()` 也接受 `throttle=`，量慢 CPU 上的交互延迟。
+
+要知道的几点：
+
+- **CPU 降速是相对这台机器的**：快机器上慢 4 倍，和笔记本上慢 4 倍不是同一个速度。所以签名里仍然有机器的规格。
+- **限速条件进签名，也进指标名**：签名后面加上 `/ 限速 CPU 4x，网络 562.5 ms / 下行 1474.56 kbps / 上行 675 kbps`，限速和不限速的测量各有各的基准。指标名后面也加上限速条件（`最大内容绘制（LCP）（限速 …）`），所以判定文字里有它：去掉限速，`at_most(2500)` 变容易了，判定文字也变了，`--fail-on-weakened` 会拦下。
+- **和 Lighthouse 的数字不一样**：Lighthouse 默认是"模拟"限速，先不限速地加载一次，再按模型算出慢速下的时间；这里是浏览器里真的变慢（和 DevTools 里的限速一样）。两者都对，只是不能直接比。
+- **只有 Chromium**：通过 Chrome DevTools Protocol 实现。别的浏览器上写 `throttle=` 会直接报错。
+
 ## 一条用例量几处
 
 同一条用例里量两个页面或两种缓存，用 `prefix=` 分开它们在基准里的名字，`label=` 给判定文字加前缀。不分开会直接报错——两次测量会共用、并互相覆盖同一份基准：
@@ -88,6 +118,7 @@ def test_open_cart(page):
 | CLS、TBT、交互的阻塞时间 | 有 | **没有**（不提供 layout-shift、longtask 条目） | 未验证 |
 | INP | 有 | 有 | 未验证 |
 | `cache='cold'` | 有 | 没有 | 没有 |
+| `throttle=` | 有 | 没有 | 没有 |
 
 浏览器没有的指标是缺口，判定写明原因，不是 0 也不是通过。框架自己的 CI 只验证 Chromium。
 

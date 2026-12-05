@@ -142,3 +142,4 @@ def test_home_page(page):
 - 判中位数；离散太大判"测量不稳定"，归为环境，不是产品变慢。
 - `no_regression` 和本设备（本机加浏览器）的基准比；没有基准是缺口。**基准由人接受**（`--update-baseline`），不要为了让判定通过去改基准文件 `conf/perf_baseline.json`。
 - 一条用例里量两处，用 `prefix=` 分开名字。
+- 要量用户手机上的速度（CI 的机器比手机快得多），`page_load` / `interaction` 加 `throttle='mobile'`（CPU 慢 4 倍、慢速 4G），只有 Chromium。限速条件在判定文字里：不要为了让判定通过去掉它。
