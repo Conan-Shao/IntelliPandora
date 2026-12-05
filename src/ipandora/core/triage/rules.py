@@ -31,31 +31,37 @@ The judgement could not read what it judges, because the response is not shaped 
 Not an index out of range or a null on the way: the shape is there, its content is not -- a value.
 """
 
-TRANSPORT_MARKERS = ('HttpTimeoutError', 'HttpConnectionError', 'TransportError',
-                     'RpcUnavailableError', 'RpcTimeoutError', 'KafkaUnavailableError', 'KafkaTimeoutError',
-                     'CommandNotFoundError', 'CommandNotExecutableError', 'CommandTimeoutError',
-                     'McpTimeoutError', 'McpUnreachableError', 'McpNotStartedError',
-                     'ConnectionError', 'ReadTimeout', 'ConnectTimeout',
-                     'could not connect', 'timed out')
+TRANSPORT_TYPES = ('HttpTimeoutError', 'HttpConnectionError', 'TransportError',
+                   'RpcUnavailableError', 'RpcTimeoutError', 'KafkaUnavailableError', 'KafkaTimeoutError',
+                   'CommandNotFoundError', 'CommandNotExecutableError', 'CommandTimeoutError',
+                   'McpTimeoutError', 'McpUnreachableError', 'McpNotStartedError',
+                   'ConnectionError', 'ReadTimeout', 'ConnectTimeout',
+                   # what a case gets when it opens the connection itself -- a socket, urllib, a
+                   # database or cache client: the standard library's own ConnectionError subclasses,
+                   # a name that does not resolve, httpx's failed connect. Each is a whole word, so
+                   # ConnectionError above never matched them, and a refused connection was "unknown".
+                   # Not TimeoutError: the framework raises it itself, for a shared login or a
+                   # resource held by another worker, and "timed out" below catches a socket's
+                   'ConnectionRefusedError', 'ConnectionResetError', 'ConnectionAbortedError',
+                   'BrokenPipeError', 'gaierror', 'ConnectError')
+"""Exception types that mean nothing reached the system under test, or nothing came back."""
+
+TRANSPORT_MARKERS = TRANSPORT_TYPES + ('could not connect', 'timed out')
 
 # A transport exception that was raised -- its type starting a line of the
 # message, as an exception does -- as opposed to the same words quoted inside
 # a judgement or a response body.
-RAISED_TRANSPORT = re.compile(
-    r'^(?:E\s+)?(?:[\w.]+\.)?(HttpTimeoutError|HttpConnectionError|TransportError|'
-    r'RpcUnavailableError|RpcTimeoutError|KafkaUnavailableError|KafkaTimeoutError|'
-    r'CommandNotFoundError|CommandNotExecutableError|CommandTimeoutError|McpTimeoutError|McpUnreachableError|'
-    r'McpNotStartedError|ConnectionError|ReadTimeout|ConnectTimeout)\b', re.MULTILINE)
+RAISED_TRANSPORT = re.compile(r'^(?:E\s+)?(?:[\w.]+\.)?({})\b'.format('|'.join(TRANSPORT_TYPES)), re.MULTILINE)
 
 # The same exception types named anywhere -- inside an eventually() expr
 # that recorded what each read raised. Not the bare phrases: "timed out" in
-# a judgement is usually a response body quoting its own upstream.
-TRANSPORT_TYPE = re.compile(
-    r'\b(HttpTimeoutError|HttpConnectionError|TransportError|RpcUnavailableError|RpcTimeoutError|'
-    r'KafkaUnavailableError|KafkaTimeoutError|'
-    r'CommandNotFoundError|CommandNotExecutableError|CommandTimeoutError|McpTimeoutError|McpUnreachableError|'
-    r'McpNotStartedError|ConnectionError|ReadTimeout|'
-    r'ConnectTimeout)\b')
+# a judgement is usually a response body quoting its own upstream. And only as
+# the framework writes an error: `Type: message` (core/assertion/wait.py,
+# core/auth.py) or named in brackets, `没有应答（KafkaUnavailableError）`
+# (core/kafka.py). A value the case judged, `data.error = 'upstream
+# ConnectionResetError'`, was read as "every read failed to connect", and a
+# defect went to the environment.
+TRANSPORT_TYPE = re.compile(r'\b({})(?=[:：)）])'.format('|'.join(TRANSPORT_TYPES)))
 
 # A gRPC call the service answered with an error status (core/rpc.py): grpcio
 # raises it, with the service's own details -- "upstream timed out" is what
