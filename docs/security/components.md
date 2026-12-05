@@ -27,7 +27,7 @@
 | 组件 | 类别 | 版本范围 | 用途 | 许可证 | 运行期行为 | 审查日期 |
 |---|---|---|---|---|---|---|
 | anthropic | extra:ai | >=2.1,<3 | 可选的 LLM 失败归因 | MIT | 调用 Anthropic API；默认关闭，有调用上限。2.x 已核对框架用到的接口（`Anthropic()`、`messages.create`、`TextBlock.text`）未变 | 2026-11-05 |
-| mcp | extra:mcp | >=2.0,<3 | 作为 agent 的 MCP 服务端 | MIT | 通过 stdio 与 agent 通信 | 2026-11-05 |
+| mcp | extra:mcp | >=2.0,<3 | 作为 agent 的 MCP 服务端；作为客户端测试 MCP 服务（`core/mcptest.py`，决策 23） | MIT | 通过 stdio 与 agent 通信；作为客户端时启动用例指定的命令，或连接用例指定的 URL | 2026-11-05 |
 | pytest-xdist | extra:parallel | >=3.8,<4 | `--workers` 多进程并行 | MIT | 启动 N 个本机子进程运行用例，经 stdin/stdout 管道通信（execnet），不联网。pytest-dev 组织维护；3.8.0 发布于 2025-07，超过 12 个月无新版，但功能稳定、仍在维护，按此登记 | 2026-11-05 |
 | pytest-timeout | extra:parallel | >=2.4,<3 | `--timeout` 单条用例超时 | MIT | 用信号或看门狗线程中断超时用例。pytest-dev 组织维护；2.4.0 发布于 2025-05，超过 12 个月无新版，理由同 pytest-xdist | 2026-11-05 |
 | playwright | extra:web | >=1.64,<2 | Web 自动化驱动 | Apache-2.0 | **运行时下载浏览器**（`python -m playwright install chromium`），默认从微软 CDN 下载，可用 `PLAYWRIGHT_DOWNLOAD_HOST` 指向内部镜像；浏览器版本由 Playwright 版本锁定（1.64.0 → Chromium 1248）。也可以用 `--browser-channel chrome` 改用系统 Chrome。驱动是随包附带的 Node 进程，经管道通信。依赖 greenlet、pyee | 2026-11-05 |

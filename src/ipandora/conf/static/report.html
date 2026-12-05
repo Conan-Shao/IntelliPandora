@@ -472,6 +472,7 @@
           {%- set grpc = ex.protocol == 'grpc' %}
           {%- set kafka = ex.protocol == 'kafka' %}
           {%- set cli = ex.protocol == 'cli' %}
+          {%- set mcp = ex.protocol == 'mcp' %}
           {%- set other = ex.protocol in ok_reasons %}
           {#- no reason: not ended when the case did -- a stream the test stopped reading, a message not yet acknowledged #}
           {%- set broke = ex.error or ((ex.reason and ex.reason not in ok_reasons[ex.protocol]) if other else not (ex.status and 200 <= ex.status < 400)) %}
@@ -496,17 +497,17 @@
               </div>
               {%- if ex.trace_id %}<div class="hint">链路 {% if ex.trace_url|web_url %}<a href="{{ ex.trace_url|web_url }}" target="_blank" rel="noopener noreferrer"><code>{{ ex.trace_id }}</code></a>{% else %}<code>{{ ex.trace_id }}</code>{% endif %}</div>{% endif %}
               <div class="panes">
-                <div class="pane"><h5>{{ '请求元数据' if grpc else ('消息头' if kafka else ('运行环境（环境变量只记名字）' if cli else '请求头')) }}</h5>{% if ex.request_headers %}<pre class="hdr">{% for k, v in ex.request_headers.items() %}{{ k }}: {{ v }}
+                <div class="pane"><h5>{{ '请求元数据' if grpc else ('消息头' if kafka else ('运行环境（环境变量只记名字）' if cli else ('服务' if mcp else '请求头'))) }}</h5>{% if ex.request_headers %}<pre class="hdr">{% for k, v in ex.request_headers.items() %}{{ k }}: {{ v }}
 {% endfor %}</pre>{% else %}<div class="hint">无</div>{% endif %}</div>
-                {%- if not cli %}
+                {%- if not cli and not mcp %}
                 <div class="pane"><h5>{{ '尾部元数据' if grpc else ('分区与位移' if kafka else '响应头') }}</h5>{% if ex.response_headers %}<pre class="hdr">{% for k, v in ex.response_headers.items() %}{{ k }}: {{ v }}
 {% endfor %}</pre>{% else %}<div class="hint">无</div>{% endif %}</div>
                 {%- endif %}
               </div>
               <div class="panes">
-                {%- if ex.request_body %}<div class="pane"><h5>{{ '请求消息' if grpc else ('消息' if kafka else ('标准输入' if cli else '请求体')) }}</h5><pre>{{ ex.request_body|hljson }}</pre></div>{% endif %}
-                <div class="pane"><h5>{{ '响应消息' if grpc else ('消息' if kafka else ('标准输出' if cli else '响应体')) }}</h5>{% if ex.response_body %}<pre>{{ ex.response_body|hljson }}</pre>{% else %}<div class="hint">{{ '没有输出' if cli else '无响应体' }}</div>{% endif %}</div>
-                {%- if cli and ex.stderr %}<div class="pane"><h5>标准错误</h5><pre>{{ ex.stderr }}</pre></div>{% endif %}
+                {%- if ex.request_body %}<div class="pane"><h5>{{ '请求消息' if grpc else ('消息' if kafka else ('标准输入' if cli else ('参数' if mcp else '请求体'))) }}</h5><pre>{{ ex.request_body|hljson }}</pre></div>{% endif %}
+                <div class="pane"><h5>{{ '响应消息' if grpc else ('消息' if kafka else ('标准输出' if cli else ('结果' if mcp else '响应体'))) }}</h5>{% if ex.response_body %}<pre>{{ ex.response_body|hljson }}</pre>{% else %}<div class="hint">{{ '没有输出' if cli else ('无' if mcp else '无响应体') }}</div>{% endif %}</div>
+                {%- if (cli or mcp) and ex.stderr %}<div class="pane"><h5>{{ '服务的标准错误' if mcp else '标准错误' }}</h5><pre>{{ ex.stderr }}</pre></div>{% endif %}
               </div>
             </div>
           </details>
