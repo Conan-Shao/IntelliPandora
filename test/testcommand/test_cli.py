@@ -58,6 +58,16 @@ TOOL = '''
         open(args[1], 'w').write(str(child.pid))
         print('spawned', flush=True)
         time.sleep(60)
+    elif args[:1] == ['late']:
+        # a grandchild that keeps the pipes and writes after this process is gone: "late " and a byte that is not text
+        subprocess.Popen([sys.executable, '-c', 'import sys, time; time.sleep(float(sys.argv[1])); '
+                          'sys.stdout.buffer.write(bytes([108, 97, 116, 101, 32, 255, 10])); sys.stdout.flush(); '
+                          'sys.stderr.write("late too" + chr(10)); sys.stderr.flush(); time.sleep(60)', args[1]])
+        print('spawned', flush=True)
+        print('warned', file=sys.stderr, flush=True)
+        time.sleep(60)
+    elif args[:1] == ['stdin']:
+        print('null' if os.path.samestat(os.fstat(0), os.stat(os.devnull)) else 'not null')
     elif args[:1] == ['ask']:
         answer = input('continue? ')
         print('answered ' + answer)
@@ -706,3 +716,350 @@ class TestPublicCommands:
         assert_all(cli.exit_ok(_r), field(_r, 'a.b').len() == 2, cli.stdout(_r) == '{"a":{"b":[1,2]}}\n')
         _bad = cli.run([sys.executable, '-m', 'json.tool'], input='{not json')
         assert_all(cli.exit_is(_bad, 1), cli.stderr(_bad).contains('Expecting property name'))
+
+
+class TestWhatCR35Found:
+    """docs/design/reviews/35-CR35.md: each of these failed before its fix."""
+    SECRET = 's3cr3t-Value-91'  # pragma: allowlist secret
+
+    def test_a_credential_that_starts_with_a_dash_is_hidden_too(self):
+        assert cli.shown_args(['shop', '--password', '-abc123', 'x']) == ['shop', '--password', MASK, 'x']
+        assert cli.shown_args(['shop', '--token', '-v']) == ['shop', '--token', MASK]
+        # what follows is plainly another long option: the first one took no value
+        assert cli.shown_args(['shop', '--no-password', '--region=eu']) == ['shop', '--no-password', '--region=eu']
+        assert cli.shown_args(['shop', '--token', '--verbose', 'x']) == ['shop', '--token', '--verbose', 'x']
+
+    def test_the_password_in_a_url_is_hidden(self, shop, case):
+        from ipandora.core.report.redact import redact_text
+        assert cli.shown_args(['git', 'clone', 'https://alice:hunter2@example.invalid/r.git']) == [
+            'git', 'clone', 'https://alice:{}@example.invalid/r.git'.format(MASK)]
+        assert redact_text('postgres://app:pw@db:5432/x and redis://:pw123@cache:6379/0') == \
+            'postgres://app:{0}@db:5432/x and redis://:{0}@cache:6379/0'.format(MASK)
+        # not a password: a port, a user alone, an address in prose, IPv6
+        for _plain in ('http://host:8080/p@x', 'ssh://git@example.invalid/r.git', 'see http://example.invalid: ok@x',
+                       'http://[::1]:8080/a@b', 'mailto a:b@c'):
+            assert redact_text(_plain) == _plain
+        _r = cli.run(shop + ['say', 'cloning', 'https://alice:hunter2@example.invalid/r.git'])
+        assert 'hunter2' in _r.stdout
+        from ipandora.core.report.builder import _redact_exchange
+        assert 'hunter2' not in str(_redact_exchange(case.exchanges[0]))
+
+    def test_masked_values_do_not_eat_the_mask(self, shop, case):
+        cli.run(shop + ['say', 'SEE', 'D'], mask=['EE', 'D'])
+        assert case.exchanges[0]['response_body'] == 'S{0} {0}\n'.format(MASK)
+        assert case.exchanges[0]['url'].endswith('say S{0} {0}'.format(MASK))
+
+    def test_arguments_given_as_an_iterator(self, shop, case):
+        _r = cli.run(iter(shop + ['say', 'hi']))
+        assert _r.stdout == 'hi\n' and _r.args == shop + ['say', 'hi'] and case.exchanges[0]['url'].endswith('say hi')
+
+    def test_an_exit_code_that_is_not_a_number_is_a_failed_judgement(self):
+        for _odd in ('0', None, 0.0, [0]):
+            _check = cli.exit_is(cli.Result(['x'], _odd), 0)
+            assert not _check.ok and 'expected 0' in _check.expr or 'not the result' in _check.expr, _check
+
+    def test_a_subcommand_is_not_found_in_the_prose(self):
+        _help = cli.Result(['shop', '--help'], 0, textwrap.dedent('''\
+            usage: shop [--json] {orders,logs} ...
+
+            Commands:
+              orders      list and show orders
+              logs, log   print the service log
+              stock
+            '''), '')
+        _found = {_c.claim.split()[-1]: _c.ok for _c in cli.offers(
+            _help, 'orders', 'logs', 'log', 'stock', 'list', 'show', 'service', 'print', 'usage', 'Commands')}
+        assert _found == {'orders': True, 'logs': True, 'log': True, 'stock': True, 'list': False, 'show': False,
+                          'service': False, 'print': False, 'usage': False, 'Commands': False}
+
+    def test_an_empty_name_is_not_offered(self):
+        _help = cli.Result(['shop', '--help'], 0, 'usage: shop [--json]\n', '')
+        _empty, _dashes = cli.offers(_help, '', '--')
+        assert not _empty.ok and 'empty' in _empty.expr and not _dashes.ok
+
+    @pytest.mark.skipif(shutil.which('git') is None, reason='git is not installed')
+    def test_git_subcommands(self):
+        _help = cli.run(['git', '--help'])
+        _clone, _commit, _prose = cli.offers(_help, 'clone', 'commit', 'repository')
+        assert (_clone.ok, _commit.ok, _prose.ok) == (True, True, False), _help.stdout
+
+    def test_check_true_is_the_tools_answer_whatever_stderr_says(self, shop):
+        _tool = [sys.executable, '-c', 'import sys; print("upstream timed out, could not connect", file=sys.stderr); sys.exit(3)']
+        with pytest.raises(cli.CommandFailedError) as _e:
+            cli.run(_tool, check=True)
+        _finding = classify('t::c', 'failed', raised(_e.value))
+        assert (_finding.category, _finding.confidence) == (Category.DEFECT, Confidence.MEDIUM), _finding
+
+    def test_a_command_that_could_not_be_started_for_any_reason_is_recorded(self, shop, case):
+        with pytest.raises(TypeError):
+            cli.run(shop + ['say', 'x'], env=dict(os.environ, RETRIES=3))
+        [_ex] = case.exchanges
+        assert _ex['reason'] == 'not started' and 'TypeError' in _ex['error']
+
+    def test_a_directory_is_not_a_command(self, tmp_path):
+        with pytest.raises(cli.CommandNotExecutableError) as _e:
+            cli.run([str(tmp_path)])
+        assert '不能执行' in str(_e.value)
+
+    @pytest.mark.parametrize('expected', ['ipandora.core.cli.CommandNotFoundError', 'ipandora.core.rpc.RpcUnavailableError',
+                                          'requests.exceptions.ConnectionError'])
+    def test_an_error_the_test_expected_and_did_not_get_is_not_the_environment(self, expected):
+        _finding = classify('t::c', 'failed', "E   Failed: DID NOT RAISE <class '{}'>".format(expected))
+        assert (_finding.category, _finding.confidence) == (Category.DEFECT, Confidence.MEDIUM), _finding
+        assert '没有抛出' in _finding.reason
+
+    def test_a_parallel_run_carries_the_same_evidence(self, shop, tmp_path):
+        from ipandora.core.runner import run
+        _suite = tmp_path / 'suite'
+        _suite.mkdir()
+        (_suite / 'test_shop.py').write_text(textwrap.dedent('''
+            from ipandora.core import cli
+            from ipandora.core.assertion import assert_all
+
+            SHOP = {shop!r}
+
+            def test_fail():
+                assert_all(cli.exit_ok(cli.run(SHOP + ['fail', '--token', 'abc'])))
+
+            def test_ok():
+                assert_all(cli.exit_ok(cli.run(SHOP + ['say', 'x'])))
+        ''').format(shop=shop), encoding='utf-8')
+
+        def _evidence(result):
+            return sorted((_c.nodeid, [dict(_e, ms=0, request_headers={}) for _e in _c.exchanges]) for _c in result.cases)
+        _serial = run(str(_suite), persist=False, quiet=True, baseline='')
+        _parallel = run(str(_suite), persist=False, quiet=True, baseline='', workers=2)
+        assert _evidence(_serial) == _evidence(_parallel)
+        assert _evidence(_parallel)[0][1][0]['stderr'].endswith('no such order\n')
+
+
+class TestR5:
+    """Gaps mutation testing found (CR35): each of these failed to notice a change to core/cli.py."""
+
+    @staticmethod
+    def _plain(check):
+        return (check.name, check.ok, check.expr, check.src, check.claim)
+
+    def test_what_the_stream_judgements_are_called(self, shop):
+        _r = cli.run(shop + ['echo'], input='{"a": 1}\n')
+        assert self._plain(cli.stdout(_r) == 'x') == (
+            "stdout == 'x'", False, "stdout = '{\"a\": 1}\\n' (expected 'x')", 'api', "stdout == 'x'")
+        assert self._plain(cli.stderr(_r) == 'e') == (
+            "stderr == 'e'", False, "stderr = '' (expected 'e')", 'api', "stderr == 'e'")
+        assert self._plain(cli.lines(_r) == ['{"a": 1}'])[3:] == ('api', "stdout lines == ['{\"a\": 1}']")
+        assert self._plain(cli.json_lines(_r).len() == 1)[3:] == ('api', 'len(stdout json lines) == 1')
+        # a name the test gives replaces the generated one, in every judgement
+        for _field in (cli.stdout(_r, name='输出'), cli.stderr(_r, name='输出'), cli.lines(_r, name='输出'),
+                       cli.json_lines(_r, name='输出')):
+            assert (_field == 0).name == '输出'
+
+    def test_what_is_said_when_there_is_nothing_to_judge(self):
+        _none = cli.Result(['x'], 0, None, None)
+        assert self._plain(cli.stdout(_none, name='n') == '') == (
+            'n', False, 'stdout was not captured', 'api', "stdout == ''")
+        assert self._plain(cli.stderr(_none) == '')[2:] == ('stderr was not captured', 'api', "stderr == ''")
+        assert self._plain(cli.lines(_none, name='n') == []) == (
+            'n', False, 'stdout was not captured', 'api', 'stdout lines == []')
+        assert self._plain(cli.json_lines(_none, name='n') == []) == (
+            'n', False, 'stdout was not captured', 'api', 'stdout json lines == []')
+        assert self._plain(cli.lines(object()) == [])[2] == 'stdout was not captured'
+
+    def test_a_line_that_is_not_json_is_quoted_up_to_a_length(self):
+        _r = cli.Result(['x'], 0, '{"ok": 1}\n' + 'y' * 300 + '\n', '')
+        _check = cli.json_lines(_r, name='n') == []
+        assert (_check.name, _check.ok, _check.src, _check.claim) == ('n', False, 'api', 'stdout json lines == []')
+        assert _check.expr == "line 2 of stdout is not JSON (Expecting value: line 1 column 1 (char 0)): '{}'".format('y' * 120)
+
+    def test_what_an_offer_says(self):
+        _help = cli.Result(['shop', '--help'], 0, 'usage: shop [--json]', 'see also --yaml', command='shop --help')
+        _json, _yaml, _xml = cli.offers(_help, '--json', '--yaml', '--xml')
+        assert self._plain(_json) == ('帮助里列出 --json', True, '--json is in the help of: shop --help', 'schema',
+                                      'help lists --json')
+        assert _yaml.ok and self._plain(_xml)[1:3] == (False, '--xml is not in the help of: shop --help')
+        # stdout and stderr are two texts: a name is not made of the end of one and the start of the other
+        _split = cli.Result(['x'], 0, 'usage: x --js', 'on')
+        assert not cli.offers(_split, '--json')[0].ok and cli.offers(_split, '--js')[0].ok
+        assert cli.offers(cli.Result(['x'], 0, '--json', ''), '--json')[0].expr == '--json is in the help of: the command'
+        assert cli.offers(object(), '--json')[0].expr == '--json is not in the help of: the command'
+
+    def test_a_result_without_a_command_line(self):
+        assert repr(cli.Result(['x'], 3)) == 'Result(command: exit 3)'
+        assert cli.Result(['x'], 0).ms == 0.0 and cli.Result(['x'], 0).shown == []
+
+    @pytest.mark.skipif(not POSIX, reason='permission bits')
+    def test_the_original_error_is_kept(self, tmp_path):
+        _file = tmp_path / 'tool'
+        _file.write_text('#!/bin/sh\n')
+        _file.chmod(0o644)
+        with pytest.raises(cli.CommandNotExecutableError) as _e:
+            cli.run([str(_file)])
+        import errno
+        assert (_e.value.errno, _e.value.filename) == (errno.EACCES, str(_file)) and _e.value.strerror
+        assert isinstance(_e.value.__cause__, PermissionError) and not isinstance(_e.value.__cause__, cli.CommandNotExecutableError)
+        with pytest.raises(cli.CommandNotFoundError) as _e:
+            cli.run(['no-such-tool-ipandora'])
+        assert (_e.value.errno, _e.value.filename) == (errno.ENOENT, 'no-such-tool-ipandora') and _e.value.strerror
+        assert type(_e.value.__cause__) is FileNotFoundError
+
+    def test_what_the_exceptions_carry(self, shop):
+        with pytest.raises(cli.CommandFailedError) as _e:
+            cli.run(shop + ['fail'], check=True)
+        _err = _e.value
+        assert _err.cmd == shop + ['fail'] and _err.output == '' and _err.stdout == ''
+        assert _err.stderr.endswith('no such order\n') and _err.returncode == 2
+        with pytest.raises(cli.CommandTimeoutError) as _e:
+            cli.run(shop + ['sleep', '30'], timeout=0.5)
+        assert _e.value.cmd == shop + ['sleep', '30'] and _e.value.timeout == 0.5
+
+    def test_what_is_said_of_an_empty_name(self):
+        _help = cli.Result(['shop', '--help'], 0, 'usage: shop [--json] [--]\n', '')
+        _empty, _dashes, _spaces = cli.offers(_help, '', '--', ' ')
+        assert self._plain(_empty) == ('帮助里列出 ', False, "an empty name ('') is not something a tool offers", 'schema',
+                                       'help lists ')
+        assert _dashes.expr == "an empty name ('--') is not something a tool offers"
+        assert _spaces.expr == "an empty name (' ') is not something a tool offers"
+
+    def test_what_the_exit_judgements_are_called(self, shop):
+        _ok, _failed = cli.run(shop + ['say', 'x']), cli.run(shop + ['noise', '0'])
+        _failed.returncode = 1
+        assert self._plain(cli.exit_ok(_ok)) == ('命令成功（退出码 0）', True, 'exit code = 0 (expected 0)', 'api',
+                                                 'exit code == 0')
+        assert self._plain(cli.exit_is(_ok, 2)) == ('退出码为 2', False, 'exit code = 0 (expected 2); stderr: said x',
+                                                    'api', 'exit code == 2')
+        assert cli.exit_ok(_ok, name='n').name == 'n' and cli.exit_is(_ok, 0, name='n').name == 'n'
+        # nothing on stderr: nothing quoted
+        assert cli.exit_ok(_failed).expr == 'exit code = 1 (expected 0)'
+        assert cli.exit_ok(object()).expr == 'no exit code: not the result of a command (object)'
+        assert cli.exit_is(cli.Result(['x'], '0'), 0).expr == "exit code = '0', not a number (expected 0)"
+
+    def test_how_much_of_stderr_a_failed_judgement_quotes(self):
+        def _expr(stderr):
+            return cli.exit_ok(cli.Result(['x'], 1, '', stderr)).expr[len('exit code = 1 (expected 0)'):]
+        assert _expr('one\ntwo\n\nthree\n  four  \n') == '; stderr: two | three | four'     # the last three lines
+        assert _expr('y' * cli.STDERR_SHOWN) == '; stderr: ' + 'y' * cli.STDERR_SHOWN            # just fits
+        assert _expr('x' + 'y' * cli.STDERR_SHOWN) == '; stderr: …' + 'y' * cli.STDERR_SHOWN     # one more: the end of it
+        assert cli.STDERR_SHOWN == 300
+
+    def test_what_is_shown_of_arguments_and_commands(self, shop, case):
+        import pathlib
+        assert cli.shown_args([pathlib.Path('/opt') / 'tool', 'x']) == [os.path.join('/opt', 'tool'), 'x']
+        # `--token=abc` carries its value: the word after it is not one
+        assert cli.shown_args(['t', '--token=abc', 'visible']) == ['t', '--token=' + MASK, 'visible']  # pragma: allowlist secret
+        # one string is one word unless it is said to be a shell command
+        assert cli.shown_command('two words') == "'two words'"
+        assert cli.shown_command('echo token=abc', one_string=True) == 'echo token=' + MASK
+        assert cli.shown_command(['a', 'b c'], one_string=True) == "a 'b c'"
+        _r = cli.run(shop + ['say', 'abc'], mask=['abc'])
+        assert _r.shown[-1] == MASK and _r.as_tool()['args']['argv'][-1] == MASK
+
+    @pytest.mark.skipif(not POSIX, reason='a command that is everywhere')
+    def test_a_command_given_as_one_word(self):
+        _r = cli.run('true')
+        assert _r.returncode == 0 and _r.shown == ['true'] and _r.as_tool()['name'] == 'true'
+        with pytest.raises(cli.CommandNotFoundError) as _e:
+            cli.run('no-such-tool-ipandora')
+        assert "'no-such-tool-ipandora'" in str(_e.value)
+
+    def test_variables_taken_away_alone(self, shop, case):
+        _env = dict(os.environ)
+        _gone = next(_k for _k in _env if _k not in ('PATH', 'SYSTEMROOT'))
+        del _env[_gone]
+        cli.run(shop + ['say', 'x'], env=_env)
+        assert case.exchanges[0]['request_headers']['env'] == '去掉 1 个'
+
+    def test_text_or_bytes_as_subprocess_decides(self, shop):
+        assert cli.run(shop + ['bytes'], universal_newlines=False).stdout == b'ok \xff\xfe end'
+        assert cli.run(shop + ['bytes'], universal_newlines=True).stdout == 'ok \ufffd\ufffd end'
+        # an encoding or an error handler means text, as in subprocess
+        assert cli.run(shop + ['bytes'], text=False, encoding='latin-1').stdout == 'ok \xff\xfe end'
+        assert cli.run(shop + ['bytes'], text=False, errors='ignore').stdout == 'ok  end'
+        assert cli.run(shop + ['bytes'], encoding='latin-1', errors='strict').stdout == 'ok \xff\xfe end'
+
+    @pytest.mark.skipif(not POSIX, reason='file descriptors')
+    def test_stdin_is_closed_whatever_this_process_has(self, shop):
+        # give this process a stdin that never ends: the command must not inherit it
+        _read, _write = os.pipe()
+        _saved = os.dup(0)
+        os.dup2(_read, 0)
+        try:
+            assert cli.run(shop + ['stdin'], timeout=20).stdout == 'null\n'
+            assert cli.run(shop + ['stdin'], stdin=_read, timeout=20).stdout == 'not null\n'      # unless the test says
+        finally:
+            os.dup2(_saved, 0)
+            for _fd in (_saved, _read, _write):
+                os.close(_fd)
+
+    @pytest.mark.skipif(not POSIX, reason='process groups')
+    def test_what_is_read_after_the_kill_when_something_still_holds_the_pipes(self, shop, monkeypatch):
+        # Only the command is killed (no session of its own); what it started writes later. The margins are
+        # wide on purpose -- the write a second after the kill, the wait for it eight more: on a loaded machine
+        # the grandchild started late, wrote after a 3-second wait had ended, and the test failed by itself.
+        monkeypatch.setattr(cli, 'KILL_GRACE', 9.0)
+        with pytest.raises(cli.CommandTimeoutError) as _e:
+            cli.run(shop + ['late', '2'], timeout=1, start_new_session=False)
+        assert _e.value.output == 'spawned\nlate \ufffd\n' and _e.value.stderr == 'warned\nlate too\n'
+        with pytest.raises(cli.CommandTimeoutError) as _e:
+            cli.run(shop + ['late', '2'], timeout=1, start_new_session=False, text=False)
+        assert _e.value.output == b'spawned\nlate \xff\n' and _e.value.stderr == b'warned\nlate too\n'
+        subprocess.run(['pkill', '-f', 'bytes..108, 97, 116, 101'], check=False)
+
+    @pytest.mark.skipif(not POSIX, reason='signals')
+    def test_what_a_timeout_carries(self, shop, case):
+        _args = shop + ['sleep', '30', '--token', 'abc']
+        with pytest.raises(cli.CommandTimeoutError) as _e:
+            cli.run(_args, timeout=0.5)
+        _result = _e.value.result
+        assert _result.args == _args and _result.returncode == -signal.SIGKILL
+        assert _result.command == case.exchanges[0]['url'] and _result.command.endswith('sleep 30 --token ' + MASK)
+        assert _result.shown[-4:] == ['sleep', '30', '--token', MASK] and _result.ms >= 500
+        assert repr(_result).endswith('sleep 30 --token {}: signal SIGKILL)'.format(MASK))
+        assert case.exchanges[0]['status'] == -signal.SIGKILL and case.exchanges[0]['ms'] == _result.ms
+
+    @pytest.mark.skipif(not POSIX, reason='permission bits')
+    def test_what_is_recorded_of_a_command_that_did_not_start(self, shop, tmp_path, case):
+        _file = tmp_path / 'tool'
+        _file.write_text('#!/bin/sh\n')
+        _file.chmod(0o644)
+        with pytest.raises(cli.CommandNotExecutableError) as _e:
+            cli.run([str(_file), '--now'])
+        assert str(_e.value) == '命令没有启动：{!r} 不能执行（没有执行权限，或不是可执行文件）'.format(str(_file))
+        assert case.exchanges[0]['error'] == str(_e.value) and case.exchanges[0]['ms'] > 0
+        # an error of the system's that is not about the command: as the system words it
+        with pytest.raises(FileNotFoundError) as _e:
+            cli.run(shop + ['cwd'], cwd=tmp_path / 'nowhere')
+        assert case.exchanges[1]['error'] == str(_e.value) and case.exchanges[1]['error'].startswith('[Errno 2]')
+        # an error that is the call's own mistake: with its type
+        with pytest.raises(TypeError) as _e:
+            cli.run(shop + ['say', 'x'], env=dict(os.environ, RETRIES=3))
+        assert case.exchanges[2]['error'] == 'TypeError: {}'.format(_e.value)
+        # a shell command has no first argument to name: the command line is what is named
+        with pytest.raises(FileNotFoundError):
+            cli.run('echo hi', shell=True, cwd=tmp_path / 'nowhere')
+        assert case.exchanges[3]['reason'] == 'not started'
+
+    def test_a_call_that_breaks_off_leaves_no_command_running(self, shop, case):
+        _started = time.monotonic()
+        with pytest.raises(TypeError):                                  # text for a command read as bytes
+            cli.run(shop + ['sleep', '30'], input='text', text=False)
+        assert time.monotonic() - _started < 4                          # killed, not waited for
+        [_ex] = case.exchanges
+        assert _ex['reason'] == 'interrupted' and _ex['error'].startswith('TypeError: ') and len(_ex['error']) > 15
+        assert _ex['ms'] > 0
+
+    def test_stderr_quoted_in_an_error_has_no_masked_value(self):
+        _secret = 's3cr3t-Value-91'  # pragma: allowlist secret
+        _says = 'import sys, time; sys.stderr.write("denied for " + sys.argv[1]); sys.stderr.flush(); '
+        with pytest.raises(cli.CommandFailedError) as _e:
+            cli.run([sys.executable, '-c', _says + 'sys.exit(3)', _secret], check=True, mask=[_secret])
+        assert _secret not in str(_e.value) and str(_e.value).endswith('; stderr: denied for ' + MASK)
+        with pytest.raises(cli.CommandTimeoutError) as _e:
+            cli.run([sys.executable, '-c', _says + 'time.sleep(30)', _secret], timeout=1, mask=[_secret])
+        assert _secret not in str(_e.value) and str(_e.value).endswith('; stderr: denied for ' + MASK)
+        # the result a timeout carries is judged like any other: what a judgement quotes of it is masked too
+        assert cli.exit_ok(_e.value.result).expr.endswith('; stderr: denied for ' + MASK)
+        assert cli.seen(_e.value.result, 'stderr') == 'denied for ' + MASK
+
+    def test_output_that_was_not_captured_is_empty_in_the_evidence(self, shop, case):
+        cli.run(shop + ['say', 'x'], capture_output=False, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        assert (case.exchanges[0]['response_body'], case.exchanges[0]['stderr']) == ('', '')
+

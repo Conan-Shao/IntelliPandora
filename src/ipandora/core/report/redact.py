@@ -140,6 +140,11 @@ def _redact_pairs(text: str) -> str:
     return SEGMENT.sub(_segment, text)
 
 
+# The password of a URL: `https://alice:hunter2@host/`, `postgres://app:pw@db:5432/x`,
+# `redis://:pw@cache`. The user stays; `host:8080/p@x` and `git@host` have no password (CR35).
+URL_PASSWORD = re.compile(r'(?P<head>\b[A-Za-z][A-Za-z0-9+.-]*://[^/\s:@]*:)(?P<password>[^/\s@]+)(?=@)')
+
+
 def redact_text(value: str) -> str:
     """Mask credential-shaped substrings in free text, and credential-named key=value pairs."""
     if not isinstance(value, str) or not value:
@@ -147,6 +152,8 @@ def redact_text(value: str) -> str:
     _out = value
     for _pattern in VALUE_PATTERNS:
         _out = _pattern.sub(MASK, _out)
+    if '://' in _out:
+        _out = URL_PASSWORD.sub(lambda _m: _m.group('head') + MASK, _out)
     _out = MNEMONIC.sub(MASK, _out)
     if '=' in _out:
         _out = _redact_pairs(_out)

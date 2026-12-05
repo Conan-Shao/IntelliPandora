@@ -65,6 +65,7 @@ GRPC_NO_ANSWER = ('UNAVAILABLE', 'DEADLINE_EXCEEDED')
 # code under check=True is the tool's own answer, like a gRPC error status.
 CLI_NOT_STARTED = ('CommandNotFoundError', 'CommandNotExecutableError')
 CLI_TIMEOUT = 'CommandTimeoutError'
+DID_NOT_RAISE = re.compile(r"DID NOT RAISE (?:<class '(?:[\w.]+\.)?(\w+)'>|\S+)")
 CLI_FAILED = re.compile(r'^(?:E\s+)?(?:[\w.]+\.)?CommandFailedError\b', re.MULTILINE)
 
 # A case that ran out of time, or waited too long for a shared resource, says
@@ -178,7 +179,11 @@ def classify(nodeid: str, outcome: str, message: str, locator_failures=None, fau
                             _first.split(PERF_FAILED_MARKER, 1)[1].lstrip('：: ')[:200]))
 
     _failed_checks = list(CHECK_LINE.finditer(_message))
-    _asserted = bool(_failed_checks) or 'AssertionError' in _message \
+    # pytest.raises that caught nothing names the type it waited for: a judgement that
+    # failed, not that error being raised -- `DID NOT RAISE <class '...ConnectionError'>`
+    # was "the environment is down" (CR35)
+    _not_raised = DID_NOT_RAISE.search(_message)
+    _asserted = bool(_failed_checks) or 'AssertionError' in _message or bool(_not_raised) \
         or any(_l.lstrip().startswith('assert ') for _l in _message.splitlines())
 
     _locator = _locator_finding(locator_failures, _message, _asserted)
@@ -196,9 +201,12 @@ def classify(nodeid: str, outcome: str, message: str, locator_failures=None, fau
     _raised = RAISED_TRANSPORT.search(_message)
     _grpc = GRPC_ANSWER.search(_message)
     _answered = _grpc.group(1) if _grpc and _grpc.group(1) not in GRPC_NO_ANSWER and not _raised else ''
+    # check=True and a non-zero exit code: the tool answered, and what its stderr says --
+    # "upstream timed out" -- is its own account, as a gRPC status's details are (CR35)
+    _exited = bool(CLI_FAILED.search(_message)) and not _raised
     _transport = _raised.group(1) if _raised else \
         next((_m for _m in TRANSPORT_MARKERS if _m in _message), None)
-    if _transport and not _answered and (_raised or not _asserted or (_exprs and all(
+    if _transport and not _answered and not _exited and (_raised or not _asserted or (_exprs and all(
             TRANSPORT_TYPE.search(_e) for _e in _exprs))):
         _marked = re.search(re.escape(INJECTED_MARKER) + r': ([^\n]*)\)', _message)
         if _marked:
@@ -244,7 +252,11 @@ def classify(nodeid: str, outcome: str, message: str, locator_failures=None, fau
         return _finding(Category.DEFECT, Confidence.HIGH,
                         '{} 上的判定不成立：被测系统返回的值与判定不符'.format('/'.join(_sources)), _sources)
 
-    if CLI_FAILED.search(_message):
+    if _not_raised and not _failed_checks:
+        return _finding(Category.DEFECT, Confidence.MEDIUM,
+                        '用例预期会抛出 {}，实际没有抛出：被测系统的行为和用例预期的不同'.format(_not_raised.group(1)))
+
+    if _exited:
         return _finding(Category.DEFECT, Confidence.MEDIUM,
                         '命令以非零退出码结束（check=True）：这是被测工具自己的应答，不是环境问题；用例没有预期这个退出码')
 
