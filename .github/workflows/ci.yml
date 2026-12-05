@@ -18,6 +18,14 @@ concurrency:
   group: ci-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+# Where each job runs: GitHub-hosted, unless the repository is private and a
+# repository variable names a self-hosted runner's label -- LINUX_RUNNER for
+# the jobs that need nothing of the host, PRIVILEGED_RUNNER for those that
+# need Docker or KVM. A public repository always runs here on GitHub's
+# machines: anyone can open a pull request on it, and its code would run on
+# ours. The one job that can write (`tag`) never moves. See
+# docs/dev/self-hosted-runner.md; scripts/check_runners.py checks all this.
+#
 # Actions are pinned to a commit SHA, never a tag: a tag can be moved to point
 # at different code, a SHA cannot. The comment names the version for humans
 # and for scripts/check_components.py, which checks the pin against
@@ -31,7 +39,7 @@ jobs:
   # everything. Actions minutes are the cost: a private repository's monthly
   # allowance went in a fortnight of full runs on every push to every PR.
   changes:
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event.repository.private && vars.LINUX_RUNNER || 'ubuntu-latest' }}
     outputs:
       code: ${{ steps.diff.outputs.code }}
       android: ${{ steps.diff.outputs.android }}
@@ -55,7 +63,7 @@ jobs:
   # before anything is tagged.
   test:
     needs: changes
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event.repository.private && vars.LINUX_RUNNER || 'ubuntu-latest' }}
     strategy:
       fail-fast: false
       matrix:
@@ -84,7 +92,9 @@ jobs:
       # suite that quietly skips its browser tests in CI tests nothing.
       - name: Install the browser for the web tests
         if: needs.changes.outputs.code == 'true'
-        run: python -m playwright install --with-deps chromium-headless-shell
+        # --with-deps installs the browser's system libraries through sudo: on GitHub's
+        # machines only. A self-hosted runner has them already (docs/dev/self-hosted-runner.md)
+        run: python -m playwright install ${{ runner.environment == 'github-hosted' && '--with-deps' || '' }} chromium-headless-shell
 
       # The consistency checker of core/consistency.py: elle-cli, a Java tool
       # (Java 21 is on the runner as JAVA_HOME_21_X64). Downloaded from its
@@ -150,7 +160,7 @@ jobs:
   android:
     needs: changes
     if: needs.changes.outputs.android == 'true'
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event.repository.private && vars.PRIVILEGED_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -169,6 +179,8 @@ jobs:
           pip install --no-deps --no-build-isolation -e .
 
       - name: Let the emulator use KVM
+        # a self-hosted runner has no sudo; its user is in the kvm group (docs/dev/self-hosted-runner.md)
+        if: runner.environment == 'github-hosted'
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
@@ -211,7 +223,7 @@ jobs:
   chaos-mesh:
     needs: changes
     if: needs.changes.outputs.chaos_mesh == 'true'
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event.repository.private && vars.PRIVILEGED_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -249,7 +261,7 @@ jobs:
   netem:
     needs: changes
     if: needs.changes.outputs.netem == 'true'
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event.repository.private && vars.PRIVILEGED_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -278,7 +290,7 @@ jobs:
   kafka:
     needs: changes
     if: needs.changes.outputs.kafka == 'true'
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event.repository.private && vars.PRIVILEGED_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -309,7 +321,7 @@ jobs:
   test-without-ai:
     needs: changes
     if: needs.changes.outputs.code == 'true'
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event.repository.private && vars.LINUX_RUNNER || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -327,7 +339,9 @@ jobs:
           pip install --no-deps --no-build-isolation -e .
 
       - name: Install the browser for the web tests
-        run: python -m playwright install --with-deps chromium-headless-shell
+        # --with-deps installs the browser's system libraries through sudo: on GitHub's
+        # machines only. A self-hosted runner has them already (docs/dev/self-hosted-runner.md)
+        run: python -m playwright install ${{ runner.environment == 'github-hosted' && '--with-deps' || '' }} chromium-headless-shell
 
       # Only the package is removed. Deleting test/testai along with it -- which
       # this step used to do -- meant the check could pass even if the suite
@@ -338,7 +352,7 @@ jobs:
           IPANDORA_REQUIRE_BROWSER=1 pytest test/ -v -n logical
 
   layering:
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event.repository.private && vars.LINUX_RUNNER || 'ubuntu-latest' }}
     steps:
       # Whole history: the PR-text step below reads the commits between the
       # pull request's base and head.
@@ -360,6 +374,11 @@ jobs:
       # Standard library only, so it runs before anything is installed.
       - name: Components are registered
         run: python scripts/check_components.py
+
+      # A job may move to a self-hosted runner only in a private repository,
+      # never one that writes, never with sudo or with Docker on the plain one
+      - name: Every job runs where it may
+        run: python scripts/check_runners.py
 
       # This used to be a second, weaker grep written inline here, over src/
       # alone, while the real check (scripts/check_secrets.py) ran only in
@@ -408,7 +427,7 @@ jobs:
   # the build, which is not pinned by anything in this repo. So: look inside
   # the wheel. See scripts/check_packaging.py.
   packaging:
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event.repository.private && vars.LINUX_RUNNER || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -434,7 +453,7 @@ jobs:
   # (older than the latest tag, a heading that is not vX.Y.Z, no notes) fails
   # here, before merge. Read-only: it runs the repository's script.
   version:
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event.repository.private && vars.LINUX_RUNNER || 'ubuntu-latest' }}
     outputs:
       tag: ${{ steps.next.outputs.tag }}
     steps:
@@ -471,7 +490,7 @@ jobs:
   tag:
     needs: [version, changes, test, android, chaos-mesh, netem, kafka, test-without-ai, layering, packaging]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.version.outputs.tag != ''
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-latest            # always GitHub-hosted: it can write
     permissions:
       contents: write                 # create the tag
       actions: write                  # start release.yml on it
