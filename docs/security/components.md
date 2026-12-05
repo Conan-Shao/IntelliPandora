@@ -30,7 +30,7 @@
 | mcp | extra:mcp | >=2.0,<3 | 作为 agent 的 MCP 服务端；作为客户端测试 MCP 服务（`core/mcptest.py`，决策 23） | MIT | 通过 stdio 与 agent 通信；作为客户端时启动用例指定的命令，或连接用例指定的 URL | 2026-11-05 |
 | pytest-xdist | extra:parallel | >=3.8,<4 | `--workers` 多进程并行 | MIT | 启动 N 个本机子进程运行用例，经 stdin/stdout 管道通信（execnet），不联网。pytest-dev 组织维护；3.8.0 发布于 2025-07，超过 12 个月无新版，但功能稳定、仍在维护，按此登记 | 2026-11-05 |
 | pytest-timeout | extra:parallel | >=2.4,<3 | `--timeout` 单条用例超时 | MIT | 用信号或看门狗线程中断超时用例。pytest-dev 组织维护；2.4.0 发布于 2025-05，超过 12 个月无新版，理由同 pytest-xdist | 2026-11-05 |
-| playwright | extra:web | >=1.64,<2 | Web 自动化驱动 | Apache-2.0 | **运行时下载浏览器**（`python -m playwright install chromium`），默认从微软 CDN 下载，可用 `PLAYWRIGHT_DOWNLOAD_HOST` 指向内部镜像；浏览器版本由 Playwright 版本锁定（1.64.0 → Chromium 1248）。也可以用 `--browser-channel chrome` 改用系统 Chrome。驱动是随包附带的 Node 进程，经管道通信。依赖 greenlet、pyee | 2026-11-05 |
+| playwright | extra:web | >=1.64,<2 | Web 自动化驱动 | Apache-2.0 | **运行时下载浏览器**（`python -m playwright install chromium`），默认从 `cdn.playwright.dev` 下载（1.65 起；之前是微软 CDN），可用 `PLAYWRIGHT_DOWNLOAD_HOST` 指向内部镜像；浏览器版本由 Playwright 版本锁定（1.65.2 → Chromium 1255，即 Chrome for Testing 159；Firefox 1572）。也可以用 `--browser-channel chrome` 改用系统 Chrome。驱动是随包附带的 Node 进程，经管道通信。依赖只剩 greenlet（1.65 去掉了 pyee）。2026-12-05 锁文件从 1.64.0 升到 1.65.2（2026-11-14，满 14 天；1.65.3 未满）：有 PyPI 来源证明（microsoft/playwright-python 的 publish.yml），各平台都有 wheel | 2026-12-05 |
 | pytest-playwright | extra:web | >=0.10,<0.11 | `page` / `browser` fixture、失败截图与 trace | Apache-2.0 | 每次会话开始时清空 `--output` 目录（框架为每次运行单独指定一个）。还是 0.x，锁到一个次版本，并有集成测试检查我们依赖的 fixture 和选项。传递依赖 text-unidecode 为 Artistic / GPL 双许可，按 Artistic 使用，见 `scripts/check_components.py` 的 REVIEWED_LICENSES | 2026-11-05 |
 | pillow | extra:visual | >=12,<14 | 读写图片、遮罩、差异图 | MIT-CMU | 只解码测试自己产生的截图和仓库里的基准图。**图像解析历史上漏洞多**（`15` §7），每日扫描重点关注；13.x 要求 Python ≥ 3.11，3.10 上解析到 12.x | 2026-11-05 |
 | pixelmatch | extra:visual | >=0.4,<0.5 | 逐像素比对：抗锯齿识别、YIQ 色差 | ISC | 纯 Python，无依赖，不联网。整图比对约 0.7 秒（1280×720），只在差异包围盒上运行，局部变化时为毫秒级，计数与整图一致（有测试） | 2026-11-05 |
@@ -39,7 +39,7 @@
 | selenium | extra:android | >=4.51.0,<5 | Android 的 App 内 H5（`core/android.py` 的 `android_webview`，决策 14 M5d）：用例拿到的是它的 Chrome 驱动，经用户提供的 chromedriver 接上 App 里的 WebView | Apache-2.0 | 原本是 Appium-Python-Client 的间接依赖（iOS），版本不变，已在两份 CI 锁文件里、每天扫描。**wheel 里带 Selenium Manager**（Rust 写的可执行文件），在没给驱动路径时会自己下载浏览器和驱动：框架总是把 `android.chromedriver` 显式传给 `Service(executable_path=...)`，所以它不会运行；没配路径就报错，不去下载。chromedriver 经 adb 转发的本机端口连设备上 WebView 的调试接口，不往设备上装东西。传递依赖 trio、trio-websocket、wsproto、outcome、sortedcontainers、websocket-client、PySocks 同上一行 | 2026-11-28 |
 | Appium-Python-Client | extra:ios | >=6.1.5,<7 | iOS 自动化（`core/ios.py`，决策 14 §6 M6）的客户端：经 W3C WebDriver 协议驱动用户在 Mac 上运行的 Appium 服务（XCUITest 驱动） | Apache-2.0 | 连用例指定的 Appium 服务地址（默认本机 `127.0.0.1:4723`），不起服务、不往设备上装东西——往设备上装 WebDriverAgent 的是 Appium 的 XCUITest 驱动（见"iOS 验收作业专用"）。带来 selenium（Apache-2.0）及其 trio、trio-websocket、wsproto、outcome、sortedcontainers、websocket-client、PySocks，许可证均在白名单内；pip-audit 无已知漏洞。6.1.5 发布于 2026-11-06（满 14 天）；Android 对比作业（`requirements/bench.in`）钉同一版本，原来的 6.0.8 一并升级 | 2026-11-24 |
 | confluent-kafka | extra:kafka | >=2.16.0,<3 | Kafka 消息（`core/kafka.py`，决策 14 D6b）：用例直接用它的 Producer / Consumer，框架只在子类里记录证据、带链路、让送不出去的消息抛异常 | Apache-2.0 | 编译好的 C 扩展，librdkafka（含 OpenSSL、zstd、lz4 等）静态编进 wheel，不从系统加载。连接用例配置的 broker；不带 Schema Registry 等可选组（`schemaregistry`、`avro` 不装）。依赖只有 typing-extensions（3.10 上，已在锁里）。2.16.1（2026-10-28）未满 14 天，它只改了 Schema Registry 客户端要求的 certifi 版本，框架不用 Schema Registry，选 2.16.0（2026-10-07）；准入时 OSV 上没有已知漏洞。测试用 librdkafka 自带的 mock 集群（`test.mock.num.brokers`），不联网 | 2026-11-08 |
-| grpcio | extra:grpc | >=1.84.1,<2 | gRPC 调用（`core/rpc.py`，决策 14 D6）：用例直接用 grpcio 的通道和存根，框架只装一个拦截器记录证据 | Apache-2.0 | 编译好的 C 扩展（BoringSSL、c-ares、zlib 都静态编进 wheel，不从系统加载）。框架只建客户端通道、装拦截器，不起服务端；连接用例自己指定的地址。依赖只有 typing-extensions（已在锁里）。最新的 1.85.x、1.84.2 以及 11 月初给 1.78–1.83 各线发的补丁版都未满 14 天，选 1.84.1（2026-10-22）；准入时 OSV 上 1.84 线没有已知漏洞，那批补丁版若带出公告，每日扫描会报出来 | 2026-11-08 |
+| grpcio | extra:grpc | >=1.84.1,<2 | gRPC 调用（`core/rpc.py`，决策 14 D6）：用例直接用 grpcio 的通道和存根，框架只装一个拦截器记录证据 | Apache-2.0 | 编译好的 C 扩展（BoringSSL、c-ares、zlib 都静态编进 wheel，不从系统加载）。框架只建客户端通道、装拦截器，不起服务端；连接用例自己指定的地址。依赖只有 typing-extensions（已在锁里）。最新的 1.85.x、1.84.2 以及 11 月初给 1.78–1.83 各线发的补丁版都未满 14 天，选 1.84.1（2026-10-22）；准入时 OSV 上 1.84 线没有已知漏洞，那批补丁版若带出公告，每日扫描会报出来。2026-12-05 锁文件升到 1.85.3（2026-11-18，满 14 天；1.85.4、1.86.0 未满）：各平台 60 个 wheel；grpcio 一直没有 PyPI 来源证明（1.84.1 也没有） | 2026-12-05 |
 | httpretty | extra:test | >=1.1,<2 | 测试里模拟 HTTP 响应 | MIT | 只在测试中替换 socket | 2026-11-05 |
 | protobuf | extra:test | >=7.36.2,<8 | 测试 `core/rpc.py` 时把真实的 protobuf 消息渲染成 JSON | BSD-3-Clause | 只在测试中使用：框架本身不依赖它（`rpc.render()` 按需导入，用例生成的存根自带 protobuf）。纯 Python 加 upb C 扩展，无依赖。7.37.0rc1 是预发布，选 7.36.2（2026-09-17）；准入时 OSV 上 7.36 线没有已知漏洞 | 2026-11-08 |
 
@@ -55,8 +55,8 @@
 | bandit | tool | ==1.9.4 | 自身代码的静态安全扫描 | Apache-2.0 | 只读源码 | 2026-11-05 |
 | cyclonedx-bom | tool | ==7.5.0 | 生成 SBOM | Apache-2.0 | 只读环境元数据 | 2026-11-05 |
 | build | tool | ==1.6.1 | 构建前端 | MIT | 在隔离环境中构建 | 2026-11-05 |
-| uv | tool | ==0.13.5 | 生成带哈希的锁文件 | MIT OR Apache-2.0 | 解析依赖时访问 PyPI | 2026-11-09 |
-| mutmut | tool | ==3.8.0 | 变异测试（`scripts/mutation.py`），检验测试能否发现被改坏的实现 | BSD-3-Clause | 在临时副本里改写源码并运行测试；不联网。3.8.1 发布未满 14 天，选 3.8.0；依赖 textual、libcst 等，许可证均在白名单内 | 2026-11-06 |
+| uv | tool | ==0.13.9 | 生成带哈希的锁文件 | MIT OR Apache-2.0 | 解析依赖时访问 PyPI。2026-12-05 从 0.13.5 升到 0.13.9（2026-11-17，满 14 天；0.13.10 起未满）；没有 PyPI 来源证明，0.13.5 也没有 | 2026-12-05 |
+| mutmut | tool | ==3.8.1 | 变异测试（`scripts/mutation.py`），检验测试能否发现被改坏的实现 | BSD-3-Clause | 在临时副本里改写源码并运行测试；不联网。依赖 textual、libcst 等，许可证均在白名单内。2026-12-05 从 3.8.0 升到 3.8.1（2026-10-28；3.9.0 未满 14 天），依赖没有变化；没有 PyPI 来源证明，3.8.0 也没有 | 2026-12-05 |
 
 ## 外部工具
 
