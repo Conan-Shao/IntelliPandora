@@ -24,6 +24,13 @@ from ipandora.core.triage.category import (BLAMES_SYSTEM_UNDER_TEST, Category, C
 CHECK_LINE = re.compile(r'\[FAIL\][ \t]*(?P<name>.*?)[ \t]*\((?P<src>\w+)\)(?:[ \t]*\|[ \t]*(?P<expr>.*))?$',
                         re.MULTILINE)
 
+UNREADABLE = re.compile(r"^at '[^']*': (?:no key '[^']*'|expected an? (?:object|list), found (?!NoneType\b)\w+)")
+"""
+The judgement could not read what it judges, because the response is not shaped as the path says
+(core/assertion/jsonpath.py): a key that is not there, an object or a list where something else is.
+Not an index out of range or a null on the way: the shape is there, its content is not -- a value.
+"""
+
 TRANSPORT_MARKERS = ('HttpTimeoutError', 'HttpConnectionError', 'TransportError',
                      'RpcUnavailableError', 'RpcTimeoutError', 'KafkaUnavailableError', 'KafkaTimeoutError',
                      'CommandNotFoundError', 'CommandNotExecutableError', 'CommandTimeoutError',
@@ -290,6 +297,18 @@ def classify(nodeid: str, outcome: str, message: str, locator_failures=None, fau
                             '不成立的判定全是 schema 判定：响应不再符合声明的契约', _sources)
         if set(_sources) == {'perf'}:
             return _finding(*_perf_finding(_message, perf), sources=_sources)
+        _lines = list(CHECK_LINE.finditer(_message))
+        _unread = [UNREADABLE.match((_m.group('expr') or '').strip()) for _m in _lines]
+        if _unread and all(_unread):
+            # Nothing to compare: what the judgements read is not in the response. Saying "the value
+            # does not match" was false -- there is no value (CR40). The field went away or was renamed
+            # (the interface changed), or the case's path is wrong: a new case should check its path.
+            _path = (_lines[0].group('name') or '').split(' ')[0]
+            return _finding(Category.CONTRACT, Confidence.MEDIUM,
+                            '判定读的 {} 在响应里读不到（{}）：接口去掉、改名或改了这个字段的结构；'
+                            '也可能是用例的字段路径写错了，新写的用例先核对路径{}'.format(
+                                _path, (_lines[0].group('expr') or '').strip()[:160],
+                                '（共 {} 条判定读不到）'.format(len(_lines)) if len(_lines) > 1 else ''), _sources)
         return _finding(Category.DEFECT, Confidence.HIGH,
                         '{} 上的判定不成立：被测系统返回的值与判定不符'.format('/'.join(_sources)), _sources)
 
