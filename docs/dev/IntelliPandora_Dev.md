@@ -83,6 +83,7 @@ pytest test/testhttp -q                        # 只跑一个目录
 python scripts/smoke_import.py                 # 每个模块都能导入
 python scripts/check_layering.py               # core/ 不依赖 ai/
 python scripts/check_components.py             # 依赖与登记表一致
+python scripts/check_runners.py                # 每个 CI 作业只在允许的机器上跑
 python scripts/check_docs.py                   # 文档链接有效，参考文档与代码一致
 python scripts/check_packaging.py              # 必需的数据文件进了 wheel
 python scripts/mutation.py core/report/junit.py --tests test/testreport/test_junit.py   # 变异测试
@@ -96,3 +97,4 @@ python scripts/flakes.py                       # 找偶发失败：打乱顺序�
 - **CI 按改动挑作业**（`scripts/ci_changes.py`，CI 的 `changes` 作业）：PR 上，验收作业只在改到对应代码时跑（例如 Android 只看 `core/android.py`、`core/perf.py` 和 `test/testandroid/`），Python 3.10 那遍全量测试不跑，只改文档（`docs/`、`*.md`、`llms.txt`）时只跑文档检查和 `test/testdocs`。改了 CI 工作流、这个脚本、锁文件或打包文件，所有作业都跑。合入 main 后、以及在 Actions 页面手动运行 CI（Run workflow）时，全部作业都跑：发布只看 main 上的那次。私有仓库的 Actions 分钟有限，2026-11 不到半个月就用完了一个月的额度。iOS 验收是另一个工作流，只在改到 iOS 时跑，或手动触发。
 - `test/integration/` 访问公开网站，默认跳过；设置 `IPANDORA_INTEGRATION=1` 才运行：`IPANDORA_INTEGRATION=1 pytest test/integration -v`。
 - CI 上的全部作业都要通过，包括删掉 `src/ipandora/ai` 之后的那一遍（`test-without-ai`）。
+- **自托管 runner**：仓库私有时，设仓库变量 `LINUX_RUNNER` / `PRIVILEGED_RUNNER` 就能把 CI 切到自己的机器上；仓库公开后自动回到 GitHub 的机器。有写权限的作业和发布流程不切。机器怎么准备、注册、清理见 [自托管 runner](self-hosted-runner.md)。

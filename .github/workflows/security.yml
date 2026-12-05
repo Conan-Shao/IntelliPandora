@@ -23,7 +23,7 @@ concurrency:
 # docs/security/report.md.
 jobs:
   scan:
-    runs-on: ubuntu-latest
+    runs-on: ${{ github.event.repository.private && vars.LINUX_RUNNER || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -81,7 +81,7 @@ jobs:
   publish:
     needs: scan
     if: always() && github.event_name != 'pull_request' && github.ref == 'refs/heads/main' && needs.scan.result != 'cancelled'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-latest            # always GitHub-hosted: it can write
     permissions:
       contents: write
       pull-requests: write
