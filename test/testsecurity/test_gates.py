@@ -472,6 +472,7 @@ def test_the_packaging_check_leaves_the_checkout_alone(tmp_path):
     pytest.importorskip('build')
     import check_packaging
     _marker = os.path.join(REPO, 'build', 'cr1-marker')
+    _made = not os.path.isdir(os.path.dirname(_marker))
     os.makedirs(os.path.dirname(_marker), exist_ok=True)
     open(_marker, 'w').close()
     try:
@@ -479,6 +480,10 @@ def test_the_packaging_check_leaves_the_checkout_alone(tmp_path):
         assert os.path.exists(_marker)
     finally:
         os.remove(_marker)
+        # an empty build/ left in the checkout is importable as a namespace package `build`: the
+        # next run where the build front end is not installed did not skip this test, and failed
+        if _made:
+            os.rmdir(os.path.dirname(_marker))
 
 
 # -- npm (M5c: the Appium side of the Android comparison) -------------------------

@@ -81,4 +81,4 @@ def test_paying_publishes_the_event(orders, brokers):
 
 修复的方向取决于类别：只有 harness 才该改用例，defect 和 contract 该报给负责被测系统的人。
 
-例外是刚写的、从没通过过的用例（报告 `report.json` 的 `against_baseline.no_passing_record` 里有它）：归因看不出期望值写错了，期望写错同样归为 defect。对照需求核对期望值——不是对照被测系统这次返回了什么；需求说的不是你写的，就改用例（这条判定还没被人接受过，不算改弱）；找不到依据就交给人。
+例外是刚写的、从没通过过的用例（终端里它标着"（从没通过过）"，报告 `report.json` 的 `against_baseline.no_passing_record` 里有它）：归因看不出期望值写错了，期望写错同样归为 defect。对照需求核对期望值——不是对照被测系统这次返回了什么；需求说的不是你写的，就改用例（这条判定还没被人接受过，不算改弱）；找不到依据就交给人。

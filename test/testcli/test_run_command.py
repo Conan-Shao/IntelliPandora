@@ -12,6 +12,7 @@ part CI depends on.
 """
 import json
 import os
+import re
 import subprocess
 import sys
 import textwrap
@@ -213,3 +214,118 @@ class TestJudgementBaselineGate:
         self.cli(root, '--update-baseline', '--no-report')
         (root / 'tests' / 'test_fee.py').write_text(textwrap.dedent(self.WEAK), encoding='utf-8')
         assert self.cli(root, '--no-report', '--fail-on-weakened', '--no-baseline').returncode == 0
+
+
+class TestTheTerminalSaysWhyEachFailed:
+    """
+    CR40: the terminal said "2 failed" and a path; why each failed was only in report.json. An agent
+    without MCP reads the terminal, so each failure is listed there under what triage blamed.
+    """
+
+    MANY = '''
+        import pytest
+
+        from ipandora.core.assertion import assert_all, failed, gap, passed
+
+        def test_ok():
+            assert_all(passed('状态正确', 'status = 200', src='api'))
+
+        def test_judges_nothing():
+            pass
+
+        def test_two_wrong():
+            assert_all(gap('订单落库', '没查数据库', src='derived'),
+                       failed('金额一致', 'got 3, want 5', src='api'), failed('币种一致', 'got USD', src='api'))
+
+        def test_raises():
+            raise RuntimeError('the fixture data is gone\\nand this is the second line')
+
+        @pytest.mark.parametrize('n', range(7))
+        def test_many(n):
+            assert_all(failed('长度一致', 'x' * 300, src='api'))
+    '''
+
+    @staticmethod
+    def block(out):
+        """The failure lines: category headings, the cases under them, the closing hint."""
+        _lines = out.splitlines()
+        _start = next(_i for _i, _l in enumerate(_lines) if _l.startswith('  判定 '))
+        _block = []
+        for _line in [_l for _l in _lines[_start + 1:] if _l.strip()]:
+            if not (re.match(r'  \S+（\d+）：', _line) or _line.startswith('    ') or _line.startswith('  从没通过过')):
+                break
+            _block.append(_line)
+        return _block
+
+    def test_each_failure_with_its_reason_and_the_judgement_that_did_not_hold(self, tmp_path, reports):
+        suite = write_suite(tmp_path, 'test_f.py', FAILING)
+        block = self.block(ipandora('run', suite, '--no-report', reports=reports, cwd=str(tmp_path)).stdout)
+        assert block == [
+            '  产品缺陷（1）：对照需求核对实际值，确认后提缺陷',
+            '    test_f.py::test_broken  高置信 · api 上的判定不成立：被测系统返回的值与判定不符',
+            '      金额一致：got 3, want 5',
+        ]
+
+    def test_a_passing_run_lists_nothing(self, tmp_path, reports):
+        suite = write_suite(tmp_path, 'test_p.py', PASSING)
+        out = ipandora('run', suite, '--no-report', reports=reports, cwd=str(tmp_path)).stdout
+        from ipandora.core.triage.category import LABEL
+        assert 'PASS' in out and not any('  {}（'.format(_label) in out for _label in LABEL.values())
+
+    def test_five_per_category_long_lines_clipped_errors_by_their_first_line(self, tmp_path, reports):
+        suite = write_suite(tmp_path, 'test_m.py', self.MANY)
+        done = ipandora('run', suite, reports=reports, cwd=str(tmp_path))
+        block = self.block(done.stdout)
+        assert block[0].startswith('  产品缺陷（8）：')
+        listed = [_l for _l in block if _l.startswith('    test_m.py::')]
+        assert [_l.split()[0] for _l in listed if 'test_many' in _l or 'test_two' in _l] == [
+            'test_m.py::test_two_wrong', 'test_m.py::test_many[0]', 'test_m.py::test_many[1]',
+            'test_m.py::test_many[2]', 'test_m.py::test_many[3]']
+        assert '      金额一致：got 3, want 5（另有 1 条不成立）' in block
+        assert '      长度一致：' + 'x' * 155 + '…' in block           # 160 characters, then clipped
+        assert '    … 共 8 条，其余在报告里' in block
+        raised = block.index(next(_l for _l in block if _l.startswith('    test_m.py::test_raises')))
+        assert block[raised + 1] == '      RuntimeError: the fixture data is gone'
+        assert 'report.html' in done.stdout
+        # a pass that judged nothing is said elsewhere in the summary, not here as a failure
+        assert '1 unverified' in done.stdout and not any('test_judges_nothing' in _l for _l in block)
+
+    def test_without_a_report_it_does_not_point_to_one(self, tmp_path, reports):
+        suite = write_suite(tmp_path, 'test_m.py', self.MANY)
+        block = self.block(ipandora('run', suite, '--no-report', reports=reports, cwd=str(tmp_path)).stdout)
+        assert '    … 共 8 条' in block
+
+    def test_a_case_the_baseline_never_saw_pass_is_marked(self, tmp_path):
+        (tmp_path / 'conf').mkdir()
+        (tmp_path / 'tests').mkdir()
+        (tmp_path / 'tests' / 'test_fee.py').write_text(textwrap.dedent('''
+            def test_old():
+                fee = 1
+                assert fee >= 0
+        '''), encoding='utf-8')
+        _env = dict(os.environ, IPANDORA_REPORTS_DIR=str(tmp_path / 'reports'),
+                    IPANDORA_RUNS_DIR=str(tmp_path / 'runs'))
+        _env.pop('IPANDORA_CONFIG_DIR', None)
+
+        def cli(*args):
+            return subprocess.run([sys.executable, '-m', 'ipandora.run', 'run', 'tests', '--no-report'] + list(args),
+                                  capture_output=True, text=True, env=_env, cwd=str(tmp_path), timeout=180)
+        assert cli('--update-baseline').returncode == 0
+        (tmp_path / 'tests' / 'test_fee.py').write_text(textwrap.dedent('''
+            def test_old():
+                fee = -1
+                assert fee >= 0
+
+            def test_new():
+                fee = 50
+                assert fee == 0
+        '''), encoding='utf-8')
+        block = self.block(cli().stdout)
+        assert [_l.split()[0] for _l in block if _l.startswith('    tests/')] == [
+            'tests/test_fee.py::test_old', 'tests/test_fee.py::test_new（从没通过过）']
+        assert block[-1] == '  从没通过过的用例，期望值也可能写错了：对照需求核对，不是对照这次的返回值'
+
+    def test_no_hint_when_every_failure_passed_before(self, tmp_path, reports):
+        suite = write_suite(tmp_path, 'test_f.py', FAILING)
+        block = self.block(ipandora('run', suite, '--no-report', reports=reports, cwd=str(tmp_path)).stdout)
+        assert not any('从没通过过' in _l for _l in block)
