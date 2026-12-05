@@ -91,6 +91,7 @@ INJECTED_MARKER = 'ipandora: during injected fault'               # core/faults.
 STACK_MARKER = 'ipandora: environment did not start'           # core/stack.py
 PERF_UNSTABLE_MARKER = '测量不稳定'                                 # core/perf.py
 PERF_FAILED_MARKER = '性能采集失败'                                 # core/perf.py
+PERF_BROWSER_MARKER = '浏览器'                                       # core/perf_web.py, after the marker
 
 HARNESS_MARKERS = ('fixture', 'not found', 'ImportError', 'ModuleNotFoundError',
                    'AttributeError', 'TypeError', 'NameError')
@@ -187,9 +188,15 @@ def classify(nodeid: str, outcome: str, message: str, locator_failures=None, fau
     if PERF_FAILED_MARKER in _message and outcome != 'skipped':
         # a measurement could not be taken (the app crashed: app_events, above)
         _first = next((_l for _l in _message.splitlines() if PERF_FAILED_MARKER in _l), '')
+        _what = _first.split(PERF_FAILED_MARKER, 1)[1].lstrip('：: ')
+        if _what.startswith(PERF_BROWSER_MARKER):
+            # core/perf_web.py: the page did not answer, or the action left it
+            return _finding(Category.ENVIRONMENT, Confidence.MEDIUM,
+                            '性能没有测成（{}）：浏览器没有给出性能条目。页面不应答（常见原因是对话框开着），'
+                            '或者动作让页面跳走了'.format(_what[len(PERF_BROWSER_MARKER):].lstrip('：: ')[:200]))
         return _finding(Category.ENVIRONMENT, Confidence.MEDIUM,
                         '性能没有测成（{}）：设备上的命令没有给出应有的输出。也可能是用例给的 Activity 或包名不对'.format(
-                            _first.split(PERF_FAILED_MARKER, 1)[1].lstrip('：: ')[:200]))
+                            _what[:200]))
 
     _failed_checks = list(CHECK_LINE.finditer(_message))
     # pytest.raises that caught nothing names the type it waited for: a judgement that
@@ -361,6 +368,8 @@ def _perf_line(record) -> str:
     def _v(value):
         if not isinstance(value, (int, float)):
             return '—'
+        if record.get('unit') == 'score':
+            return '{:.3f}'.format(value)
         return '{:.1f}%'.format(value * 100) if record.get('unit') == 'ratio' else '{:g} {}'.format(
             round(value, 1), record.get('unit', ''))
     _parts = ['{} 中位数 {}'.format(record.get('name', record.get('key', '?')), _v(record.get('median')))]

@@ -23,8 +23,8 @@ What it adds to the numbers:
 
 1. **Never one measurement.** Every metric is a series of samples; the
    judgement is on the median, and the spread (interquartile range over the
-   median) decides whether the series says anything. Over UNSTABLE_SPREAD it
-   is "测量不稳定": the judgement fails with that marker and triage blames the
+   median) decides whether the series says anything. Over UNSTABLE_SPREAD, and
+   over the metric's floor (FLOOR, the least change that counts), it is "测量不稳定": the judgement fails with that marker and triage blames the
    environment, not the product. Fewer than MIN_SAMPLES samples are no
    judgement at all: a gap.
 2. **Baselines per device.** conf/perf_baseline.json holds, per device
@@ -71,12 +71,14 @@ MIN_SAMPLES = 3
 UNSTABLE_SPREAD = 0.25
 """Interquartile range over the median past which a series is too noisy to judge."""
 
-TOLERANCE = {'device': 0.15, 'emulator': 0.30}
-"""How much slower than the baseline's median still holds, by kind of device."""
+TOLERANCE = {'device': 0.15, 'emulator': 0.30, 'browser': 0.20}
+"""How much slower than the baseline's median still holds, by kind of device (a browser: core/perf_web.py)."""
 
 FLOOR = {'cold_start': 50.0, 'warm_start': 50.0, 'frame_p50': 2.0, 'frame_p90': 2.0, 'frame_p99': 4.0,
          'hitch_ratio': 2.0, 'hitches': 2.0,
-         'janky_ratio': 0.02, 'memory': 5.0, 'cpu': 5.0}
+         'janky_ratio': 0.02, 'memory': 5.0, 'cpu': 5.0,
+         'ttfb': 50.0, 'fcp': 50.0, 'lcp': 50.0, 'load': 50.0, 'tbt': 50.0, 'inp': 16.0, 'blocking': 50.0, 'cls': 0.01,
+         'transfer': 10.0}
 """The least change, in the metric's unit, that counts as a regression however small the baseline."""
 
 UNSTABLE_MARKER = '测量不稳定'
@@ -86,6 +88,19 @@ FAILED_MARKER = '性能采集失败'
 BASELINE_NAME = 'perf_baseline.json'
 SETTLE = 1.0
 """Seconds between two launches, so the previous one has finished its work."""
+
+
+UNIT_NAMES = {'ratio': '比例', 'score': '分值'}
+"""How a unit reads in a claim, where it is not a unit of measure."""
+
+
+def shown(value: float, unit: str) -> str:
+    """A value as judgements and the report write it: 8.3% for a ratio, 0.042 for a score, 612 ms."""
+    if unit == 'ratio':
+        return '{:.1f}%'.format(value * 100)
+    if unit == 'score':
+        return '{:.3f}'.format(value)
+    return '{:g} {}'.format(round(value, 1), unit)
 
 
 class PerfError(RuntimeError):
@@ -311,15 +326,33 @@ class Samples:
         return self.iqr / abs(_m)
 
     @property
+    def floor(self) -> float:
+        """The least change of this metric that counts (FLOOR), in its unit."""
+        return FLOOR.get(_suffix(self.key), 0.0)
+
+    @property
     def stable(self) -> bool:
-        return self.spread is not None and self.spread <= UNSTABLE_SPREAD
+        """
+        The interquartile range within UNSTABLE_SPREAD of the median, or within the metric's
+        floor -- the shape of the regression limit, max(baseline x tolerance, baseline + floor).
+        A spread smaller than the least change that counts cannot hide one: 16, 16, 32 ms of a
+        page that paints in a frame or two is one frame apart, and read as 50% (CR39).
+        """
+        if self.spread is None:
+            return False
+        return self.spread <= UNSTABLE_SPREAD or self.iqr <= self.floor
 
     @property
     def emulator(self) -> bool:
         return bool(self.device.get('emulator'))
 
+    @property
+    def kind(self) -> str:
+        """What TOLERANCE it is judged with: device, emulator, or browser."""
+        return self.device.get('kind') or ('emulator' if self.emulator else 'device')
+
     def _value(self, value: float) -> str:
-        return '{:.1f}%'.format(value * 100) if self.unit == 'ratio' else '{:g} {}'.format(round(value, 1), self.unit)
+        return shown(value, self.unit)
 
     def evidence(self) -> str:
         """The measurement, for a judgement's expr."""
@@ -344,15 +377,17 @@ class Samples:
                          expr=self.evidence(), src=SOURCE, kind=Kind.GAP, claim=claim)
         if not self.stable:
             return Check(name='{}中位数'.format(self.name), ok=False, src=SOURCE, claim=claim,
-                         expr='{}：四分位距是中位数的 {:.0%}，超过 {:.0%}；{}'.format(
-                             UNSTABLE_MARKER, self.spread, UNSTABLE_SPREAD, self.evidence()))
+                         expr='{}：四分位距 {}，是中位数的 {:.0%}，超过 {:.0%}{}；{}'.format(
+                             UNSTABLE_MARKER, self._value(self.iqr), self.spread, UNSTABLE_SPREAD,
+                             '，也超过这项指标的下限 {}'.format(self._value(self.floor)) if self.floor else '',
+                             self.evidence()))
         return None
 
     def at_most(self, budget: float, label: str = '') -> Check:
         """The median within an absolute budget, in the metric's unit (a ratio for janky_ratio)."""
         # the unit in the subject and a bare number after the operator, so the judgement inventory reads the
         # bound: with `<= 800 ms` it could not, and a budget tightened to 700 was gated as changed (CR33)
-        _claim = '{}中位数（{}） <= {:g}'.format(label or self.name, '比例' if self.unit == 'ratio' else self.unit,
+        _claim = '{}中位数（{}） <= {:g}'.format(label or self.name, UNIT_NAMES.get(self.unit, self.unit),
                                             float(budget))
         # not `or`: a Check is falsy when it does not hold
         _check = self._blocked(_claim)
@@ -371,7 +406,8 @@ def _record(samples: Samples, raw: str = '') -> Samples:
         # an infinite spread (a median of 0 with runs that were not) is unstable all the same; written as
         # Infinity it made the report's JSON something a strict parser rejects (CR33)
         'spread': samples.spread if samples.spread is None or math.isfinite(samples.spread) else None,
-        'stable': samples.stable, 'device': samples.device.get('signature', ''), 'emulator': samples.emulator})
+        'stable': samples.stable, 'device': samples.device.get('signature', ''), 'emulator': samples.emulator,
+        'kind': samples.kind})
     if samples.unavailable:
         samples.record['unavailable'] = samples.unavailable
     if raw:
@@ -588,6 +624,33 @@ def scenario(device, action: Callable[[], Any], runs: int = SCENARIO_RUNS, packa
     return Scenario(_series)
 
 
+# -- web pages ------------------------------------------------------------------------------------------
+
+def page_load(page, url: str = '', runs: int = SCENARIO_RUNS, cache: str = 'cold', prefix: str = '', label: str = '',
+              warmup: int = 1, wait_until: str = 'load', settle: Optional[float] = None) -> Scenario:
+    """
+    A web page loaded `runs` times in the case's Playwright page (the first a warm-up): `.ttfb`,
+    `.fcp`, `.lcp`, `.cls`, `.tbt`, `.load`, `.transfer`. `cache='cold'` (Chromium) turns the HTTP
+    cache off for the loads, `'warm'` keeps it. Read from the browser's own performance entries;
+    one the browser does not have is a gap (core/perf_web.py, docs/design/decisions/25).
+    """
+    from ipandora.core import perf_web
+    return perf_web.page_load(page, url, runs, cache, prefix, label, warmup, wait_until,
+                              perf_web.SETTLE if settle is None else settle)
+
+
+def interaction(page, action: Callable[[], Any], runs: int = SCENARIO_RUNS, prefix: str = '', label: str = '',
+                warmup: int = 1, settle: Optional[float] = None, reset: Optional[Callable[[], Any]] = None) -> Scenario:
+    """
+    `action` on the case's Playwright page `runs` times (the first a warm-up): `.inp`, its latency
+    from the input to the next paint as INP counts it, and `.blocking`, its long tasks past 50 ms
+    (core/perf_web.py).
+    """
+    from ipandora.core import perf_web
+    return perf_web.interaction(page, action, runs, prefix, label, warmup,
+                                perf_web.SETTLE if settle is None else settle, reset)
+
+
 # -- baselines -----------------------------------------------------------------------------------------
 
 def baseline_path() -> str:
@@ -635,7 +698,7 @@ def no_regression(samples: Samples, tolerance: Optional[float] = None, floor: Op
     _evidence = recorder.current()
     _nodeid = getattr(_evidence, 'nodeid', '') or ''
     _signature = samples.device.get('signature', '') or 'unknown device'
-    _tol = TOLERANCE['emulator' if samples.emulator else 'device'] if tolerance is None else float(tolerance)
+    _tol = TOLERANCE.get(samples.kind, TOLERANCE['device']) if tolerance is None else float(tolerance)
     _floor = FLOOR.get(_suffix(samples.key), 0.0) if floor is None else float(floor)
     _unmeasured = samples._unmeasured('{}不比基准差（{}）'.format(samples.name, _signature))
     if _unmeasured is not None:
@@ -715,7 +778,8 @@ def save_baseline(path: str, data: Dict[str, Any]) -> str:
     return os.path.abspath(path)
 
 
-__all__ = ['Samples', 'Scenario', 'PerfError', 'cold_start', 'warm_start', 'scenario', 'no_regression', 'updating',
+__all__ = ['Samples', 'Scenario', 'PerfError', 'cold_start', 'warm_start', 'scenario', 'page_load', 'interaction',
+           'no_regression', 'updating', 'shown',
            'device_info', 'load_baseline', 'updated_baseline', 'save_baseline', 'baseline_path',
            'parse_start', 'parse_frames', 'parse_memory', 'parse_cpu_ticks', 'parse_activity',
            'SOURCE', 'RUNS', 'SCENARIO_RUNS', 'MIN_SAMPLES', 'UNSTABLE_SPREAD', 'TOLERANCE', 'FLOOR',

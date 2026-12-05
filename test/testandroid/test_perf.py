@@ -131,9 +131,19 @@ class TestNoise:
 
     def test_the_spread_threshold_is_inclusive_up_to_it_only(self):
         # IQR/median exactly at the threshold still judges; past it does not
-        _at = _samples([75, 100, 125])          # quartiles 87.5 / 112.5: IQR 25 = 25% of 100
+        _at = _samples([750, 1000, 1250])       # quartiles 875 / 1125: IQR 250 = 25% of 1000
         assert _at.spread == pytest.approx(perf.UNSTABLE_SPREAD) and _at.stable
-        assert not _samples([74, 100, 126]).stable
+        assert not _samples([740, 1000, 1260]).stable
+
+    def test_a_spread_within_the_floor_is_stable(self):
+        # a spread under the least change that counts cannot hide a regression (CR39): the cold start's
+        # floor is 50 ms, so 74 / 100 / 126 (IQR 26 ms, 26% of the median) judges
+        assert _samples([74, 100, 126]).stable
+        _wide = _samples([40, 100, 160])         # IQR 60 ms: past 25% and past 50 ms
+        assert not _wide.stable
+        assert '四分位距 60 ms，是中位数的 60%，超过 25%，也超过这项指标的下限 50 ms' in _wide.at_most(500).expr
+        # a key without a floor is judged on the ratio alone
+        assert not _samples([74, 100, 126], key='custom').stable
 
     def test_a_zero_median(self):
         assert _samples([0, 0, 0], key='janky_ratio', unit='ratio').stable

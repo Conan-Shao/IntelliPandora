@@ -2,6 +2,8 @@
 
 在 Android 和 iOS 的端到端用例里量 App 的冷启动、温启动，以及一个场景里的帧、卡顿、CPU 和内存，结果写成判定：和功能判定一样进判定清单、进基线，预算放宽或基准改大会被 `--fail-on-weakened` 拦下。设计见 [决策 20](../design/decisions/20-App性能方案.md)。
 
+Web 页面的加载和交互性能见 [Web 性能](web-performance.md)，判定规则和基准文件与这里相同。
+
 同一组函数，传 `android` 就在 Android 上量，传 `ios` 就在 iOS 上量；iOS 的采集方式和指标不同，见下面的 [iOS](#ios)。
 
 Android 上不用装别的东西：命令是系统自带的 `am start -W`、`dumpsys gfxinfo`、`dumpsys meminfo` 和 `/proc`，经 `android` fixture 背后的 uiautomator2 在设备上执行，设备上不装任何东西。先按 [Android 自动化](android.md) 配好 `android.package` 和设备。
@@ -89,7 +91,7 @@ def test_feed_scroll(ios):
 
 ## 怎么判
 
-**从不只量一次。** 每项指标是一组样本，判定用中位数。四分位距超过中位数的 25%（`perf.UNSTABLE_SPREAD`）时，这组数说明不了快慢：判定不成立，写着"测量不稳定"，归因为环境。样本少于 3 个（`perf.MIN_SAMPLES`）不下判定，是缺口。
+**从不只量一次。** 每项指标是一组样本，判定用中位数。四分位距超过中位数的 25%（`perf.UNSTABLE_SPREAD`），并且超过这项指标的绝对下限（`perf.FLOOR`，冷启动是 50 ms）时，这组数说明不了快慢：判定不成立，写着"测量不稳定"，归因为环境。样本少于 3 个（`perf.MIN_SAMPLES`）不下判定，是缺口。下限这一条是为数值很小的指标设的：100 ms 上下的启动，前后差 26 ms 就是 26%，可它比算作退化的最小变化（50 ms）还小，掩盖不了退化。
 
 **`at_most(预算)`**：中位数不超过绝对预算，单位就是这项指标的单位（`janky_ratio` 是比例，0.05 即 5%）。绝对预算只在你指定的真机上写：同一个 App 在旗舰机和千元机上差几倍，在模拟器上的绝对数字更没有意义。
 
