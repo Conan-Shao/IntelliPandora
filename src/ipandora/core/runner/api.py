@@ -463,8 +463,31 @@ def explain(run_id: str) -> Optional[dict]:
         'collect_error': redact_text(_result.collect_error),
         'triage': redact(_report.to_dict()),
         'failures': [
-            {'case': redact_text(_c.name), 'nodeid': redact_text(_c.nodeid), 'outcome': _c.outcome,
-             'duration': round(_c.duration, 3),
-             'message': redact_text(_c.message), 'detail': redact_text(_c.detail)}
+            dict({'case': redact_text(_c.name), 'nodeid': redact_text(_c.nodeid), 'outcome': _c.outcome,
+                  'duration': round(_c.duration, 3),
+                  'message': redact_text(_c.message), 'detail': redact_text(_c.detail)},
+                 **_pages(_c))
             for _c in _result.failures],
     }
+
+
+PAGE_SHOWN = 6000
+"""Characters of a page's accessibility snapshot explain() returns for a failure; the file has the rest."""
+
+
+def _pages(case) -> dict:
+    """
+    {'pages': [...]} for a web case that failed: what was on each page it had
+    open, as text (core/web.py). Nothing for a case without one, so the
+    failures of an API suite are as they were.
+    """
+    from ipandora.core.report.redact import redact_text
+    _out = []
+    for _a in getattr(case, 'artifacts', None) or []:
+        if _a.get('kind') != 'a11y-snapshot':
+            continue
+        _text = redact_text(str(_a.get('text') or ''))
+        if len(_text) > PAGE_SHOWN:
+            _text = _text[:PAGE_SHOWN].rsplit('\n', 1)[0] + '\n… (truncated; all of it is in the file)'
+        _out.append({'url': redact_text(str(_a.get('group') or '')), 'snapshot': _text, 'file': _a.get('path', '')})
+    return {'pages': _out} if _out else {}
