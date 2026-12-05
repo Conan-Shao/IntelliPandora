@@ -63,7 +63,7 @@ def test_list_orders():
     )
 ```
 
-用 `cli.run()`，不要直接 `subprocess`。凭据参数传 `mask=[...]` 或用 `--token X` 这样的参数名，它们在证据里被遮住。默认有时限，到时限连同子进程一起杀掉。
+用 `cli.run()`，不要直接 `subprocess`。整个命令面：`contract.no_breaking_change(cli.surface(cli.run(['shop', '--help'])))`。凭据参数传 `mask=[...]` 或用 `--token X` 这样的参数名，它们在证据里被遮住。默认有时限，到时限连同子进程一起杀掉。
 
 ## MCP 服务
 
@@ -90,7 +90,7 @@ def test_order_is_paid(shop):
     )
 ```
 
-契约判定：`mcptest.offers(tools, 'order')`、`mcptest.accepts(tools, 'order', {...})`（按输入 schema 校验一次写下来的调用，不真的调用）。
+契约判定：`mcptest.offers(tools, 'order')`、`mcptest.accepts(tools, 'order', {...})`（按输入 schema 校验一次写下来的调用，不真的调用）。整个能力面：`contract.no_breaking_change(mcptest.surface(shop))`，和提交的基准比，基准由人接受。
 
 ## gRPC
 

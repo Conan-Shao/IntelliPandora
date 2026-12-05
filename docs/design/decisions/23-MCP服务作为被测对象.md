@@ -146,3 +146,6 @@ CLI 的命令面基准（决策 22 第 6 节）和这个共用一套"基准、�
 3. **第 5 节的归因表补一行**：连不上一个 URL 上的服务——`mcptest.McpUnreachableError`（是 `McpNotStartedError`）——环境（高）。
 4. **第 4 节的脱敏**：`mask=` 的值在参数和结果的结构里替换，不是在 JSON 文本上；含引号、换行的值原来替换不到。
 
+## 附：二期已实现（2026-12-05）
+
+整份能力面的契约基准见决策 27（`docs/design/decisions/27-契约基准.md`）：`contract.no_breaking_change()`，和 MCP、CLI 共用一套基准、破坏性分类和 `--update-baseline` 流程。
