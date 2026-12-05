@@ -26,7 +26,7 @@ claude mcp add intellipandora -- ipandora mcp      # Claude Code
 | tool | 用途 |
 |---|---|
 | `run_tests(selector, env, workers)` | 跑用例，返回摘要：失败名、断言信息、归因。`workers` 大于 1 时并行 |
-| `explain_failure(run_id)` | 按需取完整失败现场（traceback、证据） |
+| `explain_failure(run_id)` | 按需取完整失败现场（traceback、证据）。Web 用例的失败条目里有 `pages`：失败时页面上有什么，文本形式（见 [Web](web.md)） |
 | `list_runs(limit)` | 最近的运行，用来比较回归 |
 | `build_report(run_id, directory)` | 为某次运行生成 HTML + JSON 报告，给人看 |
 

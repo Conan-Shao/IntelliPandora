@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: 安全问题 / Security vulnerability
+    url: https://github.com/Conan-Shao/IntelliPandora/security/advisories/new
+    about: 安全问题请私下上报，不要提公开的 Issue。Report security problems privately.
