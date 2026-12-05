@@ -73,6 +73,8 @@
 | kubectl | Chaos Mesh 后端经它创建、查询、删除 Chaos 对象 | 用户环境里的（CI 用 runner 镜像自带的） | 用户自己安装的系统工具；框架不下载、不分发 | —（系统工具，不钉哈希） | Apache-2.0 | 框架每次调用都带上配置里写明的 `--context`；没写 context 就拒绝注入，**从不使用 kubectl 当前的 context**，免得指着生产集群的 kubectl 被误用。只建、查、删带 `app.kubernetes.io/managed-by=ipandora` 标签、名字以 `ipandora-` 开头的 Chaos 对象 | 2026-11-07 |
 | Docker Engine + Docker Compose | 依赖环境编排（`core/stack.py`，决策 19 D5）：`up --wait`、`port`、`logs`、`down -v` | Compose ≥ 2.20（`--wait-timeout`），运行时检查 | 用户自己安装的系统工具；框架不下载、不分发 | —（系统工具，版本由用户环境决定，不钉哈希） | Apache-2.0 | 框架只用完整路径调用 `docker compose`，参数为列表、不经 shell，只操作自己创建的 `ipandora-<主机>-<进程>-` 项目；清理只删本机已不存在的进程留下的项目。容器里运行什么由用户的 compose 文件决定 | 2026-11-06 |
 
+CI 的作业切到自托管 runner 时（[自托管 runner](../dev/self-hosted-runner.md)），上表里"runner 镜像自带""随 runner 销毁"的工具——Docker、kubectl、kind 用的 Go、Android SDK——改由那台机器的管理者安装和清理，版本由那台机器决定，升级前按 `15` §3 看一遍。`release.yml` 和有写权限的作业不切。
+
 ## Android 对比作业专用
 
 只有 `.github/workflows/android-bench.yml`（M5c：uiautomator2 与 Appium 的实测对比，`scripts/bench_android.py`）安装，不随框架分发，测试作业也不装。Python 部分锁在 `requirements/bench.txt`（带哈希），npm 部分锁在 `bench/android/package-lock.json`（每个包带 sha512，来源限 npm 官方仓库，`npm ci --omit=optional --ignore-scripts` 安装，不执行安装脚本）。两者都进每日安全扫描。

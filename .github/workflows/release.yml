@@ -9,6 +9,8 @@ run-name: Release ${{ github.ref_name }}
 # PyPI trusts this workflow through OIDC (Trusted Publishing), and only from
 # the `pypi` environment, where a required reviewer approves every publish.
 # Setup and steps: docs/dev/IntelliPandora_Dev.md.
+# Every job runs on GitHub-hosted runners, never a self-hosted one: what is
+# built here is what PyPI serves (docs/dev/self-hosted-runner.md).
 on:
   push:
     tags: ['v*']
