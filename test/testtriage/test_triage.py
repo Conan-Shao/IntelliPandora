@@ -212,3 +212,52 @@ class TestAnalyzerHookIsOptional:
         register_analyzer(lambda report, result: 'x')
         register_analyzer(None)
         assert has_analyzer() is False
+
+
+class TestWhatCR40Found:
+    """
+    A judgement that could not read what it judges -- the path is not in the response -- was "the
+    value returned does not match", defect, high: there is no value (docs/design/reviews/40-CR40.md).
+    """
+
+    @staticmethod
+    def message(*checks):
+        from ipandora.core.assertion import assert_all
+        try:
+            assert_all(*checks)
+        except AssertionError as exc:
+            return 'E   AssertionError: {}'.format(exc)
+        raise AssertionError('the checks held')
+
+    @pytest.fixture
+    def response(self):
+        import requests
+        _r = requests.Response()
+        _r._content = b'{"data": {"fee": 50, "address": null, "items": [{"qty": 1}]}}'
+        _r.status_code = 200
+        return _r
+
+    @pytest.mark.parametrize('path', ['data.no_such_field', 'data.fee.amount', 'data.items.qty', 'nothing'])
+    def test_a_path_the_response_does_not_have_is_its_shape(self, response, path):
+        from ipandora.core.assertion import field
+        _f = classify('t::c', 'failed', self.message(field(response, path) == 1))
+        assert (_f.category, _f.confidence) == (Category.CONTRACT, Confidence.MEDIUM)
+        assert '判定读的 {} 在响应里读不到'.format(path) in _f.reason and '用例的字段路径写错了' in _f.reason
+
+    def test_what_is_there_but_holds_something_else_is_a_value(self, response):
+        # an empty or short list, a null on the way: the shape is there, the content is not
+        from ipandora.core.assertion import field
+        for _check in (field(response, 'data.items[3].qty') == 1, field(response, 'data.address.city') == 'x',
+                       field(response, 'data.fee') == 0):
+            assert classify('t::c', 'failed', self.message(_check)).category == Category.DEFECT
+
+    def test_one_value_wrong_among_them_is_a_defect(self, response):
+        from ipandora.core.assertion import field
+        _f = classify('t::c', 'failed', self.message(field(response, 'data.no_such_field') == 1,
+                                                      field(response, 'data.fee') == 0))
+        assert _f.category == Category.DEFECT
+
+    def test_several_unreadable_are_counted(self, response):
+        from ipandora.core.assertion import field
+        _f = classify('t::c', 'failed', self.message(field(response, 'a') == 1, field(response, 'b') == 2))
+        assert _f.category == Category.CONTRACT and '共 2 条判定读不到' in _f.reason
