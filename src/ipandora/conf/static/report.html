@@ -381,7 +381,7 @@
           <table class="checks">
             <thead><tr><th scope="col">指标</th><th scope="col">样本</th><th scope="col">中位数（最小–最大）</th>{% if nr %}<th scope="col">上次</th>{% endif %}<th scope="col">离散</th><th scope="col">基准</th><th scope="col">变化</th><th scope="col">上限</th></tr></thead>
             <tbody>
-            {%- macro v(x, unit) %}{% if x is none or x is undefined %}—{% elif unit == 'ratio' %}{{ '%.1f'|format(x * 100) }}%{% else %}{{ '%g'|format(x|round(1)) }} {{ unit }}{% endif %}{% endmacro %}
+            {%- macro v(x, unit) %}{% if x is none or x is undefined %}—{% elif unit == 'ratio' %}{{ '%.1f'|format(x * 100) }}%{% elif unit == 'score' %}{{ '%.3f'|format(x) }}{% else %}{{ '%g'|format(x|round(1)) }} {{ unit }}{% endif %}{% endmacro %}
             {%- for p in case.perf %}
             <tr class="{{ 'gap' if not p.stable else ('bad' if p.regressed else 'ok') }}">
               <td class="e">{{ p.name }}</td>
@@ -399,8 +399,8 @@
             </tbody>
           </table>
           </div>
-          {%- for path in case.perf|selectattr('raw')|map(attribute='raw')|unique %}
-          <div class="trace">设备命令的原始输出<code>{{ path }}</code></div>
+          {%- for p in case.perf|selectattr('raw')|unique(attribute='raw') %}
+          <div class="trace">{{ '浏览器性能条目的原始数据' if p.kind == 'browser' else '设备命令的原始输出' }}<code>{{ p.raw }}</code></div>
           {%- endfor %}
           {%- for a in case.artifacts|selectattr('kind', 'equalto', 'perf-trace') %}
           <div class="trace">Instruments 的 trace（{{ a.group }}；解压后用 Instruments 打开）<code>{{ a.path }}</code></div>
