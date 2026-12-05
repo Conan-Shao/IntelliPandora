@@ -44,6 +44,8 @@ REQUIRED = (
     'ipandora/conf/static/_style.html',     # shared by report.html and eval.html
     'ipandora/conf/static/eval.html',       # ipandora eval run
     'ipandora/templates/project/AGENTS.md',  # ipandora init
+    'ipandora/templates/skill/intellipandora/SKILL.md',            # ipandora skill (decision 26)
+    'ipandora/templates/skill/intellipandora/references/failures.md',
     'ipandora/templates/project/tests/test_example.py.tmpl',
     'ipandora/templates/project/_github/workflows/tests.yml.tmpl',
     'ipandora/templates/full/pytest.ini.tmpl',          # ipandora init --layout full

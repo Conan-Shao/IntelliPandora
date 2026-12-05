@@ -66,7 +66,7 @@ pip install "intellipandora[web]"         # 按需安装可选组件，可以组
 | `ai` | 用 LLM 辅助失败归因和报告摘要，默认关闭 |
 | `inspect` | 读取 Inspect 评测日志（需要 Python 3.11+） |
 
-新建一个用例项目，包含配置、可以离线运行的示例、给 agent 看的 AGENTS.md 和带门禁的 CI 配置样例：
+新建一个用例项目，包含配置、可以离线运行的示例、给 agent 看的 AGENTS.md 和技能、带门禁的 CI 配置样例（已有的项目用 `ipandora skill` 装上 agent 技能）：
 
 ```shell
 ipandora init my-tests && cd my-tests && ipandora run tests
@@ -166,7 +166,7 @@ def test_create_order():
 | 想知道自己的环境能不能用 | [`docs/guide/support.md`](docs/guide/support.md)：支持矩阵，已验证 / 未验证 / 不支持 |
 | 了解内部结构 | [`docs/design/architecture.md`](docs/design/architecture.md)：当前架构，随代码更新 |
 | 了解设计原因 | [`docs/design/decisions/`](docs/design/decisions/README.md)：设计决策与修正记录 |
-| AI agent | [`llms.txt`](llms.txt) 是文档索引；在本仓库开发框架读 [`AGENTS.md`](AGENTS.md)；在用例项目中写用例读 `ipandora init` 生成的 AGENTS.md |
+| AI agent | [`llms.txt`](llms.txt) 是文档索引；在本仓库开发框架读 [`AGENTS.md`](AGENTS.md)；在用例项目中写用例读 `ipandora init` 生成的 AGENTS.md 和 `ipandora skill` 装上的技能 |
 
 ## 开发
 

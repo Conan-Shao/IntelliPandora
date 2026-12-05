@@ -10,6 +10,7 @@ Documentation is Markdown in the repository and is the single source. The refere
 - [Quick start](docs/guide/quickstart.md): install, `ipandora init`, first run, accept the judgement baseline
 - [Why not plain pytest](docs/guide/why.md): what pytest and its plugins already do, and what this adds
 - [AGENTS.md template for test projects](src/ipandora/templates/project/AGENTS.md): rules for agents writing tests, each tied to a gate or a report signal
+- [Agent skill for test projects](src/ipandora/templates/skill/intellipandora/SKILL.md): how to write cases with the framework, for agents that read skills
 
 ## Guide
 
@@ -32,7 +33,7 @@ Documentation is Markdown in the repository and is the single source. The refere
 - [Configuration](docs/guide/config.md): conf/, per-environment overlays, Runtime
 - [Reports and triage](docs/guide/reports.md): HTML/JSON/JUnit, failure categories, calling run() from Python
 - [CI](docs/guide/ci.md): exit codes, --fail-on-weakened, baseline review, sharding and `ipandora merge`, browsers and goldens in CI
-- [Agents](docs/guide/agents.md): MCP tools run_tests / explain_failure / list_runs / build_report
+- [Agents](docs/guide/agents.md): MCP tools run_tests / explain_failure / list_runs / build_report; `ipandora skill` installs the agent skill (Agent Skills format: SKILL.md with the workflow and the same rules as AGENTS.md, references/ for writing judgements, each kind of system under test, and what to do with each triage category) into `.claude/skills/` (Claude Code) and `.agents/skills/` (Codex and others), `--check` exits 1 when a copy is missing or from another framework version; `ipandora init` installs it too
 - [Consistency checks](docs/guide/consistency.md): record an operation history under concurrently(), and let elle-cli (Knossos, Elle, Jepsen checkers) judge linearizability, counters, sets and transaction isolation
 - [Cross-service traces](docs/guide/tracing.md): every request of a case carries a W3C traceparent under one trace id; the report links each request to Jaeger / Tempo
 - [Dependent services](docs/guide/stack.md): stack.compose() starts the project's compose file, waits for health checks, gives the published ports, always takes it down, and keeps service logs of failed cases

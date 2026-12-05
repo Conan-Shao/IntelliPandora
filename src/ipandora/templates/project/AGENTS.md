@@ -14,6 +14,8 @@ ipandora run tests --workers 4         # 并行（需要 intellipandora[parallel
 
 用 MCP 时：`run_tests(selector, env)` 返回摘要，`explain_failure(run_id)` 返回完整的失败现场。
 
+更详细的写法（各类被测对象怎么接、每个归因类别该改哪里）在 agent 技能里：`.claude/skills/intellipandora/` 或 `.agents/skills/intellipandora/`，没有就运行 `ipandora skill` 装上。
+
 ## 规则
 
 | 规则 | 谁来发现 |
