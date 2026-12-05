@@ -116,6 +116,55 @@ class Command(CommandBase):
         # empty run read "exit 1" in the report while the command exited 0.
         sys.exit(0 if _report.verdict['releasable'] and not _refused else 1)
 
+    SHOWN_PER_CATEGORY = 5
+    """Failures of one category written out in the terminal; the rest are counted, all are in the report."""
+    WIDTH = 160
+
+    @classmethod
+    def _print_failures(cls, report, has_report):
+        """
+        Each failure under what triage blamed: the reason, the first judgement that did not hold, and
+        the next step. They were only in report.json and the HTML: an agent without MCP, reading the
+        terminal, saw "2 failed" and a path (CR40). A case the baseline never saw pass is marked: its
+        expectation may be the case's own mistake, which triage cannot see.
+        """
+        from ipandora.core.triage.category import CONFIDENCE_LABEL
+        _groups = [_g for _g in report.attention if _g['key'] != 'untrusted']
+        if not _groups:
+            return
+        _never = set((report.against_baseline or {}).get('no_passing_record') or ())
+        _marked = False
+        print('')
+        for _group in _groups:
+            print('  {}（{}）：{}'.format(_group['label'], len(_group['cases']), _group['next_step']))
+            for _case in _group['cases'][:cls.SHOWN_PER_CATEGORY]:
+                _marked = _marked or _case.nodeid in _never
+                print('    {}{}  {}{}'.format(
+                    _case.nodeid, '（从没通过过）' if _case.nodeid in _never else '',
+                    CONFIDENCE_LABEL[_case.confidence] + ' · ' if _case.confidence in CONFIDENCE_LABEL else '',
+                    cls._clip(_case.reason) or '—'))
+                _what = cls._what_failed(_case)
+                if _what:
+                    print('      {}'.format(_what))
+            if len(_group['cases']) > cls.SHOWN_PER_CATEGORY:
+                print('    … 共 {} 条{}'.format(len(_group['cases']), '，其余在报告里' if has_report else ''))
+        if _marked:
+            print('  从没通过过的用例，期望值也可能写错了：对照需求核对，不是对照这次的返回值')
+
+    @classmethod
+    def _clip(cls, text):
+        _text = ' '.join(str(text or '').split())
+        return _text[:cls.WIDTH] + '…' if len(_text) > cls.WIDTH else _text
+
+    @classmethod
+    def _what_failed(cls, case):
+        """The first judgement that did not hold, as `name：actual`; else the first line of the error."""
+        _failed = [_c for _c in case.checks if _c.get('ok') is False]
+        if _failed:
+            _more = '（另有 {} 条不成立）'.format(len(_failed) - 1) if len(_failed) > 1 else ''
+            return cls._clip('{}：{}'.format(_failed[0].get('name') or '', _failed[0].get('expr') or '')) + _more
+        return cls._clip((case.message or '').strip().split('\n')[0])
+
     @staticmethod
     def _update_perf_baseline(result):
         """Performance baselines (core/perf.py) from this run's stable series; only when it measured any."""
@@ -155,8 +204,8 @@ class Command(CommandBase):
         from ipandora.core.report.junit import write_to
         return write_to(report, path)
 
-    @staticmethod
-    def _print_summary(result, report, paths):
+    @classmethod
+    def _print_summary(cls, result, report, paths):
         def _names(nodeids):
             _short = [_n.rsplit('::', 1)[-1] for _n in nodeids]
             return '、'.join(_short[:3]) + ('…（共 {} 条）'.format(len(_short)) if len(_short) > 3 else '')
@@ -189,6 +238,8 @@ class Command(CommandBase):
             print('  判定 {} 通过 · {} 失败{}'.format(
                 _checks['passed'], _checks['failed'],
                 ' · {} 未覆盖'.format(_checks['gap']) if _checks['gap'] else ''))
+
+        cls._print_failures(report, bool(paths.get('html')))
 
         for _grid in report.coverage_matrix:
             if _grid.get('problem'):

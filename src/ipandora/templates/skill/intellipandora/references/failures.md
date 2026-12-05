@@ -3,10 +3,10 @@
 ## 先拿到失败现场
 
 ```shell
-ipandora run tests                 # 终端给出结论和通过率，末尾是报告的路径：报告  …/report.html
+ipandora run tests                 # 终端给出结论、每条失败的归因，末尾是报告的路径：报告  …/report.html
 ```
 
-终端不列出每条失败的归因。它们在报告目录里的 `report.json`（和 `report.html` 同一个目录）：
+终端按归因类别列出失败的用例（每类最多 5 条）：每条带依据和第一个不成立的判定，从没在基线里通过过的标着"（从没通过过）"。完整的在报告目录里的 `report.json`（和 `report.html` 同一个目录）：
 
 - `cases[]` 的每一条有 `category`（类别）、`confidence`（把握）、`reason`（依据）、`next_step`（下一步）、`checks`（判定清单）、`exchanges`（请求和响应、命令、MCP 调用）；
 - `against_baseline` 把失败分成两种：`newly_failing`（基线里通过、现在失败：回归）和 `no_passing_record`（从没在基线里通过过：多半是新写的用例，见下文"刚写的用例失败了"）。
