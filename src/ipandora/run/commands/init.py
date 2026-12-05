@@ -82,13 +82,17 @@ def generate(directory: str, force: bool = False, layout: str = 'minimal'):
         with open(_path, 'w', encoding='utf-8') as _f:
             _f.write(_text)
         _written.append(_target_path)
-    return _written, _kept
+    # the agent skill, for the agents that read skills rather than AGENTS.md (docs/design/decisions/26)
+    from ipandora.run.commands import skill
+    _skill_written, _skill_unchanged, _skill_kept = skill.install(directory, force=force)
+    return _written + _skill_written, _kept + _skill_unchanged + _skill_kept
 
 
 class Command(CommandBase):
     """
     Start a test project: config, an example that passes offline, the
-    AGENTS.md that tells a coding agent the rules, and CI with the gate.
+    AGENTS.md that tells a coding agent the rules, the agent skill that
+    teaches it to write cases (`ipandora skill`), and CI with the gate.
 
     Built-in templates (importlib.resources) rather than a scaffolding tool:
     one fewer component to admit, and nothing here needs upgrading templates
@@ -115,7 +119,8 @@ class Command(CommandBase):
         print('    ipandora run tests --update-baseline  # 接受判定，写入 conf/judgements.json')
         print('    git add conf/judgements.json          # 把基线和用例一起提交')
         print('')
-        print('  给 agent 的规则在 AGENTS.md；把 .github/CODEOWNERS 里的 @your-team 换成真实的负责人。')
+        print('  给 agent 的规则在 AGENTS.md，教 agent 写用例的技能在 .claude/skills/ 和 .agents/skills/；')
+        print('  把 .github/CODEOWNERS 里的 @your-team 换成真实的负责人。')
         print('')
         sys.exit(0)
 

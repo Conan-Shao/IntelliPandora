@@ -34,7 +34,9 @@ import pytest
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 DOCS = sorted(glob.glob(os.path.join(REPO, 'docs', 'guide', '*.md'))) + [
     os.path.join(REPO, _f) for _f in ('README.md', 'AGENTS.md',
-                                      'src/ipandora/templates/project/AGENTS.md')]
+                                      'src/ipandora/templates/project/AGENTS.md')] + \
+    sorted(glob.glob(os.path.join(REPO, 'src', 'ipandora', 'templates', 'skill', '**', '*.md'), recursive=True))
+# the agent skill teaches by example too: what it imports must exist (docs/design/decisions/26)
 BLOCK = re.compile(r'(?P<mark><!--\s*run\s*-->\s*\n)?^```python\n(?P<code>.*?)^```', re.S | re.M)
 
 

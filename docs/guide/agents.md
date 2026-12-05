@@ -1,6 +1,6 @@
 # 接入 agent
 
-MCP 能力面，以及 `ipandora init` 生成的 AGENTS.md。
+MCP 能力面、`ipandora init` 生成的 AGENTS.md，以及装进任何项目的 agent 技能。
 
 ## MCP 能力面
 
@@ -50,3 +50,41 @@ claude mcp add intellipandora -- ipandora mcp      # Claude Code
 | 共用账号的用例声明 resource | 并行时不会同时执行 |
 
 完整内容见生成的文件本身（模板在 `src/ipandora/templates/project/AGENTS.md`）。
+
+## agent 技能：教 agent 怎么写用例
+
+`AGENTS.md` 是规则，每次都整份进 agent 的上下文，所以只能短。**怎么写**——测 MCP 服务怎么连、Web 失败时先读什么、各个归因类别该改哪里——放在 agent 技能里：agent 判断要写用例时才读它，细节再按需读它的参考文件。格式是 Agent Skills 开放标准。设计见 [决策 26](../design/decisions/26-可安装的agent技能.md)。
+
+装进一个已有的项目（新项目 `ipandora init` 已经装好了）：
+
+```shell
+cd my-tests
+ipandora skill                    # 写入 .claude/skills/intellipandora/ 和 .agents/skills/intellipandora/
+git add .claude/skills .agents/skills
+```
+
+| 位置 | 谁读 |
+|---|---|
+| `.claude/skills/intellipandora/` | Claude Code |
+| `.agents/skills/intellipandora/` | Codex 等遵循 Agent Skills 标准的 agent |
+
+`--agent claude` 或 `--agent agents` 只装一处。
+
+技能里有什么：
+
+| 文件 | 内容 |
+|---|---|
+| `SKILL.md` | 工作流程（先看项目、写、跑、读结果、不碰基线）和规则表——和 `AGENTS.md` 的规则表一字不差 |
+| `references/writing.md` | 写判定：`assert_all`、`field`、`that`、`eventually`、`require`、`cases`、身份、并行资源、不稳定的用例 |
+| `references/surfaces.md` | 各类被测对象经框架的哪个入口、必须判哪一条：HTTP、Web、Android / iOS、命令行工具、MCP 服务、gRPC、Kafka、性能 |
+| `references/failures.md` | 失败了怎么办：每个归因类别的意思和该改哪里，以及不能做的事 |
+
+**更新**：技能跟着框架版本走（`SKILL.md` 里写着版本号）。升级框架后：
+
+```shell
+ipandora skill --check            # 缺了或和这个版本带的不一样：退出 1，适合放进 CI
+ipandora skill --force            # 更新；会覆盖本地改动
+```
+
+不带 `--force` 时，内容不同的文件一律保留——项目可能按自己的约定改过它。项目自己的约定更适合写在项目的 `AGENTS.md` 或另一个技能里，这样升级时不用合并。
+

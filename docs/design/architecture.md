@@ -14,7 +14,7 @@
 
 | 入口 | 代码 | 说明 |
 |---|---|---|
-| 命令行 | `run/commands/` | `ipandora run`、`ipandora init`、`ipandora mcp` |
+| 命令行 | `run/commands/` | `ipandora run`、`ipandora init`、`ipandora skill`、`ipandora mcp` |
 | MCP | `core/mcp/server.py` | `run_tests` / `explain_failure` / `list_runs` / `build_report`，给 agent 用 |
 | 库 | `core/runner/api.py` | `run(selector, env, workers, timeout, baseline, update_goldens)` |
 
@@ -73,7 +73,7 @@ run()
 | `core/report/` | 同一份 ReportData 生成 HTML、JSON、JUnit XML；凭据脱敏。首屏结论由 `model.py` 按计数拼出；`compare.py` 对比传入的报告或本机存档里的上一次运行（框架不存历史，本机存档由 `history.py` 写，最多 50 次）。对比基线的拆分在 `runner/inventory.py` 的 `against()`。`merge.py` 把多个分片的 report.json 合并成一份：同一用例只计一次，分片间结论不一致时列出并取更严重的结论 |
 | `core/schedule/` | 配置分层（包默认 → 项目 `conf/config.yaml` → `conf/<env>.yaml`）、`Runtime`、HTTP 会话 |
 | `ai/` | 可选的 LLM 归因。**`core/` 不得 import `ai/`**，由 `scripts/check_layering.py` 检查；`rm -rf src/ipandora/ai` 之后整个测试套件仍须全绿 |
-| `templates/` | `ipandora init` 写进新项目的文件 |
+| `templates/` | `ipandora init` 写进新项目的文件；`templates/skill/` 是 agent 技能（决策 26），`ipandora skill` 和 `init` 把它装进 `.claude/skills/` 和 `.agents/skills/` |
 
 ## 不变式
 

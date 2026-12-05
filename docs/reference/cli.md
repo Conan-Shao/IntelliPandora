@@ -266,3 +266,14 @@ run a suite and write its HTML report into the run history
 | `--no-store` |  | do not keep the raw run for explain_failure |
 | `--no-ai` |  | skip LLM root cause even when ai.enabled is set |
 | `-p`, `--pytest-arg` `PYTEST_ARG` |  | extra argument passed through to pytest; repeatable |
+
+## `ipandora skill`
+
+install the agent skill that teaches coding agents to write cases with this framework
+
+| 参数 | 默认值 | 说明 |
+|---|---|---|
+| `directory` | `.` | the project to install it into. Default: the current directory |
+| `--agent` `AGENT` | `all` | claude: .claude/skills/ (Claude Code). agents: .agents/skills/ (Codex and other agents that follow the Agent Skills standard). Default: all |
+| `--force` |  | overwrite files that differ from the ones this version brings. Without it they are kept |
+| `--check` |  | write nothing; exit 1 when a copy is missing or differs from this version's |
