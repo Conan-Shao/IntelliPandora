@@ -6,7 +6,15 @@ IntelliPandora 是基于 pytest 的测试框架。pytest 告诉你有没有用�
 
 用例仍是普通的 pytest 用例，已有的测试套件不用改就能跑。框架不包含任何业务逻辑，用例、业务流程和环境配置都放在使用方自己的仓库里。
 
-覆盖的测试对象：HTTP 接口、gRPC、Kafka、Web（Playwright）、Android（uiautomator2）、截图比对；分布式系统方面有一致性检查、故障注入、依赖服务编排（docker compose）和跨服务调用链路；另外可以评测 AI agent。
+它测的是一个产品的全部对外入口，每一种都用同一套判定、证据和门禁：
+
+- **接口**：HTTP、gRPC、Kafka。
+- **界面**：Web（Playwright）、Android（uiautomator2）、iOS（Appium XCUITest），包括 App 内的 H5 和手机浏览器里的网站；截图比对；App 性能（启动、帧、CPU、内存）。
+- **AI agent 本身**：评测它的成功率、工具调用和安全性。
+
+分布式系统方面有一致性检查、故障注入、依赖服务编排（docker compose）和跨服务调用链路。
+
+每一项验证到了什么程度，见 [支持矩阵](docs/guide/support.md)：CI 里在真实对象上跑过的才算"已验证"。
 
 ![架构](docs/dev/static/architecture.svg)
 
@@ -50,7 +58,8 @@ pip install "intellipandora[web]"         # 按需安装可选组件，可以组
 | `parallel` | 并行执行 `--workers`、单条用例超时 `--timeout` |
 | `web` | Web 自动化（Playwright），装完后执行 `python -m playwright install chromium` |
 | `visual` | 截图比对 `matches_golden()` |
-| `android` | Android 自动化（uiautomator2） |
+| `android` | Android 自动化（uiautomator2），App 内 H5 |
+| `ios` | iOS 自动化（Appium 客户端；需要一台 Mac 上的 Appium 服务） |
 | `grpc` | gRPC 调用（grpcio） |
 | `kafka` | Kafka 生产与消费（confluent-kafka） |
 | `mcp` | 以 MCP server 的方式供 AI agent 调用 |
@@ -136,7 +145,8 @@ def test_create_order():
 | 目录 | 内容 |
 |---|---|
 | `core/protocol`、`core/rpc.py`、`core/kafka.py` | HTTP、gRPC、Kafka 调用 |
-| `core/web.py`、`core/android.py` | Web 和 Android 自动化 |
+| `core/web.py`、`core/android.py`、`core/ios.py` | Web、Android、iOS 自动化 |
+| `core/perf.py`、`core/perf_ios.py` | App 性能 |
 | `core/assertion` | 判定：`Check`、`assert_all`、`require`、`gap`、`eventually`、截图比对 |
 | `core/runner` | 执行入口，命令行和 MCP 都调用它；判定清单与基线比较 |
 | `core/evidence`、`core/tracing.py` | 请求与响应等证据的记录；跨服务调用链路 |
@@ -153,6 +163,7 @@ def test_create_order():
 |---|---|
 | 使用者，按任务组织 | [`docs/guide/`](docs/guide/README.md) |
 | 查命令行参数和配置项 | [`docs/reference/`](docs/reference/cli.md)：从代码生成，CI 检查它与代码一致 |
+| 想知道自己的环境能不能用 | [`docs/guide/support.md`](docs/guide/support.md)：支持矩阵，已验证 / 未验证 / 不支持 |
 | 了解内部结构 | [`docs/design/architecture.md`](docs/design/architecture.md)：当前架构，随代码更新 |
 | 了解设计原因 | [`docs/design/decisions/`](docs/design/decisions/README.md)：设计决策与修正记录 |
 | AI agent | [`llms.txt`](llms.txt) 是文档索引；在本仓库开发框架读 [`AGENTS.md`](AGENTS.md)；在用例项目中写用例读 `ipandora init` 生成的 AGENTS.md |
@@ -170,7 +181,9 @@ python scripts/mutation.py core/report/junit.py   # 变异测试：故意改错�
 make security                        # 组件登记检查、漏洞扫描、代码扫描、许可证检查
 ```
 
-📖 [开发手册](docs/dev/IntelliPandora_Dev.md)
+📖 [开发手册](docs/dev/IntelliPandora_Dev.md) · [参与贡献](CONTRIBUTING.md)
+
+框架不带业务逻辑：用例、业务流程和环境配置放在你自己的仓库里，业务专有的东西通过扩展点接入，见 [参与贡献](CONTRIBUTING.md#业务专有的东西放在哪)。
 
 ## 安全
 
@@ -181,7 +194,7 @@ make security                        # 组件登记检查、漏洞扫描、代�
 - **扫描**：每个 PR、每次合入 main 和每天定时扫描依赖漏洞（pip-audit）、自身代码（bandit）和许可证，结果公开在 **[安全报告](docs/security/report.md)**。
 - **发布**：只通过 GitHub Actions 以 PyPI Trusted Publishing 发布，附带来源证明（attestation）；每个版本附 CycloneDX 格式的 SBOM。
 
-规则和理由见 [第三方组件安全准入与漏洞扫描](docs/design/decisions/15-第三方组件安全准入与漏洞扫描.md)。
+规则和理由见 [第三方组件安全准入与漏洞扫描](docs/design/decisions/15-第三方组件安全准入与漏洞扫描.md)。发现安全问题请按 [SECURITY.md](SECURITY.md) 私下上报。
 
 ## License
 
