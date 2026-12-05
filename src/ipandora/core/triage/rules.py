@@ -105,6 +105,8 @@ STACK_MARKER = 'ipandora: environment did not start'           # core/stack.py
 PERF_UNSTABLE_MARKER = '测量不稳定'                                 # core/perf.py
 PERF_FAILED_MARKER = '性能采集失败'                                 # core/perf.py
 PERF_BROWSER_MARKER = '浏览器'                                       # core/perf_web.py, after the marker
+PERF_LOAD_MARKER = '浏览器加载超时'                                  # core/perf_web.py: a load past the time limit
+PERF_THROTTLED = '限速 '                                            # ... while throttled, said in the message
 
 HARNESS_MARKERS = ('fixture', 'not found', 'ImportError', 'ModuleNotFoundError',
                    'AttributeError', 'TypeError', 'NameError')
@@ -202,6 +204,16 @@ def classify(nodeid: str, outcome: str, message: str, locator_failures=None, fau
         # a measurement could not be taken (the app crashed: app_events, above)
         _first = next((_l for _l in _message.splitlines() if PERF_FAILED_MARKER in _l), '')
         _what = _first.split(PERF_FAILED_MARKER, 1)[1].lstrip('：: ')
+        if _what.startswith(PERF_LOAD_MARKER):
+            # core/perf_web.py: a load did not finish in time (CR44). Throttled, that is the page being too
+            # slow on that CPU and network -- held loosely: a server that does not answer looks the same
+            _detail = _what[len(PERF_LOAD_MARKER):].lstrip('：: ')[:240]
+            if PERF_THROTTLED in _detail:
+                return _finding(Category.DEFECT, Confidence.LOW,
+                                '限速下页面没有在时限内加载完（{}）：在这个 CPU 和网络下太慢。'
+                                '不限速也加载不完的话，是服务没有应答，那是环境问题'.format(_detail))
+            return _finding(Category.ENVIRONMENT, Confidence.MEDIUM,
+                            '页面没有在时限内加载完（{}）：服务没有应答，或者慢得反常'.format(_detail))
         if _what.startswith(PERF_BROWSER_MARKER):
             # core/perf_web.py: the page did not answer, or the action left it
             return _finding(Category.ENVIRONMENT, Confidence.MEDIUM,

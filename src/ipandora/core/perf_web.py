@@ -173,12 +173,20 @@ class Throttle:
     @property
     def spec(self) -> str:
         """What it slows, as a signature and a metric's name carry it: a changed throttle reads differently."""
-        _parts = ['CPU {:g}x'.format(self.cpu)] if self.cpu != 1 else []
+        _parts = ['CPU {}x'.format(_number(self.cpu))] if self.cpu != 1 else []
         if self.latency or self.download or self.upload:
-            _parts.append('网络 {:g} ms / 下行 {} / 上行 {}'.format(
-                self.latency, '{:g} kbps'.format(self.download) if self.download else '不限',
-                '{:g} kbps'.format(self.upload) if self.upload else '不限'))
+            _parts.append('网络 {} ms / 下行 {} / 上行 {}'.format(
+                _number(self.latency), '{} kbps'.format(_number(self.download)) if self.download else '不限',
+                '{} kbps'.format(_number(self.upload)) if self.upload else '不限'))
         return '，'.join(_parts)
+
+
+def _number(value: float) -> str:
+    """
+    As written, not rounded: two throttles must not read alike. '{:g}' keeps six significant digits --
+    12345.6 and 12345.64 kbps were one signature, one baseline (CR44).
+    """
+    return repr(float(value)).rstrip('0').rstrip('.') if float(value) != int(value) else str(int(value))
 
 
 THROTTLES = {
@@ -440,7 +448,17 @@ def page_load(page, url: str = '', runs: Optional[int] = None, cache: str = 'col
     _supported: List[str] = []
     with _overrides(page, _info, cache == 'cold', _throttle):
         for _i in range(_runs):
-            page.goto(_url, wait_until=wait_until)
+            try:
+                page.goto(_url, wait_until=wait_until)
+            except Exception as exc:  # noqa: BLE001 -- said as a load that did not finish, with what was read
+                if 'Timeout' not in type(exc).__name__ and 'Timeout' not in str(exc):
+                    raise
+                # throttled, a page past the navigation time limit is the page being too slow on that CPU
+                # and network; the raw error said only "Timeout 30000ms exceeded", triaged "unknown" (CR44)
+                _keep_failed(perf, _raw, prefix or 'page_load')
+                raise perf.PerfError('浏览器加载超时：第 {} 次加载没有在导航时限内完成{}（{}）'.format(
+                    _i + 1, '（限速 {}）'.format(_throttle.spec) if _throttle else '',
+                    str(exc).splitlines()[0][:160])) from exc
             try:
                 page.wait_for_load_state('networkidle', timeout=IDLE_TIMEOUT)
                 _quiet = True
