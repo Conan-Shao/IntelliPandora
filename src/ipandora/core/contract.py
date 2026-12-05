@@ -113,12 +113,60 @@ def _types(schema: Dict[str, Any]) -> Optional[set]:
     return set(_t) if isinstance(_t, list) else {_t}
 
 
+def inline_refs(schema: Any, root: Any = None, seen: tuple = ()) -> Any:
+    """
+    The schema with its local references (`{"$ref": "#/$defs/Address"}`) replaced by what they
+    point at, and the definitions themselves dropped: a model used as a parameter is written that
+    way, and without this any change inside it -- an optional field added -- read as "$defs changed,
+    cannot tell" (CR41). A reference that points back into itself keeps its `$ref`.
+    """
+    if root is None:
+        root = schema
+    if isinstance(schema, list):
+        return [inline_refs(_s, root, seen) for _s in schema]
+    if not isinstance(schema, dict):
+        return schema
+    _ref = schema.get('$ref')
+    if isinstance(_ref, str) and _ref.startswith('#/') and _ref not in seen:
+        _target: Any = root
+        for _part in _ref[2:].split('/'):
+            _target = _target.get(_part) if isinstance(_target, dict) else None
+        if isinstance(_target, dict):
+            _merged = dict(_target)
+            _merged.update({_k: _v for _k, _v in schema.items() if _k != '$ref'})
+            return inline_refs(_merged, root, seen + (_ref,))
+    return {_k: inline_refs(_v, root, seen) for _k, _v in schema.items()
+            if not (schema is root and _k in ('$defs', 'definitions'))}
+
+
+def _plain_types(schema: Any) -> Any:
+    """
+    `anyOf` whose every branch is only a type -- how pydantic writes `str | None` -- as the list of
+    types it means. Without this, `str` widened to `str | None` read "anyOf changed, cannot tell" (CR41).
+    """
+    if not isinstance(schema, dict) or not isinstance(schema.get('anyOf'), list):
+        return schema
+    _branches = schema['anyOf']
+    if not _branches or not all(isinstance(_b, dict) and 'type' in _b and set(_b) <= {'type', 'title', 'description'}
+                                for _b in _branches):
+        return schema
+    _types = []
+    for _b in _branches:
+        for _t in (_b['type'] if isinstance(_b['type'], list) else [_b['type']]):
+            if _t not in _types:
+                _types.append(_t)
+    _out = {_k: _v for _k, _v in schema.items() if _k != 'anyOf'}
+    _out['type'] = sorted(_types) if len(_types) > 1 else _types[0]
+    return _out
+
+
 def schema_changes(old: Any, new: Any, where: str, side: str, path: str = '') -> List[Dict[str, str]]:
     """
     How a JSON Schema changed, for the `side` it describes: 'input' (what callers send) or
     'output' (what they get back). A wider input and a narrower output are compatible; the other
     way round breaks callers.
     """
+    old, new = _plain_types(old), _plain_types(new)
     if old == new:
         return []
     _here = '{} {}'.format(where, path) if path else where
@@ -152,9 +200,9 @@ def schema_changes(old: Any, new: Any, where: str, side: str, path: str = '') ->
             '/'.join(sorted(_ot)) if _ot else '任意', '/'.join(sorted(_nt)) if _nt else '任意')))
     # enum: the values allowed
     _oe, _ne = old.get('enum'), new.get('enum')
-    if _oe != _ne:
-        _oset = set(map(json.dumps, _oe)) if isinstance(_oe, list) else None
-        _nset = set(map(json.dumps, _ne)) if isinstance(_ne, list) else None
+    _oset = set(map(json.dumps, _oe)) if isinstance(_oe, list) else None
+    _nset = set(map(json.dumps, _ne)) if isinstance(_ne, list) else None
+    if _oset != _nset:                # the same values in another order is no change (CR41)
         _wider = _nset is None or (_oset is not None and _nset >= _oset)
         _narrower = _nset is not None and (_oset is None or _nset <= _oset)
         _ok = _wider if _in else _narrower
@@ -196,8 +244,9 @@ def _item_changes(key: str, old: Dict[str, Any], new: Dict[str, Any]) -> List[Di
     if old.get('description') != new.get('description'):
         _out.append(_change(DESCRIPTION, key, '描述变了'))
     if _kind == 'tool':
-        _out += schema_changes(old.get('input') or {}, new.get('input') or {}, key + ' 的参数', 'input')
-        _oo, _no = old.get('output'), new.get('output')
+        _out += schema_changes(inline_refs(old.get('input') or {}), inline_refs(new.get('input') or {}),
+                               key + ' 的参数', 'input')
+        _oo, _no = inline_refs(old.get('output')), inline_refs(new.get('output'))
         if _oo and not _no:
             _out.append(_change(BREAKING, key, '不再声明结果的 schema（结构化结果没有了）'))
         elif _no and not _oo:

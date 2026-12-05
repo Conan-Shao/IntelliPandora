@@ -96,6 +96,126 @@ class TestSchemas:
             ['description', 'description']
 
 
+class TestWhatCR41Found:
+    """docs/design/reviews/41-CR41.md: false alarms of the classification, each failing before its fix."""
+
+    def test_an_enum_in_another_order_is_no_change(self):
+        assert contract.schema_changes({'enum': ['a', 'b']}, {'enum': ['b', 'a']}, 'x', 'input') == []
+
+    def test_a_nested_model_is_compared_field_by_field(self):
+        # pydantic writes a model parameter as $defs plus $ref: a field added inside it read "$defs changed, cannot tell"
+        _old = {'type': 'object', 'properties': {'to': {'$ref': '#/$defs/Address'}},
+                '$defs': {'Address': {'type': 'object', 'properties': {'city': {'type': 'string'}}, 'required': ['city']}}}
+        _new = json.loads(json.dumps(_old))
+        _new['$defs']['Address']['properties']['zip'] = {'type': 'string'}
+        _items = lambda _s: {'tool ship': {'input': _s}}
+        assert kinds(contract.compare(_items(_old), _items(_new))) == [
+            ('compatible', 'tool ship 的参数 to.zip', '新增了可选参数')]
+        assert kinds(contract.compare(_items(_new), _items(_old))) == [('breaking', 'tool ship 的参数 to.zip', '参数没有了')]
+
+    def test_an_optional_written_as_any_of(self):
+        # pydantic writes `str | None` as anyOf of two plain types: a widening, not "anyOf changed, cannot tell"
+        _str = {'type': 'string', 'title': 'Note'}
+        _optional = {'anyOf': [{'type': 'string'}, {'type': 'null'}], 'default': None, 'title': 'Note'}
+        assert kinds(contract.schema_changes(_str, _optional, 'P', 'input')) == [
+            ('compatible', 'P', '类型从 string 变成 null/string')]
+        assert contract.schema_changes(_str, _optional, 'P', 'output')[0]['kind'] == 'breaking'
+        # an anyOf that says more than types is still not reasoned about
+        _rich = {'anyOf': [{'type': 'string', 'pattern': '^A'}, {'type': 'null'}]}
+        assert contract.schema_changes(_str, _rich, 'P', 'input')[0]['kind'] == 'unknown'
+
+    def test_what_cannot_be_told_fails_the_judgement(self, case, tmp_path):
+        contract.save_baseline(str(tmp_path / 'conf' / contract.BASELINE_NAME), {'surfaces': {'mcp shop': {'items': {
+            'tool a': {'input': {'properties': {'x': {'type': 'string', 'pattern': '^A'}}}}}}}})
+        _now = contract.Surface(kind='mcp', name='shop', items={
+            'tool a': {'input': {'properties': {'x': {'type': 'string', 'pattern': '^B'}}}}})
+        _c = contract.no_breaking_change(_now)
+        assert not _c.ok and '无法判断：工具 a 的参数 x' in _c.expr
+
+    def test_a_prompt_argument_taken_away(self):
+        _old = {'prompt p': {'arguments': {'x': {'required': True}, 'y': {'required': False}}}}
+        _new = {'prompt p': {'arguments': {'x': {'required': True}}}}
+        assert kinds(contract.compare(_old, _new)) == [('breaking', 'prompt p 的参数 y', '参数没有了')]
+
+    def test_subcommands_from_a_group_of_choices_alone(self):
+        _help = 'usage: shop [-h] {list,show,delete} ...\n\npositional arguments:\n  {list,show,delete}\n'
+        _s = cli.surface(cli.run([sys.executable, '-c', 'import sys; sys.stdout.write(sys.argv[1])', _help]))
+        assert sorted(_s.items) == ['command delete', 'command list', 'command show']
+
+    def test_update_takes_only_cases_that_failed_on_their_contract(self, tmp_path):
+        # a case that failed on something else -- the product answered wrongly -- does not get to move the baseline
+        from types import SimpleNamespace as NS
+        _file = tmp_path / 'surface.json'
+        _file.write_text(json.dumps({'kind': 'mcp', 'name': 'shop', 'items': {'tool a': {}}}), encoding='utf-8')
+        _artifact = {'kind': contract.ARTIFACT, 'path': str(_file), 'group': 'mcp shop'}
+
+        def _case(outcome, *checks):
+            return NS(nodeid='t::' + outcome, outcome=outcome, artifacts=[_artifact], checks=list(checks))
+        _contract_only = _case('failed', {'ok': False, 'src': 'schema', 'kind': 'assert'})
+        _also_wrong = _case('failed', {'ok': False, 'src': 'schema', 'kind': 'assert'},
+                            {'ok': False, 'src': 'api', 'kind': 'assert'})
+        assert 'mcp shop' in contract.updated_baseline({}, NS(cases=[_contract_only]))['surfaces']
+        assert contract.updated_baseline({}, NS(cases=[_also_wrong])) == {'surfaces': {}}
+        assert contract.updated_baseline({}, NS(cases=[_case('error')])) == {'surfaces': {}}
+
+    def test_a_model_that_contains_itself(self):
+        _tree = {'$defs': {'Node': {'type': 'object', 'properties': {'next': {'$ref': '#/$defs/Node'}}}},
+                 'properties': {'root': {'$ref': '#/$defs/Node'}}}
+        assert contract.inline_refs(_tree) == {
+            'properties': {'root': {'type': 'object', 'properties': {'next': {'$ref': '#/$defs/Node'}}}}}
+
+    def test_every_page_of_every_declared_list(self):
+        pytest.importorskip('mcp')
+        from types import SimpleNamespace as NS
+        from ipandora.core import mcptest
+
+        class _Server:
+            asked = []
+            client = NS(server_info=NS(name='paged'), server_capabilities=NS(tools=object(), prompts=None,
+                                                                            resources=object()))
+
+            def list_tools(self, cursor=None):
+                self.asked.append(('tools', cursor))
+                _page = {None: (['a', 'b'], 'p2'), 'p2': (['c'], None)}[cursor]
+                return NS(tools=[NS(name=_n, description='', inputSchema={}) for _n in _page[0]], next_cursor=_page[1])
+
+            def list_resources(self, cursor=None):
+                self.asked.append(('resources', cursor))
+                return NS(resources=[], next_cursor=None)
+
+            def list_resource_templates(self, cursor=None):
+                self.asked.append(('templates', cursor))
+                return NS(resource_templates=[], next_cursor=None)
+
+            def list_prompts(self, cursor=None):
+                raise AssertionError('prompts are not declared: never asked')
+        _s = mcptest.surface(_Server())
+        assert sorted(_s.items) == ['tool a', 'tool b', 'tool c'] and _s.key == 'mcp paged'
+        assert _Server.asked == [('tools', None), ('tools', 'p2'), ('resources', None), ('templates', None)]
+
+    def test_a_cursor_that_never_ends_is_said(self, monkeypatch):
+        pytest.importorskip('mcp')
+        from types import SimpleNamespace as NS
+        from ipandora.core import mcptest
+        monkeypatch.setattr(mcptest, 'PAGES', 3)
+        _server = NS(client=NS(server_info=NS(name='loop'), server_capabilities=NS(tools=object(), prompts=None,
+                                                                                    resources=None)),
+                     list_tools=lambda cursor=None: NS(tools=[], next_cursor='again'))
+        assert mcptest.surface(_server).notes == ['more than 3 pages of tools']
+
+    def test_on_a_real_server(self):
+        pytest.importorskip('mcp')
+        from ipandora.core import mcptest
+
+        def _read(version):
+            with mcptest.connect([sys.executable, os.path.join(HERE, 'model_server.py')], timeout=20,
+                                 env={'V': version}) as _server:
+                return mcptest.surface(_server)
+        assert '$defs' in _read('1').items['tool ship']['input']
+        assert kinds(contract.compare(_read('1').items, _read('2').items)) == [
+            ('compatible', 'tool ship 的参数 to.zip', '新增了可选参数')]
+
+
 class TestItems:
 
     def test_tools_prompts_and_what_is_listed(self):
@@ -225,8 +345,9 @@ class TestTheCommandLine:
 
     def test_what_is_read_from_the_help(self):
         _s = cli.surface(cli.run([sys.executable, '-c', 'import sys; sys.stdout.write(sys.argv[1])', self.HELP]))
-        assert sorted(_s.items) == ['command o', 'command orders', 'command users', 'option --color', 'option --help',
-                                    'option --json', 'option --limit', 'option --no-color', 'option --version']
+        # --help and --version are only in the prose here ("Run shop COMMAND --help"): not the tool's options (CR41)
+        assert sorted(_s.items) == ['command o', 'command orders', 'command users', 'option --color', 'option --json',
+                                    'option --limit', 'option --no-color']
         assert _s.notes == []
 
     def test_a_cobra_style_heading(self):
@@ -238,6 +359,9 @@ class TestTheCommandLine:
         # pip lists its commands under "Commands:"; json.tool wraps `--no-indent` across two lines
         _pip = cli.surface(cli.run([sys.executable, '-m', 'pip', '--help']))
         assert _pip.name == 'pip' and {'command install', 'command list', 'option --verbose'} <= set(_pip.items)
+        # pip install's help mentions --hash, an option of requirements files: prose, not an option of the tool
+        _install = cli.surface(cli.run([sys.executable, '-m', 'pip', 'install', '--help']))
+        assert 'option --require-hashes' in _install.items and 'option --hash' not in _install.items
         _json = cli.surface(cli.run([sys.executable, '-m', 'json.tool', '--help']))
         assert 'option --no-indent' in _json.items and not any(_k.endswith('-') for _k in _json.items)
 

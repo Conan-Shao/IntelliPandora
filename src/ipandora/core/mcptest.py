@@ -664,7 +664,10 @@ def _all_pages(method, attr: str):
 
 
 def _dump(item) -> Dict[str, Any]:
-    return item.model_dump(exclude_none=True, by_alias=True) if hasattr(item, 'model_dump') else dict(item)
+    """An item of a listing as plain data: the SDK's model, a dict, or any object with attributes."""
+    if hasattr(item, 'model_dump'):
+        return item.model_dump(exclude_none=True, by_alias=True)
+    return dict(item) if isinstance(item, dict) else dict(vars(item))
 
 
 def surface(server, name: str = None):
