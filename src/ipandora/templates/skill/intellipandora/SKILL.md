@@ -17,7 +17,7 @@ metadata:
 1. **先看项目**：`conf/`（环境和接口地址）、`conftest.py`（fixture、登录的提供者）、已有的 `tests/`。有 `apis/`、`flows/`、`pages/` 时按分层写（见规则表最后一行）。
 2. **写用例**：每条用例都要有判定。写法见 [写判定](references/writing.md)；按被测对象找对应的写法见 [各类被测对象](references/surfaces.md)。
 3. **跑**：`ipandora run tests`（或只跑改动的文件：`ipandora run tests/test_orders.py`）。有 MCP 时用 `run_tests(selector, env)`。
-4. **读结果**：失败先看归因类别，再决定改哪里——见 [失败了怎么办](references/failures.md)。只有用例自己的问题（harness）才改用例。
+4. **读结果**：终端给出结论和报告路径；每条失败的归因在报告目录的 `report.json` 里（有 MCP 时用 `explain_failure(run_id)`）。先看归因类别，再决定改哪里——见 [失败了怎么办](references/failures.md)。只有用例自己的问题（harness）才改用例；例外是你刚写的、从没通过过的用例，归因看不出期望值写错了，要对照需求核对。
 5. **不碰基线**：判定变了（期望值改了、断言删了、范围放宽了），报告会列出来，CI 会拦下。确实该变时，在说明里写清原因交给人；**不要自己运行 `--update-baseline`**。
 
 ## 规则
