@@ -88,14 +88,37 @@ def _attempt(probe: Callable) -> List[Check]:
         return [Check(name='probe', ok=False, expr=_first)]
     except Exception as exc:  # noqa: BLE001 -- any error is an observation here
         _text = str(exc)
-        return [Check(name='probe', ok=False, expr='{}: {}'.format(
-            type(exc).__name__, _text if len(_text) <= MAX_ERROR_CHARS else brief(_text, MAX_ERROR_CHARS)))]
+        _root = _connection_root(exc)
+        return [Check(name='probe', ok=False, expr='{}: {}{}'.format(
+            type(exc).__name__, _text if len(_text) <= MAX_ERROR_CHARS else brief(_text, MAX_ERROR_CHARS),
+            ' ({})'.format(_root) if _root and _root != type(exc).__name__ else ''))]
     # A probe returning a bool, or a bare field(), is a bug in the test, not a
     # read that failed: say so at once instead of waiting out the deadline.
     _checks = [_c for _c in _flatten([_result]) if not _c.is_gap]
     if not _checks:
         raise TypeError('eventually(): the probe returned no Check to judge')
     return _checks
+
+
+def _connection_root(exc: BaseException) -> str:
+    """
+    The connection error under a client's own exception, by its type's name; '' when there is none.
+
+    aiohttp raises ClientConnectorError, botocore EndpointConnectionError: their names say nothing
+    triage knows, and the ConnectionRefusedError under them was lost -- the evidence keeps the type
+    and the message of what the read raised, not its chain. A wait whose every read could not
+    connect was then "the value returned does not match", a defect (CR43). Named in brackets, as
+    triage reads it (core/triage/rules.py). Both links are followed, an implicit context too: this
+    is evidence of what happened, not a traceback to render.
+    """
+    import socket
+    _seen, _e = set(), exc
+    while _e is not None and id(_e) not in _seen and len(_seen) < 16:
+        _seen.add(id(_e))
+        if isinstance(_e, (ConnectionError, socket.gaierror)):
+            return type(_e).__name__
+        _e = _e.__cause__ or _e.__context__
+    return ''
 
 
 def _observed(checks: List[Check]) -> str:

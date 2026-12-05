@@ -24,31 +24,44 @@ from ipandora.core.triage.category import (BLAMES_SYSTEM_UNDER_TEST, Category, C
 CHECK_LINE = re.compile(r'\[FAIL\][ \t]*(?P<name>.*?)[ \t]*\((?P<src>\w+)\)(?:[ \t]*\|[ \t]*(?P<expr>.*))?$',
                         re.MULTILINE)
 
-TRANSPORT_MARKERS = ('HttpTimeoutError', 'HttpConnectionError', 'TransportError',
-                     'RpcUnavailableError', 'RpcTimeoutError', 'KafkaUnavailableError', 'KafkaTimeoutError',
-                     'CommandNotFoundError', 'CommandNotExecutableError', 'CommandTimeoutError',
-                     'McpTimeoutError', 'McpUnreachableError', 'McpNotStartedError',
-                     'ConnectionError', 'ReadTimeout', 'ConnectTimeout',
-                     'could not connect', 'timed out')
+UNREADABLE = re.compile(r"^at '[^']*': (?:no key '[^']*'|expected an? (?:object|list), found (?!NoneType\b)\w+)")
+"""
+The judgement could not read what it judges, because the response is not shaped as the path says
+(core/assertion/jsonpath.py): a key that is not there, an object or a list where something else is.
+Not an index out of range or a null on the way: the shape is there, its content is not -- a value.
+"""
+
+TRANSPORT_TYPES = ('HttpTimeoutError', 'HttpConnectionError', 'TransportError',
+                   'RpcUnavailableError', 'RpcTimeoutError', 'KafkaUnavailableError', 'KafkaTimeoutError',
+                   'CommandNotFoundError', 'CommandNotExecutableError', 'CommandTimeoutError',
+                   'McpTimeoutError', 'McpUnreachableError', 'McpNotStartedError',
+                   'ConnectionError', 'ReadTimeout', 'ConnectTimeout',
+                   # what a case gets when it opens the connection itself -- a socket, urllib, a
+                   # database or cache client: the standard library's own ConnectionError subclasses,
+                   # a name that does not resolve, httpx's failed connect. Each is a whole word, so
+                   # ConnectionError above never matched them, and a refused connection was "unknown".
+                   # Not TimeoutError: the framework raises it itself, for a shared login or a
+                   # resource held by another worker, and "timed out" below catches a socket's
+                   'ConnectionRefusedError', 'ConnectionResetError', 'ConnectionAbortedError',
+                   'BrokenPipeError', 'gaierror', 'ConnectError')
+"""Exception types that mean nothing reached the system under test, or nothing came back."""
+
+TRANSPORT_MARKERS = TRANSPORT_TYPES + ('could not connect', 'timed out')
 
 # A transport exception that was raised -- its type starting a line of the
 # message, as an exception does -- as opposed to the same words quoted inside
 # a judgement or a response body.
-RAISED_TRANSPORT = re.compile(
-    r'^(?:E\s+)?(?:[\w.]+\.)?(HttpTimeoutError|HttpConnectionError|TransportError|'
-    r'RpcUnavailableError|RpcTimeoutError|KafkaUnavailableError|KafkaTimeoutError|'
-    r'CommandNotFoundError|CommandNotExecutableError|CommandTimeoutError|McpTimeoutError|McpUnreachableError|'
-    r'McpNotStartedError|ConnectionError|ReadTimeout|ConnectTimeout)\b', re.MULTILINE)
+RAISED_TRANSPORT = re.compile(r'^(?:E\s+)?(?:[\w.]+\.)?({})\b'.format('|'.join(TRANSPORT_TYPES)), re.MULTILINE)
 
 # The same exception types named anywhere -- inside an eventually() expr
 # that recorded what each read raised. Not the bare phrases: "timed out" in
-# a judgement is usually a response body quoting its own upstream.
-TRANSPORT_TYPE = re.compile(
-    r'\b(HttpTimeoutError|HttpConnectionError|TransportError|RpcUnavailableError|RpcTimeoutError|'
-    r'KafkaUnavailableError|KafkaTimeoutError|'
-    r'CommandNotFoundError|CommandNotExecutableError|CommandTimeoutError|McpTimeoutError|McpUnreachableError|'
-    r'McpNotStartedError|ConnectionError|ReadTimeout|'
-    r'ConnectTimeout)\b')
+# a judgement is usually a response body quoting its own upstream. And only as
+# the framework writes an error: `Type: message` (core/assertion/wait.py,
+# core/auth.py) or named in brackets, `没有应答（KafkaUnavailableError）`
+# (core/kafka.py). A value the case judged, `data.error = 'upstream
+# ConnectionResetError'`, was read as "every read failed to connect", and a
+# defect went to the environment.
+TRANSPORT_TYPE = re.compile(r'\b({})(?=[:：)）])'.format('|'.join(TRANSPORT_TYPES)))
 
 # A gRPC call the service answered with an error status (core/rpc.py): grpcio
 # raises it, with the service's own details -- "upstream timed out" is what
@@ -92,6 +105,8 @@ STACK_MARKER = 'ipandora: environment did not start'           # core/stack.py
 PERF_UNSTABLE_MARKER = '测量不稳定'                                 # core/perf.py
 PERF_FAILED_MARKER = '性能采集失败'                                 # core/perf.py
 PERF_BROWSER_MARKER = '浏览器'                                       # core/perf_web.py, after the marker
+PERF_LOAD_MARKER = '浏览器加载超时'                                  # core/perf_web.py: a load past the time limit
+PERF_THROTTLED = '限速 '                                            # ... while throttled, said in the message
 
 HARNESS_MARKERS = ('fixture', 'not found', 'ImportError', 'ModuleNotFoundError',
                    'AttributeError', 'TypeError', 'NameError')
@@ -189,6 +204,16 @@ def classify(nodeid: str, outcome: str, message: str, locator_failures=None, fau
         # a measurement could not be taken (the app crashed: app_events, above)
         _first = next((_l for _l in _message.splitlines() if PERF_FAILED_MARKER in _l), '')
         _what = _first.split(PERF_FAILED_MARKER, 1)[1].lstrip('：: ')
+        if _what.startswith(PERF_LOAD_MARKER):
+            # core/perf_web.py: a load did not finish in time (CR44). Throttled, that is the page being too
+            # slow on that CPU and network -- held loosely: a server that does not answer looks the same
+            _detail = _what[len(PERF_LOAD_MARKER):].lstrip('：: ')[:240]
+            if PERF_THROTTLED in _detail:
+                return _finding(Category.DEFECT, Confidence.LOW,
+                                '限速下页面没有在时限内加载完（{}）：在这个 CPU 和网络下太慢。'
+                                '不限速也加载不完的话，是服务没有应答，那是环境问题'.format(_detail))
+            return _finding(Category.ENVIRONMENT, Confidence.MEDIUM,
+                            '页面没有在时限内加载完（{}）：服务没有应答，或者慢得反常'.format(_detail))
         if _what.startswith(PERF_BROWSER_MARKER):
             # core/perf_web.py: the page did not answer, or the action left it
             return _finding(Category.ENVIRONMENT, Confidence.MEDIUM,
@@ -232,7 +257,10 @@ def classify(nodeid: str, outcome: str, message: str, locator_failures=None, fau
     _mcp_silent = ''
     if _mcp_answer and MCP_NO_ANSWER.match(_mcp_answer.group('what')):
         _mcp_silent, _mcp_answer = _mcp_answer.group('what'), None
-    _transport = _raised.group(1) if _raised else \
+    # the type the reason names: the one raised, else the one a judgement wrote as an error, else any
+    # marker -- a bare substring, so "ConnectionError" inside "EndpointConnectionError" (CR43)
+    _written = next((_m.group(1) for _m in map(TRANSPORT_TYPE.search, _exprs) if _m), None)
+    _transport = _raised.group(1) if _raised else _written or \
         next((_m for _m in TRANSPORT_MARKERS if _m in _message), None)
     if _transport and not (_answered or _exited or _gone or _mcp_answer or _mcp_silent) and (
             _raised or not _asserted or (_exprs and all(
@@ -290,6 +318,18 @@ def classify(nodeid: str, outcome: str, message: str, locator_failures=None, fau
                             '不成立的判定全是 schema 判定：响应不再符合声明的契约', _sources)
         if set(_sources) == {'perf'}:
             return _finding(*_perf_finding(_message, perf), sources=_sources)
+        _lines = list(CHECK_LINE.finditer(_message))
+        _unread = [UNREADABLE.match((_m.group('expr') or '').strip()) for _m in _lines]
+        if _unread and all(_unread):
+            # Nothing to compare: what the judgements read is not in the response. Saying "the value
+            # does not match" was false -- there is no value (CR40). The field went away or was renamed
+            # (the interface changed), or the case's path is wrong: a new case should check its path.
+            _path = (_lines[0].group('name') or '').split(' ')[0]
+            return _finding(Category.CONTRACT, Confidence.MEDIUM,
+                            '判定读的 {} 在响应里读不到（{}）：接口去掉、改名或改了这个字段的结构；'
+                            '也可能是用例的字段路径写错了，新写的用例先核对路径{}'.format(
+                                _path, (_lines[0].group('expr') or '').strip()[:160],
+                                '（共 {} 条判定读不到）'.format(len(_lines)) if len(_lines) > 1 else ''), _sources)
         return _finding(Category.DEFECT, Confidence.HIGH,
                         '{} 上的判定不成立：被测系统返回的值与判定不符'.format('/'.join(_sources)), _sources)
 

@@ -12,6 +12,7 @@ pytest test/                                  # 全量测试，不联网
 python scripts/smoke_import.py                # 每个模块都能导入
 python scripts/check_layering.py              # core/ 不依赖 ai/
 python scripts/check_components.py            # 依赖与登记表一致
+python scripts/check_runners.py               # 每个 CI 作业只在允许的机器上跑
 python scripts/check_docs.py                  # 文档链接有效，参考文档与代码一致
 python scripts/check_packaging.py             # 必需的数据文件进了 wheel
 git -c core.quotepath=false ls-files -z | xargs -0 python scripts/check_secrets.py
@@ -31,6 +32,7 @@ CI 上的全部作业都要通过，包括删掉 `src/ipandora/ai` 后的那一�
 | bandit 报出的问题能修就修；确认不构成问题的，在该行标 `# nosec Bxxx`，并在**上一行**写 `# bandit Bxxx: 理由` | `security_report.py`：没有理由的标注会让扫描失败，每一处都公开列在安全报告里 |
 | 新能力要有测试，测试要能在实现被改坏时失败 | 评审；`scripts/mutation.py` 做变异测试 |
 | 并行时结论必须和串行一致：在用例进程里记录的东西，经报告的 `user_properties` 回传，不在主进程里直接读用例 | `test/testrunner/test_parallel.py` 逐字节比对判定清单 |
+| CI 作业只有在私有仓库里才可以切到自托管 runner；能写的作业和发布流程永远用 GitHub 托管的机器；自托管机器上不用 sudo | `check_runners.py`；见 `docs/dev/self-hosted-runner.md` |
 | 文档、代码注释、提交信息里不写真实的凭据、内网地址、真实邮箱 | `check_secrets.py` |
 | 改了行为，在 `src/ipandora/CHANGELOG` 最上面的 `Unreleased` 下记一条（没有就加上这个标题）；不要自己加版本号，把 `Unreleased` 改成 `vX.Y.Z` 就是发布 | 评审；CI 的 `version` 作业在每个 PR 上写出合入后是否发布，只有第一个标题是未打标签的版本号时才发布 |
 

@@ -201,6 +201,16 @@ class TestTheCommand:
         _xml = ET.parse(str(tmp_path / 'ci.xml')).getroot()
         assert _xml.get('tests') == '4' and _xml.get('failures') == '1'
 
+    def test_the_merged_verdict_says_why_each_failed(self, tmp_path, shards):
+        # CR42: the merge is a sharded pipeline's verdict, and its log listed no failure
+        _done = ipandora('merge', str(shards[0]), str(shards[1]), '-o', str(tmp_path / 'merged'))
+        _lines = _done.stdout.splitlines()
+        _at = next(_i for _i, _l in enumerate(_lines) if 'test_web.py::test_web_other' in _l)
+        assert _lines[_at - 1] == '  产品缺陷（1）：对照需求核对实际值，确认后提缺陷'
+        assert _lines[_at].endswith('test_web.py::test_web_other  高置信 · api 上的判定不成立：被测系统返回的值与判定不符')
+        assert _lines[_at + 1] == '      金额一致：got 3, want 5'
+        assert not any('test_api' in _l for _l in _lines)
+
     def test_only_the_green_shard_exits_zero(self, tmp_path, shards):
         _done = ipandora('merge', str(shards[0]), '-o', str(tmp_path / 'merged'))
         assert _done.returncode == 0, _done.stdout + _done.stderr

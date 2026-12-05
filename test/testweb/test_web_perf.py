@@ -37,8 +37,15 @@ BUSY_CLICK = 120
 BUSY_AFTER_PAINT = 150
 """Milliseconds of a task started after the first paint: 100 ms of it past the long-task line."""
 
+BUSY_BEFORE_PAINT = 120
+"""Milliseconds of a script in the head, before anything is painted: not blocking time, which counts after FCP."""
+
+LATE_BLOCK = 300
+"""Milliseconds after load that a block larger than anything before it appears: the last LCP candidate."""
+
 SHOP = '''<!doctype html><html><head><meta charset="utf-8"><title>Shop</title>
-<link rel="stylesheet" href="s.css"></head><body>
+<link rel="stylesheet" href="s.css">
+<script>const t0 = performance.now(); while (performance.now() - t0 < {before}) {{}}</script></head><body>
 <h1>Shop</h1><p id="p">Hero image and three items</p>
 <button id="add" onclick="const t = performance.now(); while (performance.now() - t < {click}) {{}}; this.textContent = 'Added'">Add</button>
 <button id="quick" onclick="this.dataset.n = (+this.dataset.n || 0) + 1">Quick</button>
@@ -52,9 +59,34 @@ SHOP = '''<!doctype html><html><head><meta charset="utf-8"><title>Shop</title>
     const d = document.createElement('div'); d.style.height = '150px'; d.textContent = 'Sale';
     document.body.insertBefore(d, document.body.firstChild);
   }}, 100));
-</script></body></html>'''.format(click=BUSY_CLICK, busy=BUSY_AFTER_PAINT)
+  // later, at the end of the page (nothing moves): a block larger than everything before it
+  addEventListener('load', () => setTimeout(() => {{
+    const p = document.createElement('p'); p.style.font = '40px sans-serif';
+    p.textContent = 'Winter sale on every tea and every cup in the shop, this week only. '.repeat(3);
+    document.body.appendChild(p);
+  }}, {late}));
+</script></body></html>'''.format(click=BUSY_CLICK, busy=BUSY_AFTER_PAINT, before=BUSY_BEFORE_PAINT, late=LATE_BLOCK)
+
+OFFLINE = '''<!doctype html><html><head><meta charset="utf-8"><title>Offline first</title>
+<link rel="stylesheet" href="s.css"></head><body><h1>Offline-first shop</h1>
+<script>navigator.serviceWorker.register('sw.js')</script></body></html>'''
+
+WORKER = '''
+self.addEventListener('install', (e) => {{ self.skipWaiting(); e.waitUntil(caches.open('v1').then((c) => c.addAll(['s.css']))); }});
+self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()));
+self.addEventListener('fetch', (e) => e.respondWith(caches.match(e.request).then((r) => r || fetch(e.request))));
+'''.replace('{{', '{').replace('}}', '}')
 
 CSS = 'body { font: 16px sans-serif; margin: 2em }\n' * 300          # 13 KB
+
+# A fixed amount of work, not a fixed time: a loop that runs until a time is up does less under a slowed
+# CPU, it does not take longer. ?n= is how many rounds -- calibrated on the machine (TestThrottle.rounds).
+WORK = '''<!doctype html><html><head><meta charset="utf-8"><title>Work</title></head><body><h1>Work</h1>
+<button id="work" onclick="window.spin(); this.textContent = 'Done'">Work</button>
+<script>
+  window.spin = () => {{ let x = 0; const n = +new URLSearchParams(location.search).get('n'); for (let i = 0; i < n; i++) {{ x += Math.sqrt(i) }} return x }};
+  requestAnimationFrame(() => setTimeout(window.spin, 50));
+</script></body></html>'''.replace('{{', '{').replace('}}', '}')
 
 
 def _browser_or_skip():
@@ -75,7 +107,10 @@ def site(tmp_path_factory):
     (_root / 'shop.html').write_text(SHOP, encoding='utf-8')
     (_root / 'other.html').write_text('<!doctype html><title>Other</title><h1>Other</h1>', encoding='utf-8')
     (_root / 's.css').write_text(CSS, encoding='utf-8')
+    (_root / 'offline.html').write_text(OFFLINE, encoding='utf-8')
+    (_root / 'sw.js').write_text(WORKER, encoding='utf-8')
     (_root / 'empty.html').write_text('<!doctype html><title>Empty</title><body></body>', encoding='utf-8')
+    (_root / 'work.html').write_text(WORK, encoding='utf-8')
 
     class _Quiet(SimpleHTTPRequestHandler):
         def log_message(self, *args):
@@ -130,8 +165,11 @@ class TestPageLoad:
         assert sorted(_load.series) == ['cls', 'fcp', 'lcp', 'load', 'tbt', 'transfer', 'ttfb']
         for _s in _load.series.values():
             assert _s.n == 3 and not _s.unavailable, _s.key                   # the first load is a warm-up
-        # the task after the first paint: 150 ms, 100 of it past the line (timers are coarse: a few ms)
-        assert 80 <= _load.tbt.median <= 160, _load.tbt.values
+        # the task after the first paint: 150 ms, 100 of it past the line (timers are coarse: a few ms);
+        # the head script's 120 ms come before anything is painted and are not counted (with them: ~170)
+        assert 80 <= _load.tbt.median <= 140, _load.tbt.values
+        # the largest contentful paint is the last candidate: the block that comes 300 ms after load
+        assert _load.lcp.median >= _load.fcp.median + LATE_BLOCK - 50, (_load.fcp.values, _load.lcp.values)
         # a banner 150 px high pushed in above everything: a shift, the same every time
         assert _load.cls.median > 0.01 and _load.cls.spread == 0
         assert _load.ttfb.median <= _load.fcp.median <= _load.lcp.median
@@ -158,6 +196,18 @@ class TestPageLoad:
         _warm = perf.page_load(tab, site + '/shop.html', runs=3, cache='warm', prefix='warm_')
         assert _warm.transfer.median < _cold.transfer.median - len(CSS) / 1024.0 / 2
         assert _warm.lcp.key == 'warm_lcp'
+
+    def test_cold_is_cold_behind_a_service_worker_too(self, site, tab, case):
+        # the worker keeps the stylesheet in a cache of its own, which the HTTP cache setting does not reach:
+        # cold, each load transferred half a kilobyte (CR39)
+        tab.goto(site + '/offline.html')
+        tab.wait_for_function('navigator.serviceWorker.controller !== null', timeout=10000)
+        _cold = perf.page_load(tab, site + '/offline.html', runs=3)
+        assert all(_v >= len(CSS) / 1024.0 for _v in _cold.transfer.values), _cold.transfer.values
+        # and the worker is in use again afterwards
+        tab.goto(site + '/offline.html')
+        _css = tab.evaluate("performance.getEntriesByType('resource').filter(r => r.name.endsWith('s.css'))[0]")
+        assert _css['transferSize'] < len(CSS) / 2
 
     def test_the_cache_is_turned_back_on(self, site, tab, case):
         perf.page_load(tab, site + '/shop.html', runs=2)
@@ -328,3 +378,119 @@ class TestTheMetricsAsDefined:
         assert perf_web.interaction_values(_reading) == {'inp': 136.0, 'blocking': 0.0}
         assert perf_web.interaction_values(dict(_reading, events=[]))['inp'] == perf_web.EVENT_THRESHOLD
         assert 'inp' not in perf_web.interaction_values(dict(_reading, events=[], inputs=0))
+
+
+class TestThrottle:
+    """Decision 25, phase 2: a slower CPU and network, through the Chrome DevTools Protocol."""
+
+    @staticmethod
+    def rounds(tab, site, ms):
+        """How many rounds of the work page's loop take `ms` on this machine, unthrottled."""
+        tab.goto(site + '/work.html?n=0')
+        _per_ms = tab.evaluate('''() => { const t = performance.now(); let x = 0, i = 0;
+            while (performance.now() - t < 100) { for (let j = 0; j < 1000; j++, i++) x += Math.sqrt(i) } return i / 100 }''')
+        return int(_per_ms * ms)
+
+    def test_the_network_latency_is_in_the_first_byte(self, site, tab, case):
+        _slow = perf.page_load(tab, site + '/other.html', runs=3, throttle=perf.Throttle(latency=300))
+        assert min(_slow.ttfb.values) >= 280, _slow.ttfb.values
+        _own = perf.page_load(tab, site + '/other.html', runs=3, prefix='own_')
+        assert max(_own.ttfb.values) < 200, _own.ttfb.values       # and put back afterwards
+
+    def test_the_download_is_limited(self, site, tab, case):
+        # shop.html and its 13 KB stylesheet at 100 kbit/s: well over a second
+        _slow = perf.page_load(tab, site + '/shop.html', runs=2, throttle=perf.Throttle(download=100))
+        assert min(_slow.load.values) >= 1000, _slow.load.values
+
+    def test_the_cpu_is_slowed(self, site, tab, case):
+        _url = '{}/work.html?n={}'.format(site, self.rounds(tab, site, 40))
+        _own = perf.page_load(tab, _url, runs=3)
+        _slow = perf.page_load(tab, _url, runs=3, prefix='slow_', throttle=perf.Throttle(cpu=6))
+        # a 40 ms task blocks nothing; six times slower, about 240 ms, of which some 190 past the line
+        assert _own.tbt.median < 30 and _slow.tbt.median >= 100, (_own.tbt.values, _slow.tbt.values)
+
+    def test_an_interaction_on_a_slower_cpu(self, site, tab, case):
+        tab.goto('{}/work.html?n={}'.format(site, self.rounds(tab, site, 40)))
+        _button = tab.locator('#work')
+        _own = perf.interaction(tab, _button.click, runs=3)
+        _slow = perf.interaction(tab, _button.click, runs=3, prefix='slow_', throttle=perf.Throttle(cpu=6))
+        assert _slow.inp.median >= 2 * _own.inp.median, (_own.inp.values, _slow.inp.values)
+        assert _slow.inp.name == '交互延迟（INP）（限速 CPU 6x）' and _slow.inp.record['device'].endswith('/ 限速 CPU 6x')
+
+    def test_its_own_baseline_and_its_own_claim(self, site, tab, case, tmp_path):
+        _own = perf.page_load(tab, site + '/other.html', runs=4)
+        _slow = perf.page_load(tab, site + '/other.html', runs=4, prefix='slow_', throttle='mobile')
+        _spec = 'CPU 4x，网络 562.5 ms / 下行 1474.56 kbps / 上行 675 kbps'
+        assert _slow.load.device['signature'] == '{} / 限速 {}'.format(_own.load.device['signature'], _spec)
+        assert _slow.load.record['throttle'] == _spec and 'throttle' not in _own.load.record
+        # taking the throttle away changes the claim: --fail-on-weakened sees it
+        assert _slow.load.at_most(5000).claim == 'load 事件（限速 {}）中位数（ms） <= 5000'.format(_spec)
+        assert _own.load.at_most(5000).claim == 'load 事件中位数（ms） <= 5000'
+        # a baseline of the machine's own speed is not one for the throttled measurement
+        perf.save_baseline(str(tmp_path / 'conf' / 'perf_baseline.json'), {'devices': {
+            _own.load.device['signature']: {case.nodeid: {'load': {'median': 50.0}, 'slow_load': {'median': 50.0}}}}})
+        assert not perf.no_regression(_own.load).is_gap
+        assert perf.no_regression(_slow.load).is_gap
+
+    def test_what_a_throttle_is(self):
+        assert perf_web.throttle_of('mobile') == perf.Throttle(cpu=4, latency=562.5, download=1474.56, upload=675)
+        assert perf_web.throttle_of(None) is None
+        assert perf.Throttle(cpu=2).spec == 'CPU 2x'
+        assert perf.Throttle(latency=40, upload=500).spec == '网络 40 ms / 下行 不限 / 上行 500 kbps'
+        with pytest.raises(ValueError, match="one of mobile or a perf.Throttle"):
+            perf_web.throttle_of('3g')
+        with pytest.raises(ValueError, match='slows nothing'):
+            perf.Throttle()
+        with pytest.raises(ValueError, match='1 or more'):
+            perf.Throttle(cpu=0.5)
+        with pytest.raises(ValueError, match='0 or more'):
+            perf.Throttle(latency=-1)
+
+    def test_chromium_only(self, site, tab, case, monkeypatch):
+        monkeypatch.setattr(perf_web, 'browser_info', lambda _p: {'signature': 'firefox 157 / 1000x700', 'browser':
+                                                                    'firefox', 'kind': 'browser', 'emulator': False})
+        with pytest.raises(ValueError, match='only Chromium has -- firefox cannot be throttled'):
+            perf.page_load(tab, site + '/shop.html', cache='warm', throttle='mobile')
+        tab.goto(site + '/shop.html')
+        with pytest.raises(ValueError, match='firefox cannot be throttled'):
+            perf.interaction(tab, tab.locator('#quick').click, throttle='mobile')
+
+
+
+class TestWhatCR44Found:
+    """docs/design/reviews/44-CR44.md"""
+
+    def test_a_throttled_load_past_the_time_limit_says_so(self, site, tab, case):
+        # 13 KB of stylesheet at 20 kbit/s: seconds, past a 2 s navigation limit
+        tab.set_default_navigation_timeout(2000)
+        with pytest.raises(perf.PerfError) as exc:
+            perf.page_load(tab, site + '/shop.html', runs=2, throttle=perf.Throttle(download=20))
+        _message = 'E   ipandora.core.perf.PerfError: {}'.format(exc.value)
+        assert '浏览器加载超时：第 1 次加载没有在导航时限内完成（限速 网络 0 ms / 下行 20 kbps / 上行 不限）' in _message
+        _finding = classify('t::a', 'failed', _message)
+        assert (_finding.category, _finding.confidence) == (Category.DEFECT, 'low') and '太慢' in _finding.reason
+        tab.set_default_navigation_timeout(30000)
+        assert max(perf.page_load(tab, site + '/other.html', runs=3, prefix='after_').ttfb.values) < 200  # put back
+
+    def test_unthrottled_it_is_the_environment(self, site, tab, case):
+        tab.set_default_navigation_timeout(1)
+        with pytest.raises(perf.PerfError) as exc:
+            perf.page_load(tab, site + '/shop.html', runs=2)
+        _finding = classify('t::a', 'failed', 'E   ipandora.core.perf.PerfError: {}'.format(exc.value))
+        assert (_finding.category, _finding.confidence) == (Category.ENVIRONMENT, 'medium')
+        assert '限速' not in str(exc.value)
+
+    def test_a_load_that_fails_otherwise_is_raised_as_it_is(self, tab, case):
+        import socket
+        with socket.socket() as _s:
+            _s.bind(('127.0.0.1', 0))
+            _port = _s.getsockname()[1]
+        with pytest.raises(Exception) as exc:
+            perf.page_load(tab, 'http://127.0.0.1:{}/'.format(_port), runs=2, throttle=perf.Throttle(cpu=2))
+        assert not isinstance(exc.value, perf.PerfError) and 'ERR_CONNECTION_REFUSED' in str(exc.value)
+
+    def test_two_throttles_never_read_alike(self):
+        # '{:g}' kept six significant digits: these two shared one signature, one baseline
+        assert perf.Throttle(download=12345.6).spec != perf.Throttle(download=12345.64).spec
+        assert perf.Throttle(latency=1234567).spec == '网络 1234567 ms / 下行 不限 / 上行 不限'
+        assert perf.Throttle(cpu=2.5).spec == 'CPU 2.5x'

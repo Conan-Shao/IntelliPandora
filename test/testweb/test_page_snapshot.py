@@ -521,11 +521,27 @@ class TestWhatCR38Found:
         assert web.identity_of(_Locator()) is None and _Locator.asked == []
 
     def test_the_limit_stands_on_two_private_names_of_playwright(self):
-        # web.count() says why. The day an upgrade renames them, this says so before the locator tests do
+        # web.count() says why. The day an upgrade renames them, this says so before the locator tests do.
+        # It did once: 1.65 renamed the module playwright._impl._locator to playwright._impl.locator --
+        # this test's own import, not the two names web.count() uses, which are unchanged
+        import importlib
         import inspect
-        from playwright._impl._locator import Locator as _Impl
         from playwright.sync_api import Locator
-        assert callable(getattr(Locator, '_sync', None)) and inspect.iscoroutinefunction(_Impl.count)
+        _module = None
+        for _name in ('playwright._impl.locator', 'playwright._impl._locator'):
+            try:
+                _module = importlib.import_module(_name)
+                break
+            except ImportError:
+                continue
+        assert _module is not None, "Playwright's implementation of Locator has moved again"
+        assert callable(getattr(Locator, '_sync', None)) and inspect.iscoroutinefunction(_module.Locator.count)
+
+    def test_a_nested_session_stands_on_a_private_name_of_playwright(self):
+        # web.nested_session() sets Playwright's soft-assertion scope aside; were the module or the name
+        # renamed, it would quietly do nothing and an inner run's first test fail "nested soft assertion scopes"
+        from playwright._impl import _assertions
+        assert hasattr(_assertions, '_soft_errors')
 
     def test_a_page_of_the_asynchronous_api_is_not_read(self):
         # its locator calls give coroutines: read as a page, each failing case left some never awaited

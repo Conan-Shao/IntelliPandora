@@ -28,6 +28,7 @@ cd my-tests
 | `conftest.py` | 一个本地演示服务，让示例用例不联网也能跑通。换成你的真实系统即可 |
 | `tests/test_example.py` | 示例用例：通过框架调用接口，逐字段判定 |
 | `AGENTS.md` | 给编写用例的 agent 的规则，每条都对应一个门禁或报告信号 |
+| `.claude/skills/intellipandora/`、`.agents/skills/intellipandora/` | 教 agent 怎么写用例的技能（Claude Code 读前者，Codex 等读后者）；已有的项目用 `ipandora skill` 装 |
 | `.github/workflows/tests.yml` | CI 样例，开启了 `--fail-on-weakened` |
 | `.github/CODEOWNERS` | 判定基线和基准图需要负责人审批 |
 

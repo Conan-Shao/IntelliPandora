@@ -192,6 +192,13 @@ class RunResult:
             _out['newly_failing'] = self.against_baseline['newly_failing'][:SUMMARY_LIST_MAX]
             _out['newly_failing_hint'] = (
                 'these passed in the committed baseline and fail now')
+        if self.against_baseline.get('no_passing_record'):
+            # the terminal marks these (CR42); an agent on MCP saw only the ones it broke
+            _out['no_passing_record'] = self.against_baseline['no_passing_record'][:SUMMARY_LIST_MAX]
+            _out['no_passing_record_hint'] = (
+                'the committed baseline never saw these pass -- most likely cases just written. '
+                'Triage cannot see a wrong expectation: check it against the requirement, not '
+                'against what the system returned')
         # what an agent reads goes on to a model provider: masked like the report,
         # and masked before it is cut (a cut token no longer matches its shape)
         from ipandora.core.report.redact import redact_text

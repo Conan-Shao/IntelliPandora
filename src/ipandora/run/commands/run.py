@@ -98,6 +98,7 @@ class Command(CommandBase):
                 print('  判定基线已更新  {}'.format(_saved))
                 print('  把这个文件的改动和用例改动一起提交，评审时看它的 diff 就知道判定变了什么')
                 _refused = not self._update_perf_baseline(_result)
+                _refused = not self._update_contract_baseline(_result) or _refused
             print('')
 
         # The exit code is the run's verdict, not the report's. A suite that
@@ -132,6 +133,21 @@ class Command(CommandBase):
                          for _c in result.cases for _r in (getattr(_c, 'perf', None) or []) if not _r.get('stable')})
         for _line in _noisy:
             print('    没有录入（测量不稳定）：{}'.format(_line))
+        return True
+
+    @staticmethod
+    def _update_contract_baseline(result):
+        """Contract baselines (core/contract.py) from this run's surfaces; only when it read any."""
+        from ipandora.core import contract
+        if not any(_a.get('kind') == contract.ARTIFACT for _c in result.cases for _a in (_c.artifacts or [])):
+            return True
+        _path = contract.baseline_path()
+        try:
+            _saved = contract.save_baseline(_path, contract.updated_baseline(contract.load_baseline(_path), result))
+        except (OSError, ValueError) as exc:
+            print('  FAIL  契约基准没有更新：{}'.format(exc))
+            return False
+        print('  契约基准已更新  {}'.format(_saved))
         return True
 
     @staticmethod
@@ -173,6 +189,10 @@ class Command(CommandBase):
             print('  判定 {} 通过 · {} 失败{}'.format(
                 _checks['passed'], _checks['failed'],
                 ' · {} 未覆盖'.format(_checks['gap']) if _checks['gap'] else ''))
+
+        from ipandora.run.summary import failure_lines
+        for _line in failure_lines(report, bool(paths.get('html'))):
+            print(_line)
 
         for _grid in report.coverage_matrix:
             if _grid.get('problem'):

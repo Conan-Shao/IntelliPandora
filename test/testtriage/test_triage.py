@@ -212,3 +212,226 @@ class TestAnalyzerHookIsOptional:
         register_analyzer(lambda report, result: 'x')
         register_analyzer(None)
         assert has_analyzer() is False
+
+
+class TestWhatCR40Found:
+    """
+    A judgement that could not read what it judges -- the path is not in the response -- was "the
+    value returned does not match", defect, high: there is no value (docs/design/reviews/40-CR40.md).
+    """
+
+    @staticmethod
+    def message(*checks):
+        from ipandora.core.assertion import assert_all
+        try:
+            assert_all(*checks)
+        except AssertionError as exc:
+            return 'E   AssertionError: {}'.format(exc)
+        raise AssertionError('the checks held')
+
+    @pytest.fixture
+    def response(self):
+        import requests
+        _r = requests.Response()
+        _r._content = b'{"data": {"fee": 50, "address": null, "items": [{"qty": 1}]}}'
+        _r.status_code = 200
+        return _r
+
+    @pytest.mark.parametrize('path', ['data.no_such_field', 'data.fee.amount', 'data.items.qty', 'nothing'])
+    def test_a_path_the_response_does_not_have_is_its_shape(self, response, path):
+        from ipandora.core.assertion import field
+        _f = classify('t::c', 'failed', self.message(field(response, path) == 1))
+        assert (_f.category, _f.confidence) == (Category.CONTRACT, Confidence.MEDIUM)
+        assert '判定读的 {} 在响应里读不到'.format(path) in _f.reason and '用例的字段路径写错了' in _f.reason
+
+    def test_what_is_there_but_holds_something_else_is_a_value(self, response):
+        # an empty or short list, a null on the way: the shape is there, the content is not
+        from ipandora.core.assertion import field
+        for _check in (field(response, 'data.items[3].qty') == 1, field(response, 'data.address.city') == 'x',
+                       field(response, 'data.fee') == 0):
+            assert classify('t::c', 'failed', self.message(_check)).category == Category.DEFECT
+
+    def test_one_value_wrong_among_them_is_a_defect(self, response):
+        from ipandora.core.assertion import field
+        _f = classify('t::c', 'failed', self.message(field(response, 'data.no_such_field') == 1,
+                                                      field(response, 'data.fee') == 0))
+        assert _f.category == Category.DEFECT
+
+    def test_several_unreadable_are_counted(self, response):
+        from ipandora.core.assertion import field
+        _f = classify('t::c', 'failed', self.message(field(response, 'a') == 1, field(response, 'b') == 2))
+        assert _f.category == Category.CONTRACT and '共 2 条判定读不到' in _f.reason
+
+
+class TestWhenTheCaseOpensTheConnectionItself:
+    """
+    A case that talks to a socket, urllib, a database or cache client, or httpx gets the standard
+    library's or that client's own error. Only the framework's types and `ConnectionError` as a whole
+    word were known: a refused connection was "unknown, low confidence" (docs/design/reviews/42-CR42.md).
+    """
+
+    @pytest.mark.parametrize('line', [
+        'E   ConnectionRefusedError: [Errno 111] Connection refused',
+        'E   ConnectionResetError: [Errno 104] Connection reset by peer',
+        'E   ConnectionAbortedError: [WinError 10053] An established connection was aborted',
+        'E   BrokenPipeError: [Errno 32] Broken pipe',
+        'E   socket.gaierror: [Errno -2] Name or service not known',
+        'E   httpx.ConnectError: [Errno 111] Connection refused',
+    ])
+    def test_is_the_environment(self, line):
+        _finding = classify('t::a', 'failed', 'test_a.py:7: in test_a\n    client.get()\n' + line)
+        assert (_finding.category, _finding.confidence) == (Category.ENVIRONMENT, Confidence.HIGH)
+        assert line.split(':')[0].split('.')[-1].split()[-1] in _finding.reason
+
+    def test_a_real_refused_connection(self, tmp_path):
+        import socket
+        from ipandora.core.runner import run
+        with socket.socket() as _s:
+            _s.bind(('127.0.0.1', 0))
+            _port = _s.getsockname()[1]          # free, and nothing listens once closed
+        (tmp_path / 'test_conn.py').write_text(
+            'import socket\nimport urllib.request\n\n'
+            'def test_socket():\n    socket.create_connection(("127.0.0.1", {p}), timeout=5)\n\n'
+            'def test_urllib():\n    urllib.request.urlopen("http://127.0.0.1:{p}/", timeout=5)\n'.format(p=_port),
+            encoding='utf-8')
+        _findings = triage(run(str(tmp_path), persist=False, quiet=True, baseline='')).findings
+        assert sorted((_f.nodeid.split('::')[-1], _f.category) for _f in _findings) == [
+            ('test_socket', Category.ENVIRONMENT), ('test_urllib', Category.ENVIRONMENT)]
+
+    def test_a_login_that_could_not_connect_is_not_a_wrong_password(self):
+        _message = ("E   ipandora.core.auth.LoginFailed: ipandora: login failed for identity 'buyer': "
+                    "ConnectionRefusedError: [Errno 111] Connection refused")
+        assert classify('t::a', 'failed', _message).category == Category.ENVIRONMENT
+
+    def test_a_shared_login_held_by_another_worker_is_still_not_a_connection(self):
+        # TimeoutError stays out of the list: the framework raises it itself
+        _message = ("E   ipandora.core.auth.LoginFailed: ipandora: login failed for identity 'buyer' (shared): "
+                    "TimeoutError: another worker held the shared login for 30s")
+        assert classify('t::a', 'failed', _message).category == Category.DATA
+
+    @pytest.mark.parametrize('name', ['ConnectionResetError', 'ConnectionError', 'HttpTimeoutError'])
+    def test_the_words_in_a_response_the_case_judged_are_not_raised(self, name):
+        # ConnectionError and HttpTimeoutError too: a type named anywhere in every failed judgement was
+        # taken for eventually() recording what each read raised
+        _message = ("E   AssertionError: Assertion failed (1/1 checks failed)\n\n"
+                    "  [FAIL] 下单成功 (api) | data.error = 'upstream {}' (expected None)".format(name))
+        assert classify('t::a', 'failed', _message).category == Category.DEFECT
+
+    def test_raised_after_a_judgement_failed_is_still_the_environment(self):
+        # a judgement failed, then the next call could not connect: the raised error decides
+        _message = ("E   AssertionError: Assertion failed (1/1 checks failed)\n\n  [FAIL] 状态 (api) | status = 503\n"
+                    "During handling of the above exception, another exception occurred:\n"
+                    "E   ConnectionRefusedError: [Errno 111] Connection refused")
+        assert classify('t::a', 'failed', _message).category == Category.ENVIRONMENT
+
+    @pytest.mark.parametrize('expr', [
+        '10 s 内读了 5 次都不成立；读到的依次是：ConnectionRefusedError: [Errno 111] Connection refused',
+        '2 s 内一条消息也没有收到；读取时 broker 没有应答（KafkaUnavailableError）：_TRANSPORT: refused',
+    ])
+    def test_a_judgement_that_names_the_error_as_the_framework_writes_it(self, expr):
+        _message = "E   AssertionError: Assertion failed (1/1 checks failed)\n\n  [FAIL] 收到 (derived) | " + expr
+        assert classify('t::a', 'failed', _message).category == Category.ENVIRONMENT
+
+    def test_eventually_whose_every_read_was_refused(self):
+        import socket
+        from ipandora.core.assertion import assert_all, eventually, passed
+        with socket.socket() as _s:
+            _s.bind(('127.0.0.1', 0))
+            _port = _s.getsockname()[1]
+
+        def _probe():
+            socket.create_connection(('127.0.0.1', _port), timeout=1).close()
+            return passed('端口在听')
+        try:
+            assert_all(eventually(_probe, within=0.3, every=0.1))
+        except AssertionError as exc:
+            _message = 'E   AssertionError: {}'.format(exc)
+        assert 'ConnectionRefusedError: ' in _message
+        assert classify('t::a', 'failed', _message).category == Category.ENVIRONMENT
+
+
+class TestWhatCR43Found:
+    """
+    eventually() kept the type and the message of what each read raised, not its chain: a client's
+    own exception over a refused connection -- aiohttp, botocore -- left a wait whose every read could
+    not connect triaged "the value returned does not match", a defect (docs/design/reviews/43-CR43.md).
+    """
+
+    class ClientError(Exception):
+        """A client library's own exception, its name unknown to triage."""
+
+    @staticmethod
+    def waited(probe):
+        from ipandora.core.assertion import assert_all, eventually
+        try:
+            assert_all(eventually(probe, within=0.2, every=0.1))
+        except AssertionError as exc:
+            return 'E   AssertionError: {}'.format(exc)
+        raise AssertionError('the wait held')
+
+    def test_the_connection_error_under_a_client_error_is_named(self):
+        def _probe():
+            raise self.ClientError('cannot connect to host') from ConnectionRefusedError(111, 'Connection refused')
+        _message = self.waited(_probe)
+        assert 'ClientError: cannot connect to host (ConnectionRefusedError)' in _message
+        _finding = classify('t::a', 'failed', _message)
+        assert _finding.category == Category.ENVIRONMENT and 'ConnectionRefusedError' in _finding.reason
+
+    def test_an_implicit_context_counts_too(self):
+        import socket
+
+        def _probe():
+            try:
+                raise socket.gaierror(-2, 'Name or service not known')
+            except OSError:
+                raise self.ClientError('could not resolve')
+        assert 'ClientError: could not resolve (gaierror)' in self.waited(_probe)
+
+    def test_nothing_is_added_to_an_error_that_is_not_a_connection(self):
+        def _probe():
+            raise self.ClientError('bad payload') from ValueError('not json')
+        _message = self.waited(_probe)
+        assert 'ClientError: bad payload' in _message and '(ValueError)' not in _message
+        assert classify('t::a', 'failed', _message).category != Category.ENVIRONMENT
+
+    def test_a_connection_error_itself_is_not_named_twice(self):
+        def _probe():
+            raise ConnectionRefusedError(111, 'Connection refused')
+        assert '(ConnectionRefusedError)' not in self.waited(_probe)
+
+    def test_a_chain_that_loops_ends(self):
+        from ipandora.core.assertion.wait import _connection_root
+        _a, _b = self.ClientError('a'), self.ClientError('b')
+        _a.__context__, _b.__context__ = _b, _a
+        assert _connection_root(_a) == ''
+
+    def test_the_reason_names_the_type_the_judgement_wrote(self):
+        # "ConnectionError" is a substring of "EndpointConnectionError": the reason named it
+        _message = ("E   AssertionError: Assertion failed (1/1 checks failed)\n\n  [FAIL] 最终成立：probe (derived) | "
+                    "读到的依次是：EndpointConnectionError: Could not connect to the endpoint URL (ConnectionRefusedError)")
+        assert '（ConnectionRefusedError）' in classify('t::a', 'failed', _message).reason
+
+    @pytest.mark.parametrize('client', ['aiohttp', 'botocore'])
+    def test_real_clients(self, client):
+        import socket
+        pytest.importorskip(client)
+        with socket.socket() as _s:
+            _s.bind(('127.0.0.1', 0))
+            _url = 'http://127.0.0.1:{}/'.format(_s.getsockname()[1])
+
+        def _probe():
+            if client == 'aiohttp':
+                import asyncio
+                import aiohttp
+
+                async def _get():
+                    async with aiohttp.ClientSession() as _s:
+                        await _s.get(_url)
+                asyncio.run(_get())
+            else:
+                import boto3
+                from botocore.config import Config
+                boto3.client('s3', endpoint_url=_url, region_name='us-east-1', aws_access_key_id='x',
+                             aws_secret_access_key='y',  # pragma: allowlist secret
+                             config=Config(retries={'max_attempts': 1}, connect_timeout=1)).list_buckets()
+        assert classify('t::a', 'failed', self.waited(_probe)).category == Category.ENVIRONMENT

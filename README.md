@@ -8,8 +8,8 @@ IntelliPandora 是基于 pytest 的测试框架。pytest 告诉你有没有用�
 
 它测的是一个产品的全部对外入口，每一种都用同一套判定、证据和门禁：
 
-- **接口**：HTTP、gRPC、Kafka，以及给脚本和 agent 调用的那一层——命令行工具（CLI）和 MCP 服务。
-- **界面**：Web（Playwright）、Android（uiautomator2）、iOS（Appium XCUITest），包括 App 内的 H5 和手机浏览器里的网站；截图比对；App 性能（启动、帧、CPU、内存）。
+- **接口**：HTTP、gRPC、Kafka，以及给脚本和 agent 调用的那一层——命令行工具（CLI）和 MCP 服务；MCP 服务的整个能力面、命令行工具的选项和子命令可以记成契约基准，有破坏调用方的变化就判定不成立。
+- **界面**：Web（Playwright）、Android（uiautomator2）、iOS（Appium XCUITest），包括 App 内的 H5 和手机浏览器里的网站；截图比对；App 性能（启动、帧、CPU、内存）；Web 性能（Core Web Vitals，可以限速模拟手机的 CPU 和网络）。
 - **AI agent 本身**：评测它的成功率、工具调用和安全性。
 
 分布式系统方面有一致性检查、故障注入、依赖服务编排（docker compose）和跨服务调用链路。
@@ -66,7 +66,7 @@ pip install "intellipandora[web]"         # 按需安装可选组件，可以组
 | `ai` | 用 LLM 辅助失败归因和报告摘要，默认关闭 |
 | `inspect` | 读取 Inspect 评测日志（需要 Python 3.11+） |
 
-新建一个用例项目，包含配置、可以离线运行的示例、给 agent 看的 AGENTS.md 和带门禁的 CI 配置样例：
+新建一个用例项目，包含配置、可以离线运行的示例、给 agent 看的 AGENTS.md 和技能、带门禁的 CI 配置样例（已有的项目用 `ipandora skill` 装上 agent 技能）：
 
 ```shell
 ipandora init my-tests && cd my-tests && ipandora run tests
@@ -166,7 +166,7 @@ def test_create_order():
 | 想知道自己的环境能不能用 | [`docs/guide/support.md`](docs/guide/support.md)：支持矩阵，已验证 / 未验证 / 不支持 |
 | 了解内部结构 | [`docs/design/architecture.md`](docs/design/architecture.md)：当前架构，随代码更新 |
 | 了解设计原因 | [`docs/design/decisions/`](docs/design/decisions/README.md)：设计决策与修正记录 |
-| AI agent | [`llms.txt`](llms.txt) 是文档索引；在本仓库开发框架读 [`AGENTS.md`](AGENTS.md)；在用例项目中写用例读 `ipandora init` 生成的 AGENTS.md |
+| AI agent | [`llms.txt`](llms.txt) 是文档索引；在本仓库开发框架读 [`AGENTS.md`](AGENTS.md)；在用例项目中写用例读 `ipandora init` 生成的 AGENTS.md 和 `ipandora skill` 装上的技能 |
 
 ## 开发
 

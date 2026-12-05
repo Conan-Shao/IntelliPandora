@@ -37,5 +37,16 @@ class TestMcpToolRegistration(unittest.TestCase):
         self.assertIn('quiet=True', inspect.getsource(server.run_tests))
 
 
+def test_each_failure_says_how_sure_triage_is(tmp_path, monkeypatch):
+    # CR42: the terminal said high / medium / low confidence; run_tests did not
+    (tmp_path / 'test_fee.py').write_text(
+        "from ipandora.core.assertion import assert_all, failed\n\n"
+        "def test_fee():\n    assert_all(failed('金额一致', 'got 3, want 5', src='api'))\n", encoding='utf-8')
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv('IPANDORA_RUNS_DIR', str(tmp_path / 'runs'))
+    _summary = server.run_tests(str(tmp_path / 'test_fee.py'))
+    assert [(_f['category'], _f['confidence']) for _f in _summary['failures']] == [('defect', 'high')]
+
+
 if __name__ == '__main__':
     unittest.main()

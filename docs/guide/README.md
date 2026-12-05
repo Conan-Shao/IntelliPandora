@@ -10,6 +10,7 @@
 | 调用 gRPC 接口：grpcio 原样使用，调用记进证据，分清"没有应答"和"服务答错了" | [gRPC 接口](grpc.md) |
 | 测一个命令行工具：`subprocess.run` 原样使用，命令记进证据、凭据打码、超时连子进程一起杀掉，参数是契约 | [命令行工具](cli.md) |
 | 测一个 MCP 服务：官方 SDK 的客户端原样使用（同步调用），请求记进证据，分清没应答、服务崩溃和工具报错，工具和参数是契约 | [MCP 服务](mcp-servers.md) |
+| 契约基准：MCP 服务的整个能力面、命令行工具的选项和子命令，和基准比，破坏性变化判定不成立 | [契约基准](contract.md) |
 | 发 Kafka 消息、等服务发出的那条消息：confluent-kafka 原样使用，送不出去就抛异常，"收到了没有"是一个判定 | [Kafka 消息](kafka.md) |
 | 登录态：用例只写身份，token 和 cookie 由提供者获取、刷新 | [登录态](auth.md) |
 | 组织用例库：接口、造数、页面、用例分层；`init --layout full` | [组织用例库](layout.md) |
@@ -19,13 +20,13 @@
 | Android App 自动化（uiautomator2） | [Android 自动化](android.md) |
 | iOS App 自动化（Appium XCUITest） | [iOS 自动化](ios.md) |
 | App 性能：冷 / 温启动、帧耗时与卡顿、CPU、内存，按设备存基准，退化写成判定（Android；iOS 用 Instruments） | [App 性能](performance.md) |
-| Web 性能：页面加载的 LCP、CLS、TTFB、FCP、TBT、传输量，交互的 INP，规则和基准与 App 性能相同 | [Web 性能](web-performance.md) |
+| Web 性能：页面加载的 LCP、CLS、TTFB、FCP、TBT、传输量，交互的 INP，规则和基准与 App 性能相同；可以限速（CPU、网络） | [Web 性能](web-performance.md) |
 | 在真机上跑：设备上的设置、iOS 签名和隧道、真机上取不到的证据、多台设备、云真机、常见报错 | [在真机上跑](devices.md) |
 | 截图和基准图比对 | [图像判定](visual.md) |
 | `conf/` 目录、按环境叠加、测试数据 | [配置、环境与测试数据](config.md) |
 | 看报告、失败归因、在 Python 里直接调用 | [报告、归因与以库方式调用](reports.md) |
 | 接进 CI：JUnit、门禁、基线评审 | [接入 CI](ci.md) |
-| 让 agent 写用例：MCP、AGENTS.md | [接入 agent](agents.md) |
+| 让 agent 写用例：MCP、AGENTS.md、装进任何项目的 agent 技能（`ipandora skill`） | [接入 agent](agents.md) |
 | 评测 agent：每题跑 k 次、成功率与区间、和基线比较、人工标注；多轮对话的业务 agent；agent 安全；回归门禁与饱和；编码 agent 的评分器（变异得分、改动范围）；读 Inspect 日志 | [评测 agent](eval.md) |
 | 从头到尾评测一个编码 agent：准备题目、自检、跑 agent、判分、读报告和评测表、基线；从旧版本升级 | [教程：评测一个编码 agent](tutorial-coding-agent.md) |
 | 准备评测数据集：任务格式、什么算对、参考解、埋点、入库检查（写给人和 AI，标明已支持与计划） | [评测数据集规范](eval-dataset.md) |
