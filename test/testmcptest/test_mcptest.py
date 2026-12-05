@@ -496,3 +496,116 @@ class TestThisFrameworksOwnServer:
         assert not mcptest.accepts(_tools, 'run_tests', {'workers': 'many'}).ok
         _runs = ipandora.call_tool('list_runs', {'limit': 3})
         assert_all(mcptest.tool_ok(_runs), mcptest.structured(_runs, 'runs').len() >= 0)
+
+
+def free_port() -> int:
+    import socket
+    with socket.socket() as _s:
+        _s.bind(('127.0.0.1', 0))
+        return _s.getsockname()[1]
+
+
+@pytest.fixture(scope='module')
+def http_shop():
+    """The same server over Streamable HTTP, as a process listening on 127.0.0.1."""
+    import socket
+    import subprocess
+    _port = free_port()
+    _process = subprocess.Popen(SHOP + ['--http', str(_port)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    try:
+        _deadline = time.monotonic() + 30
+        while True:
+            try:
+                socket.create_connection(('127.0.0.1', _port), timeout=0.5).close()
+                break
+            except OSError:
+                if time.monotonic() > _deadline or _process.poll() is not None:
+                    pytest.skip('the HTTP server did not come up')
+                time.sleep(0.1)
+        yield 'http://127.0.0.1:{}/mcp'.format(_port)
+    finally:
+        _process.kill()
+        _process.wait(timeout=10)
+
+
+class TestWhatCR36Found:
+    """docs/design/reviews/36-CR36.md: each of these failed before its fix."""
+
+    def test_a_masked_value_that_json_escapes(self, case):
+        _values = ['pa"ss\\word', 'line\nbreak']
+        with mcptest.connect(SHOP, mask=_values, timeout=20) as _server:
+            _result = _server.call_tool('echo', {'text': 'pa"ss\\word and line\nbreak'})
+            assert 'pa"ss\\word and line\nbreak' in _result.content[0].text
+        _call = next(_e for _e in case.exchanges if _e['url'] == 'tools/call echo')
+        _recorded = _call['request_body'] + _call['response_body']
+        assert not [_w for _w in ('pa\\"ss', 'ss\\\\word', 'line\\nbreak') if _w in _recorded], _recorded
+        assert '"text": "{0} and {0}"'.format(MASK) in _call['request_body']
+
+    def test_one_calls_timeout_is_not_anothers(self, case):
+        import threading
+        with mcptest.connect(SHOP, timeout=20) as _server:
+            _other = {}
+
+            def _slow():
+                recorder.bind(case)
+                _other['result'] = _server.call_tool('slow', {'seconds': 3})
+            _thread = threading.Thread(target=_slow)
+            _thread.start()
+            time.sleep(0.5)
+            with pytest.raises(mcptest.McpTimeoutError):
+                _server.call_tool('slow', {'seconds': 30}, read_timeout_seconds=1)
+            _thread.join(30)
+        assert _other['result'].structured_content == {'result': 'done'}
+        assert sorted(_e['reason'] for _e in case.exchanges if _e['url'] == 'tools/call slow') == ['OK', 'timeout']
+
+    def test_what_the_server_wrote_during_a_call_is_on_that_call(self, shop):
+        with mcptest.connect(SHOP, timeout=20) as _server:
+            recorder.begin('first')
+            _server.call_tool('add', {'a': 1, 'b': 1})
+            _first = recorder.end('first')
+            recorder.begin('later')
+            _server.call_tool('order', {'order_id': 'missing'})
+            with pytest.raises(mcptest.McpServerGoneError):
+                _server.call_tool('crash', {})
+            _later = recorder.end('later')
+        _said = {_e['url']: _e['stderr'] for _e in _later.exchanges}
+        # the case that crashed the server has what it wrote, though another case opened the session
+        assert _said['tools/call crash'].endswith('fatal: out of cheese\n')
+        assert 'no such order: missing' in _said['tools/call order'] and 'cheese' not in _said['tools/call order']
+        assert next(_e for _e in _first.exchanges if _e['url'] == 'tools/call add')['stderr'] == ''
+
+    def test_a_server_elsewhere_that_cannot_be_reached(self, case):
+        _url = 'http://127.0.0.1:{}/mcp'.format(free_port())
+        with pytest.raises(mcptest.McpNotStartedError) as _e:
+            with mcptest.connect(_url, timeout=5):
+                pass
+        assert isinstance(_e.value, mcptest.McpUnreachableError)
+        assert str(_e.value).startswith('连不上 MCP 服务 {}：ConnectError: '.format(_url))
+        assert [(_x['url'], _x['reason']) for _x in case.exchanges][0] == ('connect ' + _url, 'not started')
+        assert all(_x['reason'] for _x in case.exchanges), case.exchanges      # nothing left "unfinished"
+        _finding = classify('t::c', 'failed', raised(_e.value))
+        assert (_finding.category, _finding.confidence) == (Category.ENVIRONMENT, Confidence.HIGH), _finding
+        assert '连不上' in _finding.reason
+
+    def test_over_streamable_http(self, http_shop, case):
+        with mcptest.connect(http_shop, timeout=20) as _server:
+            _tools = _server.list_tools()
+            _result = _server.call_tool('add', {'a': 20, 'b': 22})
+            _failed = _server.call_tool('order', {'order_id': 'missing'})
+            with pytest.raises(mcptest.McpTimeoutError):
+                _server.call_tool('slow', {'seconds': 30}, read_timeout_seconds=1)
+            assert _server.call_tool('add', {'a': 1, 'b': 1}).structured_content == {'result': 2}    # still there
+        assert_all(mcptest.offers(_tools, 'add', 'order'), mcptest.tool_ok(_result),
+                   mcptest.structured(_result, 'result') == 42, mcptest.tool_error(_failed))
+        _shown = [(_e['url'], _e['reason']) for _e in case.exchanges]
+        assert _shown[0] == ('connect ' + http_shop, 'OK') and case.exchanges[0]['stderr'] == ''
+        assert ('tools/call add', 'OK') in _shown and ('tools/call order', 'isError') in _shown
+        assert ('tools/call slow', 'timeout') in _shown
+        assert case.exchanges[0]['request_headers'] == {'server': http_shop, 'timeout': '20s'}
+
+    def test_credentials_in_a_url_are_not_shown(self, case):
+        _url = 'http://deploy:hunter2@127.0.0.1:{}/mcp?token=abc123'.format(free_port())  # pragma: allowlist secret
+        with pytest.raises(mcptest.McpNotStartedError) as _e:
+            with mcptest.connect(_url, timeout=5):
+                pass
+        assert 'hunter2' not in str(_e.value) + str(case.exchanges) and 'abc123' not in str(_e.value) + str(case.exchanges)

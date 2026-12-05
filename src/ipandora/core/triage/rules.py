@@ -27,7 +27,7 @@ CHECK_LINE = re.compile(r'\[FAIL\][ \t]*(?P<name>.*?)[ \t]*\((?P<src>\w+)\)(?:[ 
 TRANSPORT_MARKERS = ('HttpTimeoutError', 'HttpConnectionError', 'TransportError',
                      'RpcUnavailableError', 'RpcTimeoutError', 'KafkaUnavailableError', 'KafkaTimeoutError',
                      'CommandNotFoundError', 'CommandNotExecutableError', 'CommandTimeoutError',
-                     'McpTimeoutError', 'McpNotStartedError',
+                     'McpTimeoutError', 'McpUnreachableError', 'McpNotStartedError',
                      'ConnectionError', 'ReadTimeout', 'ConnectTimeout',
                      'could not connect', 'timed out')
 
@@ -37,8 +37,8 @@ TRANSPORT_MARKERS = ('HttpTimeoutError', 'HttpConnectionError', 'TransportError'
 RAISED_TRANSPORT = re.compile(
     r'^(?:E\s+)?(?:[\w.]+\.)?(HttpTimeoutError|HttpConnectionError|TransportError|'
     r'RpcUnavailableError|RpcTimeoutError|KafkaUnavailableError|KafkaTimeoutError|'
-    r'CommandNotFoundError|CommandNotExecutableError|CommandTimeoutError|McpTimeoutError|McpNotStartedError|'
-    r'ConnectionError|ReadTimeout|ConnectTimeout)\b', re.MULTILINE)
+    r'CommandNotFoundError|CommandNotExecutableError|CommandTimeoutError|McpTimeoutError|McpUnreachableError|'
+    r'McpNotStartedError|ConnectionError|ReadTimeout|ConnectTimeout)\b', re.MULTILINE)
 
 # The same exception types named anywhere -- inside an eventually() expr
 # that recorded what each read raised. Not the bare phrases: "timed out" in
@@ -46,8 +46,8 @@ RAISED_TRANSPORT = re.compile(
 TRANSPORT_TYPE = re.compile(
     r'\b(HttpTimeoutError|HttpConnectionError|TransportError|RpcUnavailableError|RpcTimeoutError|'
     r'KafkaUnavailableError|KafkaTimeoutError|'
-    r'CommandNotFoundError|CommandNotExecutableError|CommandTimeoutError|McpTimeoutError|McpNotStartedError|'
-    r'ConnectionError|ReadTimeout|'
+    r'CommandNotFoundError|CommandNotExecutableError|CommandTimeoutError|McpTimeoutError|McpUnreachableError|'
+    r'McpNotStartedError|ConnectionError|ReadTimeout|'
     r'ConnectTimeout)\b')
 
 # A gRPC call the service answered with an error status (core/rpc.py): grpcio
@@ -72,6 +72,7 @@ CLI_TIMEOUT = 'CommandTimeoutError'
 # elsewhere that closed is the environment. An error the server answered with is its answer.
 MCP_TIMEOUT = 'McpTimeoutError'
 MCP_NOT_STARTED = 'McpNotStartedError'
+MCP_UNREACHABLE = 'McpUnreachableError'
 MCP_GONE = re.compile(r'^(?:E\s+)?(?:[\w.]+\.)?McpServerGoneError: (?P<what>[^\n]*)', re.MULTILINE)
 MCP_EXITED_MARKER = 'MCP 服务进程在调用期间退出'                  # core/mcptest.py
 MCP_ANSWER = re.compile(r'^(?:E\s+)?(?:[\w.]+\.)?MCPError: (?P<what>[^\n]*)', re.MULTILINE)
@@ -249,6 +250,9 @@ def classify(nodeid: str, outcome: str, message: str, locator_failures=None, fau
             return _finding(Category.ENVIRONMENT, Confidence.MEDIUM,
                             'MCP 服务在时限内没有应答（{}）。通常是它依赖的服务没有响应；'
                             '如果是服务自己卡住，那是缺陷'.format(_transport))
+        if _transport == MCP_UNREACHABLE:
+            return _finding(Category.ENVIRONMENT, Confidence.HIGH,
+                            '连不上 MCP 服务（{}）：没有收到应答，被测服务实际上什么都没测到'.format(_transport))
         if _transport == MCP_NOT_STARTED:
             return _finding(Category.ENVIRONMENT, Confidence.MEDIUM,
                             'MCP 服务没有起来（{}）：握手没有完成，工具一个都没有调用到。'

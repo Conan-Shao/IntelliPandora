@@ -54,4 +54,7 @@ def greet(name: str) -> str:
 
 
 if __name__ == '__main__':
-    mcp.run()
+    if sys.argv[1:2] == ['--http']:                 # python shop_server.py --http PORT: Streamable HTTP on 127.0.0.1
+        mcp.run(transport='streamable-http', host='127.0.0.1', port=int(sys.argv[2]))
+    else:
+        mcp.run()
