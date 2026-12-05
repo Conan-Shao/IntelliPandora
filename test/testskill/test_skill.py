@@ -86,6 +86,20 @@ class TestWhatItSays:
         _ours = _rules(skill.files()['SKILL.md'])
         assert _ours and _ours == _rules(_agents)
 
+    def test_where_it_says_to_read_a_failure_is_where_the_report_puts_it(self):
+        # CR40: the skill said the terminal lists each failure's category; it does not, report.json does
+        import inspect
+        from ipandora.core.report import model
+        from ipandora.core.runner import inventory
+        _text = skill.files()['references/failures.md']
+        for _name in ('report.json', 'no_passing_record', 'newly_failing', 'next_step', 'category', 'reason'):
+            assert '`{}`'.format(_name) in _text, _name
+        import dataclasses
+        _fields = {_f.name for _f in dataclasses.fields(model.ReportCase)}
+        assert {'next_step', 'category', 'confidence', 'reason', 'checks', 'exchanges'} <= _fields
+        _inventory = inspect.getsource(inventory)
+        assert "'no_passing_record'" in _inventory and "'newly_failing'" in _inventory
+
     def test_every_category_triage_gives_is_explained(self):
         from ipandora.core.triage.category import Category
         _text = skill.files()['references/failures.md']
