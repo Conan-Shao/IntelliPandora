@@ -455,3 +455,42 @@ class TestThrottle:
         with pytest.raises(ValueError, match='firefox cannot be throttled'):
             perf.interaction(tab, tab.locator('#quick').click, throttle='mobile')
 
+
+
+class TestWhatCR44Found:
+    """docs/design/reviews/44-CR44.md"""
+
+    def test_a_throttled_load_past_the_time_limit_says_so(self, site, tab, case):
+        # 13 KB of stylesheet at 20 kbit/s: seconds, past a 2 s navigation limit
+        tab.set_default_navigation_timeout(2000)
+        with pytest.raises(perf.PerfError) as exc:
+            perf.page_load(tab, site + '/shop.html', runs=2, throttle=perf.Throttle(download=20))
+        _message = 'E   ipandora.core.perf.PerfError: {}'.format(exc.value)
+        assert '浏览器加载超时：第 1 次加载没有在导航时限内完成（限速 网络 0 ms / 下行 20 kbps / 上行 不限）' in _message
+        _finding = classify('t::a', 'failed', _message)
+        assert (_finding.category, _finding.confidence) == (Category.DEFECT, 'low') and '太慢' in _finding.reason
+        tab.set_default_navigation_timeout(30000)
+        assert max(perf.page_load(tab, site + '/other.html', runs=3, prefix='after_').ttfb.values) < 200  # put back
+
+    def test_unthrottled_it_is_the_environment(self, site, tab, case):
+        tab.set_default_navigation_timeout(1)
+        with pytest.raises(perf.PerfError) as exc:
+            perf.page_load(tab, site + '/shop.html', runs=2)
+        _finding = classify('t::a', 'failed', 'E   ipandora.core.perf.PerfError: {}'.format(exc.value))
+        assert (_finding.category, _finding.confidence) == (Category.ENVIRONMENT, 'medium')
+        assert '限速' not in str(exc.value)
+
+    def test_a_load_that_fails_otherwise_is_raised_as_it_is(self, tab, case):
+        import socket
+        with socket.socket() as _s:
+            _s.bind(('127.0.0.1', 0))
+            _port = _s.getsockname()[1]
+        with pytest.raises(Exception) as exc:
+            perf.page_load(tab, 'http://127.0.0.1:{}/'.format(_port), runs=2, throttle=perf.Throttle(cpu=2))
+        assert not isinstance(exc.value, perf.PerfError) and 'ERR_CONNECTION_REFUSED' in str(exc.value)
+
+    def test_two_throttles_never_read_alike(self):
+        # '{:g}' kept six significant digits: these two shared one signature, one baseline
+        assert perf.Throttle(download=12345.6).spec != perf.Throttle(download=12345.64).spec
+        assert perf.Throttle(latency=1234567).spec == '网络 1234567 ms / 下行 不限 / 上行 不限'
+        assert perf.Throttle(cpu=2.5).spec == 'CPU 2.5x'
