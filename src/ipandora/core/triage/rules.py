@@ -245,7 +245,10 @@ def classify(nodeid: str, outcome: str, message: str, locator_failures=None, fau
     _mcp_silent = ''
     if _mcp_answer and MCP_NO_ANSWER.match(_mcp_answer.group('what')):
         _mcp_silent, _mcp_answer = _mcp_answer.group('what'), None
-    _transport = _raised.group(1) if _raised else \
+    # the type the reason names: the one raised, else the one a judgement wrote as an error, else any
+    # marker -- a bare substring, so "ConnectionError" inside "EndpointConnectionError" (CR43)
+    _written = next((_m.group(1) for _m in map(TRANSPORT_TYPE.search, _exprs) if _m), None)
+    _transport = _raised.group(1) if _raised else _written or \
         next((_m for _m in TRANSPORT_MARKERS if _m in _message), None)
     if _transport and not (_answered or _exited or _gone or _mcp_answer or _mcp_silent) and (
             _raised or not _asserted or (_exprs and all(

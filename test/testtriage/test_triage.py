@@ -348,3 +348,90 @@ class TestWhenTheCaseOpensTheConnectionItself:
             _message = 'E   AssertionError: {}'.format(exc)
         assert 'ConnectionRefusedError: ' in _message
         assert classify('t::a', 'failed', _message).category == Category.ENVIRONMENT
+
+
+class TestWhatCR43Found:
+    """
+    eventually() kept the type and the message of what each read raised, not its chain: a client's
+    own exception over a refused connection -- aiohttp, botocore -- left a wait whose every read could
+    not connect triaged "the value returned does not match", a defect (docs/design/reviews/43-CR43.md).
+    """
+
+    class ClientError(Exception):
+        """A client library's own exception, its name unknown to triage."""
+
+    @staticmethod
+    def waited(probe):
+        from ipandora.core.assertion import assert_all, eventually
+        try:
+            assert_all(eventually(probe, within=0.2, every=0.1))
+        except AssertionError as exc:
+            return 'E   AssertionError: {}'.format(exc)
+        raise AssertionError('the wait held')
+
+    def test_the_connection_error_under_a_client_error_is_named(self):
+        def _probe():
+            raise self.ClientError('cannot connect to host') from ConnectionRefusedError(111, 'Connection refused')
+        _message = self.waited(_probe)
+        assert 'ClientError: cannot connect to host (ConnectionRefusedError)' in _message
+        _finding = classify('t::a', 'failed', _message)
+        assert _finding.category == Category.ENVIRONMENT and 'ConnectionRefusedError' in _finding.reason
+
+    def test_an_implicit_context_counts_too(self):
+        import socket
+
+        def _probe():
+            try:
+                raise socket.gaierror(-2, 'Name or service not known')
+            except OSError:
+                raise self.ClientError('could not resolve')
+        assert 'ClientError: could not resolve (gaierror)' in self.waited(_probe)
+
+    def test_nothing_is_added_to_an_error_that_is_not_a_connection(self):
+        def _probe():
+            raise self.ClientError('bad payload') from ValueError('not json')
+        _message = self.waited(_probe)
+        assert 'ClientError: bad payload' in _message and '(ValueError)' not in _message
+        assert classify('t::a', 'failed', _message).category != Category.ENVIRONMENT
+
+    def test_a_connection_error_itself_is_not_named_twice(self):
+        def _probe():
+            raise ConnectionRefusedError(111, 'Connection refused')
+        assert '(ConnectionRefusedError)' not in self.waited(_probe)
+
+    def test_a_chain_that_loops_ends(self):
+        from ipandora.core.assertion.wait import _connection_root
+        _a, _b = self.ClientError('a'), self.ClientError('b')
+        _a.__context__, _b.__context__ = _b, _a
+        assert _connection_root(_a) == ''
+
+    def test_the_reason_names_the_type_the_judgement_wrote(self):
+        # "ConnectionError" is a substring of "EndpointConnectionError": the reason named it
+        _message = ("E   AssertionError: Assertion failed (1/1 checks failed)\n\n  [FAIL] 最终成立：probe (derived) | "
+                    "读到的依次是：EndpointConnectionError: Could not connect to the endpoint URL (ConnectionRefusedError)")
+        assert '（ConnectionRefusedError）' in classify('t::a', 'failed', _message).reason
+
+    @pytest.mark.parametrize('client', ['aiohttp', 'botocore'])
+    def test_real_clients(self, client):
+        import socket
+        pytest.importorskip(client)
+        with socket.socket() as _s:
+            _s.bind(('127.0.0.1', 0))
+            _url = 'http://127.0.0.1:{}/'.format(_s.getsockname()[1])
+
+        def _probe():
+            if client == 'aiohttp':
+                import asyncio
+                import aiohttp
+
+                async def _get():
+                    async with aiohttp.ClientSession() as _s:
+                        await _s.get(_url)
+                asyncio.run(_get())
+            else:
+                import boto3
+                from botocore.config import Config
+                boto3.client('s3', endpoint_url=_url, region_name='us-east-1', aws_access_key_id='x',
+                             aws_secret_access_key='y',  # pragma: allowlist secret
+                             config=Config(retries={'max_attempts': 1}, connect_timeout=1)).list_buckets()
+        assert classify('t::a', 'failed', self.waited(_probe)).category == Category.ENVIRONMENT
