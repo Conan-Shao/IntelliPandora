@@ -11,7 +11,7 @@ ipandora run tests                 # 终端给出结论、每条失败的归因�
 - `cases[]` 的每一条有 `category`（类别）、`confidence`（把握）、`reason`（依据）、`next_step`（下一步）、`checks`（判定清单）、`exchanges`（请求和响应、命令、MCP 调用）；
 - `against_baseline` 把失败分成两种：`newly_failing`（基线里通过、现在失败：回归）和 `no_passing_record`（从没在基线里通过过：多半是新写的用例，见下文"刚写的用例失败了"）。
 
-有 MCP 时：`run_tests(selector, env)` 给摘要，`explain_failure(run_id)` 给完整现场——traceback、判定清单、每个请求和响应、命令的输出、MCP 的调用、Web 失败时页面的文本快照（`pages`）。摘要只给要点，细节按 `run_id` 再取。
+有 MCP 时：`run_tests(selector, env)` 给摘要（每条失败的 `category`、`confidence`、`reason`、`next_step`，以及 `newly_failing`、`no_passing_record`），`explain_failure(run_id)` 给完整现场——traceback、判定清单、每个请求和响应、命令的输出、MCP 的调用、Web 失败时页面的文本快照（`pages`）。摘要只给要点，细节按 `run_id` 再取。
 
 ## 看归因类别，再决定改哪里
 

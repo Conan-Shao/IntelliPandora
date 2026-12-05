@@ -325,6 +325,19 @@ class TestTheTerminalSaysWhyEachFailed:
             'tests/test_fee.py::test_old', 'tests/test_fee.py::test_new（从没通过过）']
         assert block[-1] == '  从没通过过的用例，期望值也可能写错了：对照需求核对，不是对照这次的返回值'
 
+    def test_what_it_prints_is_redacted(self, tmp_path, reports):
+        # CR42: these lines land in CI logs; they come from the report, which is redacted
+        suite = write_suite(tmp_path, 'test_t.py', '''
+            from ipandora.core.assertion import assert_all, failed
+
+            def test_token():
+                assert_all(failed('鉴权头', 'Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.abcdefghijklmnop', src='api'))
+        ''')
+        out = ipandora('run', suite, '--no-report', reports=reports, cwd=str(tmp_path)).stdout
+        # pytest's own traceback above it quotes the test's source; that is pytest's, not ours
+        assert '      鉴权头：Authorization: ***REDACTED***' in self.block(out)
+        assert not any('eyJhbGci' in _l for _l in self.block(out))
+
     def test_no_hint_when_every_failure_passed_before(self, tmp_path, reports):
         suite = write_suite(tmp_path, 'test_f.py', FAILING)
         block = self.block(ipandora('run', suite, '--no-report', reports=reports, cwd=str(tmp_path)).stdout)

@@ -31,8 +31,13 @@ def run_tests(selector: str = '', env: str = '', workers: int = 0) -> dict:
     Returns totals plus, for each failure, the case name, the assertion
     message, and a rule-based classification saying whether it looks like a
     product defect, a contract change, an environment problem, missing test
-    data, or a broken test. Full tracebacks are NOT included -- call
-    explain_failure(run_id) when you actually need them.
+    data, or a broken test, with how sure it is. Full tracebacks are NOT
+    included -- call explain_failure(run_id) when you actually need them.
+
+    newly_failing lists the failures that passed in the committed baseline:
+    what you just broke. no_passing_record lists those it never saw pass:
+    most likely cases you just wrote, whose expectation may be wrong --
+    check it against the requirement, not against what the system returned.
 
     Two more verdicts can come back, and both matter even when ok is true:
 
@@ -60,6 +65,7 @@ def run_tests(selector: str = '', env: str = '', workers: int = 0) -> dict:
             _finding = _by_node.get(_failure['nodeid'])
             if _finding:
                 _failure['category'] = _finding.category
+                _failure['confidence'] = _finding.confidence
                 _failure['reason'] = _finding.reason
                 _failure['next_step'] = _finding.next_step
         _summary['triage'] = {
