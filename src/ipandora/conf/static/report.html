@@ -448,6 +448,7 @@
           {%- elif a.kind == 'trace' %}<div class="trace">回放（逐步重现失败过程）<code>{{ a.command }}</code></div>
           {%- elif a.kind == 'device-log' %}<details class="step" open><summary><span class="tag">设备 {{ a.group }}</span> 用例期间的设备日志（App 自己的日志行和崩溃） <code>{{ a.path }}</code></summary><pre class="hdr">{{ a.text }}</pre></details>
           {%- elif a.kind == 'a11y-snapshot' %}<details class="step"><summary><span class="tag">页面 {{ a.group }}</span> 失败时页面上有什么（无障碍快照：标题、按钮及其状态、输入框里的值、提示） <code>{{ a.path }}</code></summary><pre class="hdr">{{ a.text }}</pre></details>
+          {%- elif a.kind == 'a11y-violations' %}<details class="step"><summary><span class="tag">页面 {{ a.group }}</span> 无障碍检查查到的违反（规则、修法链接、元素） <code>{{ a.path }}</code></summary><pre class="hdr">{{ a.text }}</pre></details>
           {%- elif a.kind == 'hierarchy' %}<div class="trace">失败时界面的控件树<code>{{ a.path }}</code></div>
           {%- elif a.kind == 'webview' %}<div class="trace">失败时网页（{{ a.group }}）的 HTML<code>{{ a.path }}</code></div>
           {%- elif a.kind == 'console-log' %}<details class="step" open><summary><span class="tag">网页 {{ a.group }}</span> 用例期间的 JavaScript 控制台（错误和警告在前） <code>{{ a.path }}</code></summary><pre class="hdr">{{ a.text }}</pre></details>

@@ -62,7 +62,10 @@ def test_accepted_then_a_new_fault_fails(site, tmp_path):
     assert _check['src'] == 'a11y' and '新增 1 处：image-alt #logo' in _check['expr']
     [_finding] = triage(_second).findings
     assert _finding.category == 'defect' and '无障碍' in _finding.reason
-    assert 'image-alt #logo' in to_html(build(_second))
+    _html = to_html(build(_second))
+    assert 'image-alt #logo' in _html
+    # the scan quoted in the report, with where to read how to fix each rule (CR46)
+    assert '无障碍检查查到的违反' in _html and '修法：https://dequeuniversity.com/rules/axe/' in _html
 
 
 def test_the_command_accepts_it(site, tmp_path):
@@ -81,4 +84,18 @@ def test_the_command_accepts_it(site, tmp_path):
     assert '无障碍基准已更新' in _done.stdout
     _pages = a11y.load_baseline(str(tmp_path / 'conf' / a11y.BASELINE_NAME))['pages']
     assert ['image-alt', '#hero'] in _pages['/checkout.html']['pairs']
+
+
+def test_a_parallel_run_accepts_the_same_baseline(site, tmp_path):
+    # scans travel back with the report's artifacts: no new channel for parallel runs
+    pytest.importorskip('xdist')
+    _dir = tmp_path / 'suite'
+    _dir.mkdir()
+    for _name, _page in (('checkout', 'checkout.html'), ('done', 'done.html')):
+        (_dir / 'test_{}.py'.format(_name)).write_text(
+            textwrap.dedent(CASE).format(url=site + '/' + _page, change='0'), encoding='utf-8')
+    _serial = a11y.updated_baseline({}, run(str(_dir), quiet=True, baseline='', persist=False))
+    _parallel = a11y.updated_baseline({}, run(str(_dir), quiet=True, baseline='', persist=False, workers=2))
+    assert sorted(_serial['pages']) == ['/checkout.html', '/done.html']
+    assert _serial == _parallel
 
