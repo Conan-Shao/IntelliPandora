@@ -784,3 +784,58 @@ class TestPrivateBlocklist:
         assert 'github.event' not in _steps[0]['run']
         assert _steps[0]['env']['PR_TITLE'] == '${{ github.event.pull_request.title }}'
         assert 'secrets.SECRET_BLOCKLIST' in _steps[0]['env']['IPANDORA_SECRET_BLOCKLIST']
+
+
+# -- every branch of a universal lock is audited (2026-12-06) -----------------------------------------
+
+UNIVERSAL = '''\
+filelock==4.1.0 ; python_full_version < '3.11' \\
+    --hash=sha256:aaaa \\
+    --hash=sha256:bbbb
+    # via cachecontrol
+filelock==4.2.4 ; python_full_version >= '3.11' \\
+    --hash=sha256:cccc
+    # via cachecontrol
+idna==3.11 \\
+    --hash=sha256:dddd
+pycparser==3.12 ; implementation_name != 'PyPy' and os_name == 'nt' \\
+    --hash=sha256:eeee
+'''
+
+
+def test_every_version_a_lock_pins_is_in_some_variant():
+    # pip-audit skips a line whose marker does not match the interpreter it runs on: the scan, on 3.12,
+    # never looked at what Python 3.10 installs -- pillow 12.3.0 with 62 advisories among it
+    import security_report
+    _variants = security_report.variants(UNIVERSAL)
+    assert _variants == [
+        'filelock==4.1.0 \\\n    --hash=sha256:aaaa \\\n    --hash=sha256:bbbb\n'
+        'idna==3.11 \\\n    --hash=sha256:dddd\n'
+        'pycparser==3.12 \\\n    --hash=sha256:eeee\n',
+        'filelock==4.2.4 \\\n    --hash=sha256:cccc\n',
+    ]
+
+
+def test_the_audit_reads_every_variant(monkeypatch):
+    import security_report
+    _seen = []
+
+    def _fake(path, lock):
+        _text = open(path, encoding='utf-8').read()
+        _seen.append(_text)
+        return [(security_report.check_components.norm(_l.split('==')[0]), _l.split('==')[1].split()[0], [])
+                for _l in _text.splitlines() if '==' in _l]
+    monkeypatch.setattr(security_report, '_audit_file', _fake)
+    _lock = os.path.join(REPO, 'requirements', 'tools.txt')
+    _found = security_report.audit(os.path.relpath(_lock, REPO))
+    _pinned = sorted({tuple(_l.split(' ')[0].split('==')) for _l in open(_lock, encoding='utf-8').read().splitlines()
+                      if security_report.REQUIREMENT.match(_l)})
+    assert sorted((_n, _v) for _n, _v, _ in _found) == sorted((security_report.check_components.norm(_n), _v)
+                                                             for _n, _v in _pinned)
+    assert all(';' not in _l for _t in _seen for _l in _t.splitlines() if '==' in _l)
+
+
+def test_no_lock_is_resolved_for_a_python_the_package_does_not_support():
+    import update_locks
+    _setup = open(os.path.join(REPO, 'setup.py'), encoding='utf-8').read()
+    assert "python_requires='>={}'".format(update_locks.PYTHON_FLOOR) in _setup

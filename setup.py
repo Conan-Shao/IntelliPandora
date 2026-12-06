@@ -28,7 +28,6 @@ License :: OSI Approved :: Apache Software License
 Operating System :: OS Independent
 Programming Language :: Python :: 3
 Programming Language :: Python :: 3 :: Only
-Programming Language :: Python :: 3.10
 Programming Language :: Python :: 3.11
 Programming Language :: Python :: 3.12
 Programming Language :: Python :: Implementation :: CPython
@@ -63,7 +62,7 @@ setup(
     package_data={"": ["LICENSE"]},
     package_dir={"": "src"},
     license='Apache License 2.0',
-    python_requires='>=3.10',
+    python_requires='>=3.11',
     url="https://github.com/Conan-Shao/IntelliPandora",
     include_package_data=True,
     zip_safe=False,
@@ -84,9 +83,10 @@ setup(
         # minor. Browsers are a separate download pinned by the Playwright
         # version: python -m playwright install chromium.
         'web': ['playwright>=1.64,<2', 'pytest-playwright>=0.10,<0.11'],
-        # Image verdicts, matches_golden() (docs/design/decisions/14 §4). Pillow 13 needs
-        # Python 3.11, so 12 stays allowed for 3.10.
-        'visual': ['pillow>=12,<14', 'pixelmatch>=0.4,<0.5'],
+        # Image verdicts, matches_golden() (docs/design/decisions/14 §4). Not 12: it has
+        # 62 known advisories, fixed only in 13 (which needs Python 3.11 -- one reason
+        # 3.10 is no longer supported, 2026-12-06).
+        'visual': ['pillow>=13,<14', 'pixelmatch>=0.4,<0.5'],
         # >=2: core/mcp/server.py imports mcp.server.mcpserver.MCPServer, which
         # only 2.x has. This said <2 from 1.11.0 on, so `pip install
         # intellipandora[mcp]` resolved to mcp 1.x and `ipandora mcp` failed
@@ -97,10 +97,9 @@ setup(
         # itself does not need it -- a test's generated stubs bring their own.
         'test': ['httpretty>=1.1,<2', 'protobuf>=7.36.2,<8'],
         # The Inspect path of agent evaluation (docs/design/decisions/13 §3, E1):
-        # read Inspect logs, wrap graders as Inspect scorers. inspect_ai needs
-        # Python 3.11, so the extra installs nothing on 3.10. 0.x and released
+        # read Inspect logs, wrap graders as Inspect scorers. 0.x and released
         # often, so bounded to the 0.3 line. See docs/security/components.md.
-        'inspect': ['inspect_ai>=0.3.283,<0.4; python_version >= "3.11"'],
+        'inspect': ['inspect_ai>=0.3.283,<0.4'],
         # Android (docs/design/decisions/14 §5, M5): uiautomator2, used as it is. It brings
         # adbutils, which bundles adb. Selenium's Chrome driver, through the user's
         # chromedriver, for H5 inside the app (M5d). See docs/security/components.md.

@@ -11,7 +11,7 @@ pip install "intellipandora[web]"          # 可选：Web 自动化，之后 pyt
 pip install "intellipandora[mcp]"          # 可选：给 agent 用的 MCP 入口
 ```
 
-需要 Python 3.10 或更高版本。全部可选组（`android`、`grpc`、`kafka`、`visual` 等）见 [README 的安装一节](../../README.md#安装)。
+需要 Python 3.11 或更高版本。全部可选组（`android`、`grpc`、`kafka`、`visual` 等）见 [README 的安装一节](../../README.md#安装)。
 
 ## 2. 生成项目
 
