@@ -99,11 +99,16 @@ def variants(text: str) -> List[str]:
     44 known advisories, on every Python 3.10 install (found 2026-12-06).
     """
     _blocks: List[List[str]] = []
-    for _line in text.splitlines():
+    for _number, _line in enumerate(text.splitlines(), 1):
         if REQUIREMENT.match(_line):
             _blocks.append([_line])
         elif _blocks and _line.startswith((' ', '\t')):
             _blocks[-1].append(_line)
+        elif _line.strip() and not _line.startswith('#'):
+            # a line read as nothing would be a package left out of the scan -- and its hash lines
+            # glued onto the package before it (CR48). "Could not check", never a quiet pass
+            raise ScanError('line {} of a lock is not `name==version`, which the scan reads: {!r}'.format(
+                _number, _line[:120]))
     _files: List[List[str]] = []
     _seen: Dict[str, int] = {}
     for _block in _blocks:

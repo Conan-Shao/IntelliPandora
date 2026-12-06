@@ -816,7 +816,16 @@ def test_every_version_a_lock_pins_is_in_some_variant():
     ]
 
 
-def test_the_audit_reads_every_variant(monkeypatch):
+def test_a_line_the_scan_cannot_read_stops_it():
+    # `name @ url` was dropped without a word, and its hashes joined the package above it (CR48)
+    import security_report
+    with pytest.raises(security_report.ScanError, match="line 3 of a lock is not `name==version`"):
+        security_report.variants('idna==3.11 \\\n    --hash=sha256:aa\nmypkg @ https://example.invalid/m.tar.gz \\\n'
+                                 '    --hash=sha256:bb\n')
+    assert security_report.variants('# a comment\n\nidna==3.11\n') == ['idna==3.11\n']
+
+
+def test_the_audit_reads_every_variant(monkeypatch, tmp_path):
     import security_report
     _seen = []
 
@@ -826,13 +835,13 @@ def test_the_audit_reads_every_variant(monkeypatch):
         return [(security_report.check_components.norm(_l.split('==')[0]), _l.split('==')[1].split()[0], [])
                 for _l in _text.splitlines() if '==' in _l]
     monkeypatch.setattr(security_report, '_audit_file', _fake)
-    _lock = os.path.join(REPO, 'requirements', 'tools.txt')
-    _found = security_report.audit(os.path.relpath(_lock, REPO))
-    _pinned = sorted({tuple(_l.split(' ')[0].split('==')) for _l in open(_lock, encoding='utf-8').read().splitlines()
-                      if security_report.REQUIREMENT.match(_l)})
-    assert sorted((_n, _v) for _n, _v, _ in _found) == sorted((security_report.check_components.norm(_n), _v)
-                                                             for _n, _v in _pinned)
-    assert all(';' not in _l for _t in _seen for _l in _t.splitlines() if '==' in _l)
+    _lock = tmp_path / 'universal.txt'
+    _lock.write_text(UNIVERSAL, encoding='utf-8')
+    _found = security_report.audit(str(_lock))
+    # both versions of filelock: the one Python 3.10 installs is not left out
+    assert [(_n, _v) for _n, _v, _ in _found] == [('filelock', '4.1.0'), ('filelock', '4.2.4'), ('idna', '3.11'),
+                                                  ('pycparser', '3.12')]
+    assert len(_seen) == 2 and all(';' not in _l for _t in _seen for _l in _t.splitlines() if '==' in _l)
 
 
 def test_no_lock_is_resolved_for_a_python_the_package_does_not_support():
