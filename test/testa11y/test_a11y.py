@@ -213,6 +213,12 @@ class TestBaseline:
         a11y.save_baseline(_path, a11y.updated_baseline(a11y.load_baseline(_path), SimpleNamespace(cases=[_case])))
         return _path
 
+    def test_what_to_look_at_is_said_against_the_baseline_too(self, tmp_path):
+        self.accept(tmp_path, self.scan(('image-alt', '#hero')))
+        _found = self.scan(('image-alt', '#hero'))
+        _found.incomplete = [a11y.Violation(rule='color-contrast', impact='serious', targets=['#over'])]
+        assert a11y.no_new_violations(_found).expr == '1 处违反，基准 1 处，没有变化；另有 1 条规则需要人看（不进判定，见报告）'
+
     def test_no_baseline_is_a_gap(self):
         _c = a11y.no_new_violations(self.scan(('image-alt', '#hero')))
         assert _c.kind == Kind.GAP and '--update-baseline' in _c.expr
@@ -307,5 +313,106 @@ class TestWhatCR46Found:
         _text = a11y.readable(_many)
         assert _text.count('  … 共 7 处') == a11y.TEXT_RULES and _text.endswith('… 另有 2 条规则')
         assert a11y.readable(a11y.Scan(name='p', url='', tags=['wcag2a'], violations=[])) == \
-            '没有违反（axe-core {} wcag2a）'.format(a11y.AXE_VERSION)
+            'axe-core {} wcag2a，没有违反'.format(a11y.AXE_VERSION)
+
+
+FRAMED = '''<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Framed</title></head><body>
+<main><h1>Order</h1>
+<iframe id="same" src="/inner.html" title="Gallery"></iframe>
+<iframe id="cross" src="{other}/pay.html" title="Payment"></iframe>
+</main></body></html>'''
+
+INNER = '''<!doctype html><html lang="en"><head><title>Inner</title></head><body><main>
+<img src="pic.png" id="pic"></main></body></html>'''
+
+PAY = '''<!doctype html><html lang="en"><head><title>Pay</title></head><body><main>
+<input type="text" id="card"></main></body></html>'''
+
+UNSURE = '''<!doctype html><html lang="en"><head><title>Unsure</title></head><body><main><h1>Sale</h1>
+<p id="over" style="background-image:url(stripes.png);color:#777">Text over a picture</p>
+<p id="also" style="background-image:url(dots.png);color:#888">More text over a picture</p></main></body></html>'''
+
+
+@pytest.fixture(scope='module')
+def framed(site, tmp_path_factory):
+    """A page with a same-origin iframe and a cross-origin one: two servers, two origins."""
+    _servers, _urls = [], []
+    for _pages in ({'pay.html': PAY}, None):
+        _root = tmp_path_factory.mktemp('a11y-frames')
+        if _pages is None:
+            _pages = {'framed.html': FRAMED.format(other=_urls[0]), 'inner.html': INNER, 'unsure.html': UNSURE}
+        for _name, _html in _pages.items():
+            (_root / _name).write_text(_html, encoding='utf-8')
+
+        class _Quiet(SimpleHTTPRequestHandler):
+            def log_message(self, *args):
+                pass
+        _server = ThreadingHTTPServer(('127.0.0.1', 0), partial(_Quiet, directory=str(_root)))
+        _server.daemon_threads = True
+        threading.Thread(target=_server.serve_forever, daemon=True).start()
+        _servers.append(_server)
+        _urls.append('http://127.0.0.1:{}'.format(_server.server_address[1]))
+    yield _urls[1]
+    for _server in _servers:
+        _server.shutdown()
+        _server.server_close()
+
+
+class TestPhaseTwo:
+    """Decision 28, phase 2: inside iframes, and what axe-core could not decide."""
+
+    def test_inside_iframes_same_origin_and_not(self, framed, tab):
+        tab.goto(framed + '/framed.html')
+        tab.wait_for_load_state('load')
+        _found = a11y.scan(tab)
+        _rules = {_v.rule: _v.targets for _v in _found.violations}
+        assert _rules['image-alt'] == ['#same >>> #pic']
+        # cross-origin: axe-core answers only its own origin unless told the page's frame origins
+        assert _rules['label'] == ['#cross >>> #card']
+        assert _found.frames and not _found.notes
+
+    def test_iframes_left_out_are_in_the_claim(self, framed, tab):
+        tab.goto(framed + '/framed.html')
+        tab.wait_for_load_state('load')
+        _found = a11y.scan(tab, frames=False)
+        assert {_v.rule for _v in _found.violations} == set()
+        # left out even when the iframes already have axe-core from an earlier scan of the page
+        a11y.scan(tab, name='with')
+        assert {_v.rule for _v in a11y.scan(tab, name='without', frames=False).violations} == set()
+        assert _found.no_violations().claim.endswith('wcag21aa，不含 iframe）')
+
+    def test_an_iframe_not_checked_is_said(self, framed, tab, monkeypatch):
+        tab.goto(framed + '/framed.html')
+        tab.wait_for_load_state('load')
+        _real = a11y._put
+
+        def _refuse_pay(target, source, origins):
+            if 'pay.html' in getattr(target, 'url', ''):
+                raise RuntimeError('Frame was detached')
+            return _real(target, source, origins)
+        monkeypatch.setattr(a11y, '_put', _refuse_pay)
+        _found = a11y.scan(tab)
+        [_note] = _found.notes
+        assert _note.startswith('iframe http://127.0.0.1:') and _note.endswith('/pay.html 没有查到（Frame was detached）')
+        assert '没有查到' in _found.no_violations().expr and '没有查到' in a11y.readable(_found)
+        assert 'label' not in {_v.rule for _v in _found.violations}
+
+    def test_what_axe_could_not_decide_is_reported_not_judged(self, framed, tab):
+        tab.goto(framed + '/unsure.html')
+        _found = a11y.scan(tab)
+        assert _found.violations == []
+        [_unsure] = [_v for _v in _found.incomplete if _v.rule == 'color-contrast']
+        # every element, not only the first: what is asked for in detail
+        assert _unsure.targets == ['#over', '#also'] and 'background' in _unsure.why[0] and _unsure.why[1]
+        _c = _found.no_violations('minor')
+        assert _c.ok and _c.expr == '没有违反；另有 {} 条规则需要人看（不进判定，见报告）'.format(len(_found.incomplete))
+        _text = a11y.readable(_found)
+        assert '需要人看（axe-core 判断不了，不进判定）' in _text and '    Element' in _text
+        assert _found.pairs() == []                                  # nor in a baseline
+
+    def test_a_scan_round_trips(self):
+        _s = a11y.Scan(name='p', url='u', tags=['wcag2a'], frames=False, notes=['n'],
+                       violations=[a11y.Violation(rule='r', impact='serious', targets=['#a'])],
+                       incomplete=[a11y.Violation(rule='c', impact='serious', targets=['#b'], why=['w'])])
+        assert a11y.Scan.from_dict(_s.to_dict()) == _s
 

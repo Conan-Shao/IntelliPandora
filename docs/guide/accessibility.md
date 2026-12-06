@@ -33,6 +33,7 @@ def test_checkout_is_accessible(page):
 |---|---|---|
 | `tags=` | `a11y.TAGS`：`wcag2a`、`wcag2aa`、`wcag21a`、`wcag21aa` | 规则集，axe-core 的标签。多数法规和合同要求的是 WCAG 2.1 AA |
 | `include=` / `exclude=` | 整个页面 | CSS 选择器的列表：只查某一块，或者跳过第三方的组件 |
+| `frames=` | `True` | 连页面里的 iframe 一起查，同源和跨源的都查。iframe 里的元素写成 `#pay >>> #card`（先是 iframe，再是它里面的元素） |
 | `disable=` | 无 | 按规则 id 关掉规则，例如 `['color-contrast']` |
 | `name=` | 页面地址的路径（`/checkout`） | 基准按它存；同一个页面在 dev 和 staging 上共用基准 |
 
@@ -69,11 +70,21 @@ def test_checkout_no_new_problems(page):
 | `include=` 的选择器一个元素也没匹配到 | 测试代码（中置信）：选择器写错了，或者页面还没走到那一步 |
 | 框架安装里的 axe-core 不是准入的那个文件 | 环境（高置信）：重装框架 |
 
-axe-core 只把它确定的问题报为违反；它拿不准、需要人看的（比如背景是图片时的对比度）不进判定。
+## 需要人看的
+
+axe-core 只把它确定的问题报为违反。它判断不了的——比如文字压在背景图上，对比度算不出来——单列为"需要人看"：
+
+- 报告的"失败现场"里列出这些规则、元素和 axe-core 给的原因（`Element's background color could not be determined due to a background image`）；
+- 判定的实际值里提一句"另有 N 条规则需要人看（不进判定，见报告）"；
+- **不进判定，也不进基准**：同一个页面不会时而通过时而失败。
+
+## 没有查到的 iframe
+
+查之前要把 axe-core 放进每个 iframe。某个 iframe 放不进去（比如正在跳转），判定的实际值和报告里会写"iframe … 没有查到"，不会悄悄跳过。
 
 ## 限制
 
-- **只查主文档**：iframe 里的内容不查。
+- **iframe 的来源**：跨源的 iframe 也查。axe-core 在各 frame 之间用 postMessage 通信，框架只放行这个页面自己的那几个 frame 的来源，不放行所有来源。`frames=False` 时判定文字里写"不含 iframe"。
 - **不等于完整的无障碍评估**：自动规则能发现的大约是三到四成的问题。键盘操作顺序、读屏软件读出来是否通顺、内容是否易懂，仍要人来看。
 - **页面的内容安全策略（CSP）不影响检查**：axe-core 经 Playwright 的调试通道放进页面，不走页面自己的脚本加载。
 - **只在 Playwright 的同步接口上能用**：Chromium 验证过；Firefox、WebKit 按设计能用，没有验证。
