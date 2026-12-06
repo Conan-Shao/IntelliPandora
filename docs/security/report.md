@@ -5,7 +5,7 @@
 >
 > 组件如何准入见 [`docs/design/decisions/15`](../design/decisions/15-第三方组件安全准入与漏洞扫描.md)，已准入的组件见 [组件登记表](components.md)，已登记的漏洞例外见 [例外登记](exceptions.md)。
 
-状态日期：2026-12-05
+状态日期：2026-12-03
 
 ## 结论
 
@@ -15,23 +15,22 @@
 | 依赖漏洞 | `requirements/ci-noai.txt`：框架 + 可选组 android、grpc、ios、kafka、mcp、parallel、test、visual、web，不含 AI 组 | 通过：73 个包，0 个已知漏洞 |
 | 依赖漏洞 | `requirements/tools.txt`：构建与工具链（不安装到用户环境） | 通过：69 个包，0 个已知漏洞 |
 | 依赖漏洞 | `requirements/bench.txt`：Android 对比作业专用：框架的 android 组 + Appium 客户端（不安装到用户环境） | 通过：40 个包，0 个已知漏洞 |
-| 依赖漏洞 | `bench/android/package-lock.json`：Android 对比作业专用：Appium 服务端与 UiAutomator2 驱动（npm，不安装到用户环境） | 通过：254 个包，3 个已知漏洞（均已登记例外） |
-| 依赖漏洞 | `bench/ios/package-lock.json`：iOS 验收作业专用：Appium 服务端与 XCUITest 驱动（npm，不安装到用户环境） | 通过：262 个包，3 个已知漏洞（均已登记例外） |
+| 依赖漏洞 | `bench/android/package-lock.json`：Android 对比作业专用：Appium 服务端与 UiAutomator2 驱动（npm，不安装到用户环境） | 通过：256 个包，3 个已知漏洞（均已登记例外） |
+| 依赖漏洞 | `bench/ios/package-lock.json`：iOS 验收作业专用：Appium 服务端与 XCUITest 驱动（npm，不安装到用户环境） | 通过：273 个包，2 个已知漏洞（均已登记例外） |
 | 自身代码 | `src/`，bandit 静态扫描 | 通过：0 个未处理问题，44 处经评估标注（理由见下） |
 | 许可证 | 运行环境 133 个分发包、工具链与对比作业 109 个（含间接依赖） | 通过：其余在白名单内，text-unidecode 经人工审查（见下） |
-| npm 锁文件 | 273 个包（含间接依赖）：哈希、来源、许可证 | 通过：全部来自 npm 官方仓库、带 sha512；许可证在白名单内，BlueOak-1.0.0、CC-BY-3.0、WTFPL 经人工审查（见下） |
+| npm 锁文件 | 285 个包（含间接依赖）：哈希、来源、许可证 | 通过：全部来自 npm 官方仓库、带 sha512；许可证在白名单内，BlueOak-1.0.0、CC-BY-3.0、WTFPL 经人工审查（见下） |
 | 组件登记 | 40 个直接依赖与 CI 动作 | 通过：与代码声明一致 |
-| 漏洞例外 | 例外登记表 | 通过：4 条 |
+| 漏洞例外 | 例外登记表 | 通过：3 条 |
 
 ## 漏洞明细
 
 | 编号 | 组件 | 版本 | 修复版本 | 锁文件 | 处理 |
 |---|---|---|---|---|---|
-| GHSA-3924-r96c-gp9w | minimatch | 10.2.6, 11.0.9 | 不在 >=11.0.6 <=11.0.9 内的版本 | `bench/ios/package-lock.json` | 已登记例外，2026-12-21 到期：低危：minimatch 的共享匹配器缓存里，名为 `__proto__` 之类的模式键绕过了缓存的权重计算。修复版 11.0.10 在 2026-11-30 发布，2026-12-14 才满 14 天。这一份所在的 `appium-ios-remotexpc` 是**真机**用的远程 XPC 包：驱动按需加载它（`device/remote-xpc/module-loader.js` 的动态 import），会话给了 udid 时在 macOS 上先查模拟器、不查真机（`device/device-discovery.js`），iOS 验收作业只用模拟器，所以不加载；它也不随框架分发。到期前升到 11.0.10（满 14 天后重新生成锁文件即可，`^11.0.1` 的范围就能取到）。2026-12-05 评估 |
-| GHSA-c859-jr93-m5j4 | minimatch | 10.2.6 | 不在 >=7.4.0 <=11.0.7 内的版本 | `bench/android/package-lock.json` | 已登记例外，2027-01-07 到期：2026-12-01 公告（中危）：`minimatch.escape()` 对开头的 `!`、`#` 等几类输入转义不全，转义后的模式会多匹配或少匹配。只有把外部输入经 `escape()` 拼进匹配模式时才有影响；这一份在 archiver 打包目录的路径上，模式由代码写定，CI 不走这条路径，也没有外部输入。修复版 11.0.8 要 readdir-glob 4.x，archiver 没有新版，理由同上一条。2026-12-02 评估；11.0.9 那一份只在真机路径上加载，验收作业不加载（下一条），2026-12-05 评估 |
-| GHSA-c859-jr93-m5j4 | minimatch | 10.2.6, 11.0.9 | 不在 >=7.4.0 <=11.0.7 内的版本 | `bench/ios/package-lock.json` | 已登记例外，2027-01-07 到期：2026-12-01 公告（中危）：`minimatch.escape()` 对开头的 `!`、`#` 等几类输入转义不全，转义后的模式会多匹配或少匹配。只有把外部输入经 `escape()` 拼进匹配模式时才有影响；这一份在 archiver 打包目录的路径上，模式由代码写定，CI 不走这条路径，也没有外部输入。修复版 11.0.8 要 readdir-glob 4.x，archiver 没有新版，理由同上一条。2026-12-02 评估；11.0.9 那一份只在真机路径上加载，验收作业不加载（下一条），2026-12-05 评估 |
+| GHSA-c859-jr93-m5j4 | minimatch | 10.2.6 | 不在 >=7.4.0 <=11.0.7 内的版本 | `bench/android/package-lock.json` | 已登记例外，2027-01-07 到期：2026-12-01 公告（中危）：`minimatch.escape()` 对开头的 `!`、`#` 等几类输入转义不全，转义后的模式会多匹配或少匹配。只有把外部输入经 `escape()` 拼进匹配模式时才有影响；这一份在 archiver 打包目录的路径上，模式由代码写定，CI 不走这条路径，也没有外部输入。修复版 11.0.8 要 readdir-glob 4.x，archiver 没有新版，理由同上一条。2026-12-02 评估 |
+| GHSA-c859-jr93-m5j4 | minimatch | 10.2.6 | 不在 >=7.4.0 <=11.0.7 内的版本 | `bench/ios/package-lock.json` | 已登记例外，2027-01-07 到期：2026-12-01 公告（中危）：`minimatch.escape()` 对开头的 `!`、`#` 等几类输入转义不全，转义后的模式会多匹配或少匹配。只有把外部输入经 `escape()` 拼进匹配模式时才有影响；这一份在 archiver 打包目录的路径上，模式由代码写定，CI 不走这条路径，也没有外部输入。修复版 11.0.8 要 readdir-glob 4.x，archiver 没有新版，理由同上一条。2026-12-02 评估 |
 | GHSA-g3hv-75wg-m249 | minimatch | 10.2.6 | 不在 >=7.0.0 <11.0.1 内的版本 | `bench/android/package-lock.json` | 已登记例外，2027-01-07 到期：只在 Android 对比作业（`android-bench.yml`）和 iOS 验收作业里用到，不随框架分发。拒绝服务要攻击者能控制匹配模式；Appium 服务只监听 `127.0.0.1`，存活于一次 CI 作业，只接收我们自己脚本的命令，匹配模式不来自外部输入。修复版在 readdir-glob 4.0.0，但 archiver 8.0.0 声明 `readdir-glob ^3.0.0`，archiver 自 2026-05-08 后没有新版；不用 npm `overrides` 强换大版本（越过 archiver 声明的范围，而打包目录的那条路径 CI 根本走不到，换了也验证不到）。2026-11-07 评估，2026-12-01 随 Appium 4 升级续期 |
-| GHSA-g3hv-75wg-m249 | minimatch | 10.2.6, 11.0.9 | 不在 >=7.0.0 <11.0.1 内的版本 | `bench/ios/package-lock.json` | 已登记例外，2027-01-07 到期：只在 Android 对比作业（`android-bench.yml`）和 iOS 验收作业里用到，不随框架分发。拒绝服务要攻击者能控制匹配模式；Appium 服务只监听 `127.0.0.1`，存活于一次 CI 作业，只接收我们自己脚本的命令，匹配模式不来自外部输入。修复版在 readdir-glob 4.0.0，但 archiver 8.0.0 声明 `readdir-glob ^3.0.0`，archiver 自 2026-05-08 后没有新版；不用 npm `overrides` 强换大版本（越过 archiver 声明的范围，而打包目录的那条路径 CI 根本走不到，换了也验证不到）。2026-11-07 评估，2026-12-01 随 Appium 4 升级续期 |
+| GHSA-g3hv-75wg-m249 | minimatch | 10.2.6 | 不在 >=7.0.0 <11.0.1 内的版本 | `bench/ios/package-lock.json` | 已登记例外，2027-01-07 到期：只在 Android 对比作业（`android-bench.yml`）和 iOS 验收作业里用到，不随框架分发。拒绝服务要攻击者能控制匹配模式；Appium 服务只监听 `127.0.0.1`，存活于一次 CI 作业，只接收我们自己脚本的命令，匹配模式不来自外部输入。修复版在 readdir-glob 4.0.0，但 archiver 8.0.0 声明 `readdir-glob ^3.0.0`，archiver 自 2026-05-08 后没有新版；不用 npm `overrides` 强换大版本（越过 archiver 声明的范围，而打包目录的那条路径 CI 根本走不到，换了也验证不到）。2026-11-07 评估，2026-12-01 随 Appium 4 升级续期 |
 | GHSA-37g9-w4hg-h9qr | ws | 8.22.0 | 不在 >=8.0.0 <8.23.0 内的版本 | `bench/android/package-lock.json` | 已登记例外，2027-01-07 到期：2026-12-01 公告（高危）：对端一直发 ping、自己又停止读取时，自动回的 pong 堆积到内存耗尽。Appium 服务端自己的 ws 已随 appium 4.0.1 升到修复版 8.23.0；这一份打包在驱动的 tarball 里（`inBundle`），npm 的解析和 `overrides` 都改不了，驱动 9.2.1 至 9.3.0 打包的都是 8.22.0。只在 Android 对比作业（`android-bench.yml`）里运行，Appium 只监听 `127.0.0.1`，存活于一次 CI 作业，对端只有我们自己的脚本和设备端服务，没有能持续发 ping 的恶意对端。驱动打包了修复版之后升级并删除本条。2026-12-02 评估 |
 
 ## 自身代码的标注
@@ -157,7 +156,7 @@ bandit 报出、经评估不构成问题的地方，在源码里标注 `# nosec`
 | mmh3 | 5.3.1 | MIT License | 通过 |
 | multidict | 6.9.1 | Apache License 2.0 | 通过 |
 | nest-asyncio2 | 1.7.4 | BSD License | 通过 |
-| numpy | 2.5.4 | BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0 | 通过 |
+| numpy | 2.4.6 | BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0 | 通过 |
 | opentelemetry-api | 1.45.2 | Apache-2.0 | 通过 |
 | outcome | 1.3.0.post0 | MIT License / Apache Software License | 通过 |
 | packaging | 26.3 | Apache-2.0 OR BSD-2-Clause | 通过 |
@@ -173,7 +172,7 @@ bandit 报出、经评估不构成问题的地方，在源码里标注 `# nosec`
 | pycparser | 3.11 | BSD-3-Clause | 通过 |
 | pydantic | 2.14.1 | MIT | 通过 |
 | pydantic-core | 2.50.1 | MIT | 通过 |
-| pyee | 14.0.0 | MIT License | 通过 |
+| pyee | 13.0.1 | MIT License | 通过 |
 | pygments | 2.21.0 | BSD-2-Clause | 通过 |
 | pyjwt | 2.15.1 | MIT | 通过 |
 | pysocks | 1.7.1 | BSD | 通过 |
@@ -195,7 +194,7 @@ bandit 报出、经评估不构成问题的地方，在源码里标注 `# nosec`
 | s3fs | 2026.6.0 | BSD License | 通过 |
 | s3transfer | 0.19.3 | Apache Software License | 通过 |
 | selenium | 4.52.0 | Apache-2.0 | 通过 |
-| semver | 3.1.3 | BSD-3-Clause | 通过 |
+| semver | 3.1.0 | BSD License | 通过 |
 | setuptools | 84.2.1 | MIT | 通过 |
 | shortuuid | 1.0.13 | BSD License | 通过 |
 | six | 1.17.0 | MIT License | 通过 |
@@ -352,23 +351,28 @@ bandit 报出、经评估不构成问题的地方，在源码里标注 `# nosec`
 
 </details>
 
-<details><summary>npm（Android 对比作业专用）：273 个</summary>
+<details><summary>npm（Android 对比作业专用）：285 个</summary>
 
 | 包 | 许可证 | 结果 |
 |---|---|---|
 | @appium/base-driver@11.0.0 | Apache-2.0 | 通过 |
+| @appium/base-driver@11.0.0-beta.7 | Apache-2.0 | 通过 |
 | @appium/base-driver@11.0.1 | Apache-2.0 | 通过 |
 | @appium/base-plugin@4.0.1 | Apache-2.0 | 通过 |
-| @appium/coresim@2.1.0 | Apache-2.0 | 通过 |
-| @appium/css-locator-to-native@2.0.1 | Apache-2.0 | 通过 |
+| @appium/coresim@2.0.1 | Apache-2.0 | 通过 |
+| @appium/css-locator-to-native@1.0.7 | Apache-2.0 | 通过 |
 | @appium/docutils@4.0.1 | Apache-2.0 | 通过 |
 | @appium/http-server@1.0.1 | Apache-2.0 | 通过 |
 | @appium/logger@3.0.0 | ISC | 通过 |
+| @appium/logger@3.0.0-beta.2 | ISC | 通过 |
 | @appium/schema@2.0.0 | Apache-2.0 | 通过 |
-| @appium/strongbox@3.0.0 | Apache-2.0 | 通过 |
+| @appium/schema@2.0.0-beta.4 | Apache-2.0 | 通过 |
+| @appium/strongbox@3.0.0-beta.1 | Apache-2.0 | 通过 |
 | @appium/support@8.0.0 | Apache-2.0 | 通过 |
+| @appium/support@8.0.0-beta.7 | Apache-2.0 | 通过 |
 | @appium/support@8.0.1 | Apache-2.0 | 通过 |
 | @appium/types@2.0.0 | Apache-2.0 | 通过 |
+| @appium/types@2.0.0-beta.6 | Apache-2.0 | 通过 |
 | @colors/colors@1.6.0 | MIT | 通过 |
 | @colors/colors@1.6.1 | MIT | 通过 |
 | @dabh/diagnostics@2.0.9 | MIT | 通过 |
@@ -396,21 +400,22 @@ bandit 报出、经评估不构成问题的地方，在源码里标注 `# nosec`
 | ajv@8.20.0 | MIT | 通过 |
 | ansi-regex@6.6.0 | MIT | 通过 |
 | ansi-styles@6.2.3 | MIT | 通过 |
-| appium-adb@17.0.4 | Apache-2.0 | 通过 |
-| appium-android-driver@15.4.0 | Apache-2.0 | 通过 |
-| appium-chromedriver@10.0.6 | Apache-2.0 | 通过 |
-| appium-ios-remotexpc@6.1.4 | Apache-2.0 | 通过 |
-| appium-ios-simulator@11.1.1 | Apache-2.0 | 通过 |
-| appium-ios-tuntap@3.1.1 | Apache-2.0 | 通过 |
-| appium-remote-debugger@19.1.23 | Apache-2.0 | 通过 |
-| appium-uiautomator2-driver@9.2.2 | Apache-2.0 | 通过 |
-| appium-uiautomator2-server@11.0.8 | Apache-2.0 | 通过 |
-| appium-webdriveragent@17.0.12 | Apache-2.0 | 通过 |
-| appium-xcode@8.0.4 | Apache-2.0 | 通过 |
-| appium-xcuitest-driver@13.5.0 | Apache-2.0 | 通过 |
+| appium-adb@17.0.3 | Apache-2.0 | 通过 |
+| appium-android-driver@15.2.2 | Apache-2.0 | 通过 |
+| appium-chromedriver@10.0.5 | Apache-2.0 | 通过 |
+| appium-ios-remotexpc@6.0.4 | Apache-2.0 | 通过 |
+| appium-ios-simulator@11.0.2 | Apache-2.0 | 通过 |
+| appium-ios-tuntap@3.0.2 | Apache-2.0 | 通过 |
+| appium-remote-debugger@19.1.5 | Apache-2.0 | 通过 |
+| appium-uiautomator2-driver@9.2.1 | Apache-2.0 | 通过 |
+| appium-uiautomator2-server@11.0.7 | Apache-2.0 | 通过 |
+| appium-webdriveragent@17.0.2 | Apache-2.0 | 通过 |
+| appium-xcode@8.0.1 | Apache-2.0 | 通过 |
+| appium-xcuitest-driver@13.1.1 | Apache-2.0 | 通过 |
 | appium@4.0.1 | Apache-2.0 | 通过 |
 | archiver@8.0.0 | MIT | 通过 |
 | argparse@3.0.4 | PSF-2.0 | 通过 |
+| async@2.6.4 | MIT | 通过 |
 | async@3.2.6 | MIT | 通过 |
 | asyncbox@6.6.1 | Apache-2.0 | 通过 |
 | asyncbox@7.0.0 | Apache-2.0 | 通过 |
@@ -419,13 +424,14 @@ bandit 报出、经评估不构成问题的地方，在源码里标注 `# nosec`
 | axios@1.21.1 | MIT | 通过 |
 | b4a@1.9.0 | Apache-2.0 | 通过 |
 | balanced-match@4.0.4 | MIT | 通过 |
+| bare-buffer@3.7.2 | Apache-2.0 | 通过 |
 | bare-buffer@3.7.3 | Apache-2.0 | 通过 |
 | bare-events@2.9.2 | Apache-2.0 | 通过 |
 | bare-fs@4.8.4 | Apache-2.0 | 通过 |
-| bare-fs@4.8.5 | Apache-2.0 | 通过 |
 | bare-fs@4.8.7 | Apache-2.0 | 通过 |
 | bare-path@3.1.3 | Apache-2.0 | 通过 |
 | bare-stream@2.13.4 | Apache-2.0 | 通过 |
+| bare-url@2.5.7 | Apache-2.0 | 通过 |
 | bare-url@2.5.8 | Apache-2.0 | 通过 |
 | base64-js@1.5.1 | MIT | 通过 |
 | basic-auth@2.0.1 | MIT | 通过 |
@@ -443,6 +449,7 @@ bandit 报出、经评估不构成问题的地方，在源码里标注 `# nosec`
 | color-string@2.1.4 | MIT | 通过 |
 | color@5.0.3 | MIT | 通过 |
 | combined-stream@1.0.8 | MIT | 通过 |
+| commander@14.0.3 | MIT | 通过 |
 | commander@15.1.0 | MIT | 通过 |
 | compress-commons@7.0.1 | MIT | 通过 |
 | consola@3.4.2 | MIT | 通过 |
@@ -503,9 +510,10 @@ bandit 报出、经评估不构成问题的地方，在源码里标注 `# nosec`
 | iconv-lite@0.7.3 | MIT | 通过 |
 | ieee754@1.2.1 | BSD-3-Clause | 通过 |
 | inherits@2.0.4 | ISC | 通过 |
-| ini@7.0.0 | ISC | 通过 |
-| io.appium.settings@9.2.1 | Apache-2.0 | 通过 |
+| ini@6.0.0 | ISC | 通过 |
+| io.appium.settings@9.2.0 | Apache-2.0 | 通过 |
 | ipaddr.js@1.9.1 | MIT | 通过 |
+| is-number-like@1.0.8 | ISC | 通过 |
 | is-promise@4.0.0 | MIT | 通过 |
 | is-safe-filename@0.1.1 | MIT | 通过 |
 | is-stream@2.0.1 | MIT | 通过 |
@@ -518,6 +526,8 @@ bandit 报出、经评估不构成问题的地方，在源码里标注 `# nosec`
 | lazystream@1.0.1 | MIT | 通过 |
 | lilconfig@3.1.5 | MIT | 通过 |
 | lockfile@1.0.4 | ISC | 通过 |
+| lodash.isfinite@3.3.2 | MIT | 通过 |
+| lodash@4.18.1 | MIT | 通过 |
 | logform@2.7.0 | MIT | 通过 |
 | lru-cache@11.5.3 | BlueOak-1.0.0 | 通过（人工审查：permissive, OSI approved; no copyleft, no attribution beyond the notice (isaacs: glob, minimatch, lru-cache, minipass, path-scurry, isexe). Reviewed 2026-11-07） |
 | math-intrinsics@1.1.0 | MIT | 通过 |
@@ -530,13 +540,13 @@ bandit 报出、经评估不构成问题的地方，在源码里标注 `# nosec`
 | mime-types@2.1.35 | MIT | 通过 |
 | mime-types@3.0.2 | MIT | 通过 |
 | minimatch@10.2.6 | BlueOak-1.0.0 | 通过（人工审查：permissive, OSI approved; no copyleft, no attribution beyond the notice (isaacs: glob, minimatch, lru-cache, minipass, path-scurry, isexe). Reviewed 2026-11-07） |
-| minimatch@11.0.9 | BlueOak-1.0.0 | 通过（人工审查：permissive, OSI approved; no copyleft, no attribution beyond the notice (isaacs: glob, minimatch, lru-cache, minipass, path-scurry, isexe). Reviewed 2026-11-07） |
+| minimatch@11.0.8 | BlueOak-1.0.0 | 通过（人工审查：permissive, OSI approved; no copyleft, no attribution beyond the notice (isaacs: glob, minimatch, lru-cache, minipass, path-scurry, isexe). Reviewed 2026-11-07） |
 | morgan@1.12.1 | MIT | 通过 |
 | ms@2.0.0 | MIT | 通过 |
 | ms@2.1.3 | MIT | 通过 |
 | negotiator@1.1.0 | MIT | 通过 |
 | node-addon-api@8.9.2 | MIT | 通过 |
-| node-devicectl@3.0.3 | Apache-2.0 | 通过 |
+| node-devicectl@3.0.1 | Apache-2.0 | 通过 |
 | node-gyp-build@4.8.4 | MIT | 通过 |
 | normalize-package-data@9.0.0 | BSD-2-Clause | 通过 |
 | normalize-path@3.0.0 | MIT | 通过 |
@@ -554,6 +564,7 @@ bandit 报出、经评估不构成问题的地方，在源码里标注 `# nosec`
 | plist@5.1.1 | MIT | 通过 |
 | plist@5.1.2 | MIT | 通过 |
 | pluralize@8.0.0 | MIT | 通过 |
+| portscanner@2.2.0 | MIT | 通过 |
 | process-nextick-args@2.0.1 | MIT | 通过 |
 | process@0.11.10 | MIT | 通过 |
 | proxy-addr@2.0.8 | MIT | 通过 |
