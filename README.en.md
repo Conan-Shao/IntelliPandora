@@ -39,7 +39,7 @@ How far each item is verified is in the [support matrix](docs/guide/support.md) 
 
 ## Install and run
 
-Python 3.10 or later.
+Python 3.11 or later (3.10 is no longer supported since 2026-12: it reached end of life, and fixes in its dependencies no longer run on it).
 
 ```shell
 pip install intellipandora                 # core

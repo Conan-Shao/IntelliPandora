@@ -46,7 +46,7 @@ IntelliPandora 把每一次判定都记录下来，与仓库中提交的基线�
 
 ## 安装
 
-需要 Python 3.10 或更高版本。
+需要 Python 3.11 或更高版本（3.10 于 2026-12 停止支持：它已停止维护，依赖的修复版本也不再支持它）。
 
 ```shell
 pip install intellipandora                # 核心，7 个直接依赖

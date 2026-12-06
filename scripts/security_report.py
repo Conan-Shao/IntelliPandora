@@ -42,6 +42,8 @@ import os
 import re
 import subprocess
 import sys
+import tempfile
+from typing import Dict, List
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import check_components  # noqa: E402
@@ -82,9 +84,42 @@ def _run(cmd):
 
 # -- scans -------------------------------------------------------------------
 
-def audit(lock: str):
-    """[(name, version, [vuln dicts])] for one lock file."""
-    _proc = _run([sys.executable, '-m', 'pip_audit', '-r', lock, '--no-deps', '--disable-pip',
+REQUIREMENT = re.compile(r'^([A-Za-z0-9][A-Za-z0-9._-]*)==(\S+?)(\s*;[^\\]*)?(\s*\\)?$')
+
+
+def variants(text: str) -> List[str]:
+    """
+    A universal lock as several plain ones, none with an environment marker, that between them pin
+    every version it holds: the first version of each package in the first, the second in the
+    second, and so on.
+
+    pip-audit evaluates a requirement's marker against the interpreter it runs on and skips what
+    does not match. A lock resolved for Python 3.10 to 3.12 pins `filelock==4.1.0 ; python < 3.11`
+    beside `filelock==4.2.4 ; python >= 3.11`, and the scan, run on 3.12, never looked at 4.1.0 --
+    44 known advisories, on every Python 3.10 install (found 2026-12-06).
+    """
+    _blocks: List[List[str]] = []
+    for _line in text.splitlines():
+        if REQUIREMENT.match(_line):
+            _blocks.append([_line])
+        elif _blocks and _line.startswith((' ', '\t')):
+            _blocks[-1].append(_line)
+    _files: List[List[str]] = []
+    _seen: Dict[str, int] = {}
+    for _block in _blocks:
+        _m = REQUIREMENT.match(_block[0])
+        _name = check_components.norm(_m.group(1))
+        _n = _seen.get(_name, 0)
+        _seen[_name] = _n + 1
+        while len(_files) <= _n:
+            _files.append([])
+        _first = '{}=={}{}'.format(_m.group(1), _m.group(2), ' \\' if _m.group(4) else '')
+        _files[_n].extend([_first] + [_l for _l in _block[1:] if not _l.strip().startswith('#')])
+    return ['\n'.join(_f) + '\n' for _f in _files]
+
+
+def _audit_file(path: str, lock: str):
+    _proc = _run([sys.executable, '-m', 'pip_audit', '-r', path, '--no-deps', '--disable-pip',
                   '--require-hashes', '--progress-spinner', 'off', '-f', 'json'])
     # exit 1 means "vulnerabilities found" and still prints the JSON
     try:
@@ -101,7 +136,23 @@ def audit(lock: str):
         _vulns = list({_v['id']: _v for _v in _dep.get('vulns', [])}.values())
         _out.append((check_components.norm(_dep['name']), _dep['version'],
                      sorted(_vulns, key=lambda v: v['id'])))
-    return sorted(_out, key=lambda d: (d[0], d[1]))
+    return _out
+
+
+def audit(lock: str):
+    """[(name, version, [vuln dicts])] for one lock file: every version it pins, on any Python or platform."""
+    with open(os.path.join(REPO, lock), encoding='utf-8') as _f:
+        _text = _f.read()
+    _out = []
+    with tempfile.TemporaryDirectory() as _tmp:
+        for _i, _variant in enumerate(variants(_text)):
+            _path = os.path.join(_tmp, 'variant-{}.txt'.format(_i))
+            with open(_path, 'w', encoding='utf-8') as _f:
+                _f.write(_variant)
+            _out.extend(_audit_file(_path, lock))
+    # a package at one version is in one variant only; the dict is for safety, not a merge
+    _by = {(_n, _v): (_n, _v, _vs) for _n, _v, _vs in _out}
+    return sorted(_by.values(), key=lambda d: (d[0], d[1]))
 
 
 def npm_audit(project: str, npm: str = 'npm'):

@@ -59,7 +59,7 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: python3 scripts/ci_changes.py >> "$GITHUB_OUTPUT"
 
-  # Python 3.10 on main only: a pull request runs 3.12, and main runs both
+  # Python 3.11 on main only: a pull request runs 3.12, and main runs both
   # before anything is tagged.
   test:
     needs: changes
@@ -67,7 +67,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python-version: ${{ fromJSON(github.event_name == 'pull_request' && '["3.12"]' || '["3.10", "3.12"]') }}
+        python-version: ${{ fromJSON(github.event_name == 'pull_request' && '["3.12"]' || '["3.11", "3.12"]') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

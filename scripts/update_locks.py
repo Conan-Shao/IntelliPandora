@@ -15,7 +15,7 @@ What CI installs is resolved here, once, with three properties a plain
   (`uv --exclude-newer`). Malicious releases are usually caught and yanked
   within days, which makes the newest release the riskiest one to adopt. The
   admission rule in docs/design/decisions/15 is enforced by the resolver, not by memory;
-- one file covers Python 3.10-3.12 and every platform (`--universal`), so the
+- one file covers Python 3.11-3.12 and every platform (`--universal`), so the
   CI matrix and a developer laptop install the same versions.
 
 A version already in a lock stays as long as it satisfies the inputs: uv
@@ -39,7 +39,9 @@ import sys
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 REQ = os.path.join(REPO, 'requirements')
 COOLDOWN_DAYS = 14
-PYTHON_FLOOR = '3.10'
+PYTHON_FLOOR = '3.11'
+"""The oldest Python resolved for: python_requires in setup.py. 3.10 was dropped 2026-12-06 (end of life, and its pillow
+had 62 advisories with no fix that runs on it)."""
 
 # output -> (inputs, extras of the package itself)
 LOCKS = {
@@ -91,6 +93,11 @@ PYTHON_SECURITY_CUTOFF = {
     # five hours later): the exception takes the fix, nothing more. Only the
     # `inspect` extra brings semver in, through inspect-ai.
     'semver': '2026-11-26T12:00:00Z',
+    # filelock 4.2.4 had 30 advisories published 2026-12-04 (two holders of one lock, files
+    # overwritten through a swapped directory, ...); 29 are fixed in 4.3.0 (2026-11-22 02:15 UTC),
+    # the last in 4.2.12. The cutoff stops before 4.3.1. Only requirements/tools.txt has it, through
+    # cachecontrol (pip-audit's HTTP cache): a development tool, not shipped.
+    'filelock': '2026-11-22T03:00:00Z',
 }
 
 

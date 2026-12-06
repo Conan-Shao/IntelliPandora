@@ -137,7 +137,7 @@ class TestTheWorkflow:
 
     def test_python_3_10_on_main_only(self, ci):
         _matrix = ci['jobs']['test']['strategy']['matrix']['python-version']
-        assert "github.event_name == 'pull_request' && '[\"3.12\"]'" in _matrix and '"3.10", "3.12"' in _matrix
+        assert "github.event_name == 'pull_request' && '[\"3.12\"]'" in _matrix and '"3.11", "3.12"' in _matrix
 
     def test_a_run_by_hand_and_main_run_everything(self, ci):
         _on = ci.get('on', ci.get(True))

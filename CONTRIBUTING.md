@@ -21,7 +21,7 @@ Issues and pull requests in English are welcome. The documentation is in Chinese
 
 ## 开发环境
 
-需要 Python 3.10 或更高版本。
+需要 Python 3.11 或更高版本。
 
 ```shell
 make install && make install-tools            # 从带哈希的锁文件安装，和 CI 一致
