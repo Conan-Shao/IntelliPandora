@@ -38,6 +38,7 @@
 |---|---|---|
 | Web：Chromium | 已验证 | Playwright。见 [Web 自动化](web.md) |
 | Web：Firefox、WebKit | 未验证 | Playwright 支持，CI 只装了 Chromium |
+| 无障碍检查（axe-core）：Chromium | 已验证 | 本地起的站点，故障是构造的，页面带 CSP。只查主文档，iframe 不查。见 [无障碍检查](accessibility.md) |
 | Android 原生界面 | 已验证 | CI 的模拟器（Android 14），被测对象是系统的设置 App。见 [Android 自动化](android.md) |
 | Android 的 App 内 H5（WebView） | 已验证 | CI 的模拟器，现场构建的 WebView App |
 | Android 手机 Chrome 里的网站 | 未验证 | 只用替身测过，没有在模拟器上跑 |

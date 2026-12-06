@@ -99,6 +99,7 @@ class Command(CommandBase):
                 print('  把这个文件的改动和用例改动一起提交，评审时看它的 diff 就知道判定变了什么')
                 _refused = not self._update_perf_baseline(_result)
                 _refused = not self._update_contract_baseline(_result) or _refused
+                _refused = not self._update_a11y_baseline(_result) or _refused
             print('')
 
         # The exit code is the run's verdict, not the report's. A suite that
@@ -148,6 +149,21 @@ class Command(CommandBase):
             print('  FAIL  契约基准没有更新：{}'.format(exc))
             return False
         print('  契约基准已更新  {}'.format(_saved))
+        return True
+
+    @staticmethod
+    def _update_a11y_baseline(result):
+        """Accessibility baselines (core/a11y.py) from this run's scans; only when it scanned any."""
+        from ipandora.core import a11y
+        if not any(_a.get('kind') == a11y.ARTIFACT for _c in result.cases for _a in (_c.artifacts or [])):
+            return True
+        _path = a11y.baseline_path()
+        try:
+            _saved = a11y.save_baseline(_path, a11y.updated_baseline(a11y.load_baseline(_path), result))
+        except (OSError, ValueError) as exc:
+            print('  FAIL  无障碍基准没有更新：{}'.format(exc))
+            return False
+        print('  无障碍基准已更新  {}'.format(_saved))
         return True
 
     @staticmethod
@@ -302,10 +318,11 @@ class Command(CommandBase):
             help='do not compare judgements with any baseline')
         self.parser.add_argument(
             '--update-baseline', action='store_true',
-            help='accept this run\'s judgements as the new baseline, and write '
-                 'every matches_golden() image as its new golden. Commit both: '
-                 'their diff is what a reviewer reads to see which judgements '
-                 'changed')
+            help='accept this run\'s judgements as the new baseline, write '
+                 'every matches_golden() image as its new golden, and take the '
+                 'performance, contract and accessibility baselines of what it '
+                 'measured. Commit them: their diff is what a reviewer reads to '
+                 'see which judgements changed')
         self.parser.add_argument(
             '--fail-on-weakened', action='store_true',
             help='exit non-zero when judgements got weaker than the baseline '
