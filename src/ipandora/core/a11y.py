@@ -54,6 +54,10 @@ SHOWN = 8
 
 FAILED_MARKER = '无障碍检查失败'
 """Starts the message of a scan that could not run: triage reads it (core/triage/rules.py)."""
+INCLUDE_MISSED = 'include= 的选择器'
+"""Starts the reason when the case's include= matched nothing: the case's mistake, not the page's."""
+TEXT_RULES, TEXT_TARGETS = 40, 5
+"""What the report quotes of a scan: rules, and elements of each. All are in the artifact's file."""
 
 
 class A11yError(RuntimeError):
@@ -195,7 +199,12 @@ def scan(page, name: str = '', include: Optional[Sequence[str]] = None, exclude:
                 'rules': {_r: {'enabled': False} for _r in disable}}
         _found = _html.evaluate(RUN, {'context': _context, 'run': _run}, timeout=READ_TIMEOUT)
     except Exception as exc:  # noqa: BLE001 -- said as a scan that could not run
-        raise A11yError('页面没有应答（{}）。常见原因是对话框开着'.format(str(exc).splitlines()[0][:200])) from exc
+        _first = str(exc).splitlines()[0][:200]
+        if 'No elements found for include' in _first:
+            # the case's selector, not the page: it read "the page did not answer, a dialog is open" (CR46)
+            raise A11yError('{} {} 在页面上一个元素也没有匹配到：选择器写错了，或者页面还没走到那一步'.format(
+                INCLUDE_MISSED, list(include or ()))) from exc
+        raise A11yError('页面没有应答（{}）。常见原因是对话框开着'.format(_first)) from exc
     _scan = Scan(name=name or _default_name(page.url), url=page.url, tags=list(tags), disabled=list(disable),
                  violations=[Violation(rule=_v['rule'], impact=_v['impact'], help=_v.get('help', ''),
                                        url=_v.get('url', ''), targets=[_target(_t) for _t in _v['targets']],
@@ -259,7 +268,35 @@ def _keep(found: Scan) -> None:
             json.dump(found.to_dict(), _f, ensure_ascii=False, indent=1, sort_keys=True)
     except OSError:
         return
-    recorder.add_artifact({'kind': ARTIFACT, 'path': os.path.abspath(_path), 'group': found.name})
+    recorder.add_artifact({'kind': ARTIFACT, 'path': os.path.abspath(_path), 'group': found.name,
+                           'text': readable(found)})
+
+
+def readable(found: Scan) -> str:
+    """
+    The scan as the report quotes it: each rule with its impact, what it asks, where to read how to
+    fix it, and the elements. The report travels without the run's files: a path to a JSON file on
+    the machine that ran it was all it showed (CR46).
+    """
+    if not found.violations:
+        return '没有违反（{}）'.format(found.rules)
+    _order = sorted(found.violations,
+                    key=lambda _v: (-IMPACTS.index(_v.impact) if _v.impact in IMPACTS else 0, _v.rule))
+    _lines = ['{}，{} 条规则违反'.format(found.rules, len(found.violations))]
+    for _v in _order[:TEXT_RULES]:
+        _lines.append('')
+        _lines.append('[{}] {}：{}'.format(IMPACT_NAMES.get(_v.impact, _v.impact), _v.rule, _v.help))
+        if _v.url:
+            _lines.append('  修法：{}'.format(_v.url))
+        for _i, _target in enumerate(_v.targets[:TEXT_TARGETS]):
+            _snippet = ' '.join((_v.html[_i] if _i < len(_v.html) else '').split())[:160]
+            _lines.append('  {}  {}'.format(_target, _snippet).rstrip())
+        if len(_v.targets) > TEXT_TARGETS:
+            _lines.append('  … 共 {} 处'.format(len(_v.targets)))
+    if len(_order) > TEXT_RULES:
+        _lines.append('')
+        _lines.append('… 另有 {} 条规则'.format(len(_order) - TEXT_RULES))
+    return '\n'.join(_lines)
 
 
 def no_new_violations(found: Scan, path: str = '') -> Check:
@@ -322,7 +359,7 @@ def updated_baseline(old: Dict[str, Any], result) -> Dict[str, Any]:
     return _data
 
 
-__all__ = ['scan', 'no_new_violations', 'Scan', 'Violation', 'A11yError', 'engine_source',
+__all__ = ['scan', 'no_new_violations', 'readable', 'Scan', 'Violation', 'A11yError', 'engine_source',
            'load_baseline', 'save_baseline', 'updated_baseline', 'baseline_path', 'updating', 'digest',
            'TAGS', 'IMPACTS', 'AXE_VERSION', 'AXE_SHA256', 'AXE_PATH', 'BASELINE_NAME', 'ARTIFACT',
            'FAILED_MARKER']

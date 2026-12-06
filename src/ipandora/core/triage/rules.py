@@ -228,6 +228,9 @@ def classify(nodeid: str, outcome: str, message: str, locator_failures=None, fau
         # axe-core could not run on the page: nothing about the page's accessibility was learnt
         _first = next((_l for _l in _message.splitlines() if A11Y_FAILED_MARKER in _l), '')
         _what = _first.split(A11Y_FAILED_MARKER, 1)[1].lstrip('：: ')[:240]
+        if _what.startswith('include= 的选择器'):
+            return _finding(Category.HARNESS, Confidence.MEDIUM,
+                            '无障碍检查没有运行（{}）：用例的问题。页面确实没有这一块的话，那是产品的问题'.format(_what))
         if '不是准入的 axe-core' in _what or '读不到随包分发的 axe-core' in _what:
             return _finding(Category.ENVIRONMENT, Confidence.HIGH,
                             '无障碍检查没有运行（{}）：框架安装里的 axe-core 不对，重装框架'.format(_what))

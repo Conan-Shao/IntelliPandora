@@ -274,3 +274,38 @@ class TestTriageAndRegistry:
         _text = open(os.path.join(_repo, 'docs', 'security', 'components.md'), encoding='utf-8').read()
         _row = next(_l for _l in _text.splitlines() if _l.startswith('| axe-core |'))
         assert a11y.AXE_VERSION in _row and a11y.AXE_SHA256 in _row
+
+
+class TestWhatCR46Found:
+    """docs/design/reviews/46-CR46.md"""
+
+    def test_an_include_that_matches_nothing_is_the_cases_selector(self, site, tab):
+        tab.goto(site + '/checkout.html')
+        with pytest.raises(a11y.A11yError) as exc:
+            a11y.scan(tab, include=['#no-such-form'])
+        assert "include= 的选择器 ['#no-such-form'] 在页面上一个元素也没有匹配到" in str(exc.value)
+        assert '对话框' not in str(exc.value)          # it read "the page did not answer, a dialog is open"
+        _f = classify('t::a', 'failed', 'E   ipandora.core.a11y.A11yError: {}'.format(exc.value))
+        assert _f.category == Category.HARNESS
+
+    def test_the_report_quotes_what_was_found(self, site, tab):
+        # a path to a JSON file on the machine that ran it was all the report showed
+        tab.goto(site + '/checkout.html')
+        a11y.scan(tab)
+        [_artifact] = [_a for _a in recorder.current().artifacts if _a['kind'] == a11y.ARTIFACT]
+        _text = _artifact['text']
+        assert _text.startswith('axe-core {} wcag2a,wcag2aa,wcag21a,wcag21aa，5 条规则违反'.format(a11y.AXE_VERSION))
+        assert '[致命] image-alt：' in _text and '修法：https://dequeuniversity.com/rules/axe/' in _text
+        assert '  #hero  <img src="hero.png" id="hero">' in _text
+        from ipandora.core.report import builder
+        assert a11y.ARTIFACT in builder.QUOTED
+
+    def test_what_is_quoted_is_bounded(self):
+        _many = a11y.Scan(name='p', url='', tags=['wcag2a'], violations=[
+            a11y.Violation(rule='r{:02d}'.format(_i), impact='serious', targets=['#e{}'.format(_j) for _j in range(7)])
+            for _i in range(a11y.TEXT_RULES + 2)])
+        _text = a11y.readable(_many)
+        assert _text.count('  … 共 7 处') == a11y.TEXT_RULES and _text.endswith('… 另有 2 条规则')
+        assert a11y.readable(a11y.Scan(name='p', url='', tags=['wcag2a'], violations=[])) == \
+            '没有违反（axe-core {} wcag2a）'.format(a11y.AXE_VERSION)
+
