@@ -12,7 +12,7 @@ pip install 'intellipandora[ios]'
 
 ```shell
 npm install -g appium@4.0.0
-appium driver install xcuitest@13.1.1
+appium driver install xcuitest@13.5.0
 appium --address 127.0.0.1 --port 4723
 ```
 
