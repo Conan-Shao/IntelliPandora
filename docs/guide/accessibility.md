@@ -80,7 +80,9 @@ axe-core 只把它确定的问题报为违反。它判断不了的——比如�
 
 ## 没有查到的 iframe
 
-查之前要把 axe-core 放进每个 iframe。某个 iframe 放不进去（比如正在跳转），判定的实际值和报告里会写"iframe … 没有查到"，不会悄悄跳过。
+查之前要把 axe-core 放进每个 iframe，嵌套的、`srcdoc` 写在页面里的都算。某个 iframe 放不进去（比如正在跳转），判定的实际值和报告里会写"iframe … 没有查到"，不会悄悄跳过。
+
+**沙箱 iframe 查不了**：`sandbox` 属性里没有 `allow-same-origin` 的 iframe，来源是不透明的，axe-core 在里面读不了父页面，结果交不回来。这种 iframe 会写成"沙箱 iframe … 没有查到"。要查它的内容，单独打开它的地址再扫。
 
 ## 限制
 

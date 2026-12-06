@@ -194,9 +194,13 @@ RUN = '''async (_, options) => {
 
 
 
-def _origin(url: str) -> str:
-    _parts = urlsplit(url or '')
-    return '{}://{}'.format(_parts.scheme, _parts.netloc) if _parts.scheme in ('http', 'https') else ''
+SANDBOXED = ('沙箱 iframe {} 没有查到（sandbox 没有 allow-same-origin，来源不透明：'
+             'axe-core 在里面读不了父页面，结果交不回来）')
+
+
+def _frame_origin(target) -> str:
+    """The frame's own origin, as it says: an srcdoc iframe has its parent's, a sandboxed one 'null'."""
+    return target.locator('html').evaluate('() => window.origin', timeout=READ_TIMEOUT)
 
 
 def _put(target, source: str, origins: List[str]) -> None:
@@ -233,9 +237,25 @@ def scan(page, name: str = '', include: Optional[Sequence[str]] = None, exclude:
     _notes: List[str] = []
     try:
         _frames = list(page.frames) if frames else [page.main_frame]
-        _origins = sorted({_o for _o in (_origin(_f.url) for _f in _frames) if _o})
+        _origin_of = {}
+        for _frame in _frames[1:]:
+            try:
+                _origin_of[id(_frame)] = _frame_origin(_frame)
+            except Exception as exc:  # noqa: BLE001 -- that iframe is said as not checked
+                _notes.append('iframe {} 没有查到（{}）'.format(_frame.url or '(about:blank)',
+                                                            str(exc).splitlines()[0][:120]))
+        # asked of each frame, not parsed from its address: an srcdoc iframe shares its parent's origin
+        _origins = sorted({_o for _o in [_frame_origin(page.main_frame)] + list(_origin_of.values())
+                           if _o and _o != 'null'})
         _put(page, _source, _origins)
         for _frame in _frames[1:]:
+            if id(_frame) not in _origin_of:
+                continue
+            if _origin_of[id(_frame)] == 'null':
+                # sandboxed without allow-same-origin: axe-core in it reads the parent and is refused, and
+                # its answer, from origin "null", was dropped -- the frame skipped in silence (CR47)
+                _notes.append(SANDBOXED.format(_frame.url or 'about:srcdoc'))
+                continue
             try:
                 _put(_frame, _source, _origins)
             except Exception as exc:  # noqa: BLE001 -- that iframe is said as not checked
