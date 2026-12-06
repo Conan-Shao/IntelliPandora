@@ -333,6 +333,14 @@ UNSURE = '''<!doctype html><html lang="en"><head><title>Unsure</title></head><bo
 <p id="also" style="background-image:url(dots.png);color:#888">More text over a picture</p></main></body></html>'''
 
 
+MORE = '''<!doctype html><html lang="en"><head><title>More</title></head><body><main><h1>More</h1>
+<iframe id="nest" src="/framed.html" title="Order"></iframe>
+<iframe id="doc" title="Note" srcdoc="<html lang=en><title>n</title><main><img src=a.png id=inlinepic></main></html>"></iframe>
+<iframe id="box" title="Ad" sandbox="allow-scripts"
+  srcdoc="<html lang=en><title>a</title><main><input id=boxed></main></html>"></iframe>
+</main></body></html>'''
+
+
 @pytest.fixture(scope='module')
 def framed(site, tmp_path_factory):
     """A page with a same-origin iframe and a cross-origin one: two servers, two origins."""
@@ -340,7 +348,8 @@ def framed(site, tmp_path_factory):
     for _pages in ({'pay.html': PAY}, None):
         _root = tmp_path_factory.mktemp('a11y-frames')
         if _pages is None:
-            _pages = {'framed.html': FRAMED.format(other=_urls[0]), 'inner.html': INNER, 'unsure.html': UNSURE}
+            _pages = {'framed.html': FRAMED.format(other=_urls[0]), 'inner.html': INNER, 'unsure.html': UNSURE,
+                      'more.html': MORE}
         for _name, _html in _pages.items():
             (_root / _name).write_text(_html, encoding='utf-8')
 
@@ -415,4 +424,25 @@ class TestPhaseTwo:
                        violations=[a11y.Violation(rule='r', impact='serious', targets=['#a'])],
                        incomplete=[a11y.Violation(rule='c', impact='serious', targets=['#b'], why=['w'])])
         assert a11y.Scan.from_dict(_s.to_dict()) == _s
+
+
+class TestWhatCR47Found:
+    """docs/design/reviews/47-CR47.md"""
+
+    def test_nested_and_inline_iframes_are_reached(self, framed, tab):
+        tab.goto(framed + '/more.html')
+        tab.wait_for_load_state('load')
+        _rules = {_v.rule: _v.targets for _v in a11y.scan(tab).violations}
+        # three levels down, the last one cross-origin; and an srcdoc iframe, which shares its parent's origin
+        assert _rules['label'] == ['#nest >>> #cross >>> #card']
+        assert sorted(_rules['image-alt']) == ['#doc >>> #inlinepic', '#nest >>> #same >>> #pic']
+
+    def test_a_sandboxed_iframe_is_said_not_checked(self, framed, tab):
+        # its origin is opaque: axe-core in it is refused the parent, and it was skipped in silence
+        tab.goto(framed + '/more.html')
+        tab.wait_for_load_state('load')
+        _found = a11y.scan(tab)
+        assert '#box' not in ' '.join(_t for _v in _found.violations for _t in _v.targets)
+        assert _found.notes == [a11y.SANDBOXED.format('about:srcdoc')]
+        assert '沙箱 iframe about:srcdoc 没有查到' in _found.no_violations().expr
 
