@@ -109,3 +109,88 @@ def test_docker_and_kvm_need_the_privileged_runner(tmp_path, step):
 
 def test_a_comment_that_mentions_docker_is_not_using_it(tmp_path):
     assert flow(tmp_path, job(PLAIN, '# unlike the docker jobs, this one needs nothing\n- run: echo hi\n')) == []
+
+
+# -- the runner VM shuts itself down when idle (docs/dev/runner/) ---------------------------------------
+
+IDLE = REPO / 'docs' / 'dev' / 'runner' / 'idle-shutdown.sh'
+
+
+def idle_check(tmp_path, busy=False, uptime=7200, last_busy_ago=None):
+    """Run idle-shutdown.sh with pgrep and shutdown replaced; return what shutdown was asked."""
+    import subprocess
+    import time
+    _bin = tmp_path / 'bin'
+    _bin.mkdir(exist_ok=True)
+    (_bin / 'pgrep').write_text('#!/bin/sh\nexit {}\n'.format(0 if busy else 1), encoding='utf-8')
+    (_bin / 'shutdown').write_text('#!/bin/sh\necho "$@" > "{}"\n'.format(tmp_path / 'asked'), encoding='utf-8')
+    for _f in _bin.iterdir():
+        _f.chmod(0o755)
+    (tmp_path / 'uptime').write_text('{}.42 100.00\n'.format(uptime), encoding='utf-8')
+    _state = tmp_path / 'state' / 'last-busy'
+    if last_busy_ago is not None:
+        _state.parent.mkdir(exist_ok=True)
+        _state.write_text('', encoding='utf-8')
+        _then = time.time() - last_busy_ago
+        os.utime(_state, (_then, _then))
+    _env = dict(os.environ, PATH='{}:{}'.format(_bin, os.environ['PATH']), IDLE_MINUTES='30',
+                STATE=str(_state), UPTIME_FILE=str(tmp_path / 'uptime'))
+    _done = subprocess.run(['bash', str(IDLE)], env=_env, capture_output=True, text=True, timeout=30)
+    assert _done.returncode == 0, _done.stderr
+    _asked = tmp_path / 'asked'
+    return (_asked.read_text(encoding='utf-8').strip() if _asked.exists() else None), _state
+
+
+def test_idle_for_longer_than_the_limit_shuts_down(tmp_path):
+    assert idle_check(tmp_path, last_busy_ago=31 * 60)[0] == '-h now'
+
+
+def test_a_running_job_keeps_it_up_and_counts_as_busy(tmp_path):
+    import time
+    _asked, _state = idle_check(tmp_path, busy=True, last_busy_ago=3 * 3600)
+    assert _asked is None and time.time() - _state.stat().st_mtime < 60
+
+
+def test_recently_busy_stays_up(tmp_path):
+    assert idle_check(tmp_path, last_busy_ago=10 * 60)[0] is None
+
+
+def test_just_started_stays_up_for_the_queued_jobs(tmp_path):
+    # the state file is from before it was stopped: the VM has only been up for five minutes
+    assert idle_check(tmp_path, uptime=300, last_busy_ago=2 * 86400)[0] is None
+
+
+def test_the_first_check_starts_the_clock(tmp_path):
+    _asked, _state = idle_check(tmp_path)
+    assert _asked is None and _state.exists()
+
+
+def test_the_units_and_the_guide_agree():
+    _dir = REPO / 'docs' / 'dev' / 'runner'
+    assert 'ExecStart=/usr/local/sbin/ipandora-idle-shutdown' in (_dir / 'idle-shutdown.service').read_text(encoding='utf-8')
+    _guide = (REPO / 'docs' / 'dev' / 'self-hosted-runner.md').read_text(encoding='utf-8')
+    for _name in ('idle-shutdown.sh', 'idle-shutdown.service', 'idle-shutdown.timer', 'cleanup.sh',
+                  '/usr/local/sbin/ipandora-idle-shutdown'):
+        assert _name in _guide, _name
+
+
+def test_the_cleanup_removes_what_a_job_left(tmp_path):
+    import subprocess
+    _bin = tmp_path / 'bin'
+    _bin.mkdir()
+    _log = tmp_path / 'calls'
+    for _name in ('docker', 'kind', 'pkill'):
+        (_bin / _name).write_text('#!/bin/sh\necho "{} $@" >> "{}"\n[ "$1 $2" = "ps -aq" ] && echo abc123\nexit 0\n'.format(
+            _name, _log), encoding='utf-8')
+        (_bin / _name).chmod(0o755)
+    _temp = tmp_path / 'runner-temp'
+    (_temp / 'job').mkdir(parents=True)
+    (_temp / 'job' / 'left.txt').write_text('x', encoding='utf-8')
+    _env = dict(os.environ, PATH='{}:{}'.format(_bin, os.environ['PATH']), RUNNER_TEMP=str(_temp))
+    _done = subprocess.run(['bash', str(REPO / 'docs' / 'dev' / 'runner' / 'cleanup.sh')], env=_env,
+                           capture_output=True, text=True, timeout=30)
+    assert _done.returncode == 0, _done.stderr
+    _calls = _log.read_text(encoding='utf-8').splitlines()
+    assert 'kind delete clusters --all' in _calls and 'docker rm -f abc123' in _calls
+    assert 'pkill -f qemu-system' in _calls
+    assert _temp.is_dir() and list(_temp.iterdir()) == []

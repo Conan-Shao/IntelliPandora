@@ -1,0 +1,7 @@
+[Unit]
+Description=Shut the runner VM down when it has run no job for a while
+
+[Service]
+Type=oneshot
+Environment=IDLE_MINUTES=30
+ExecStart=/usr/local/sbin/ipandora-idle-shutdown
