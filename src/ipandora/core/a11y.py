@@ -95,6 +95,8 @@ class Violation:
     targets: List[str] = field(default_factory=list)
     """Each element that breaks the rule, as axe-core's selector for it."""
     html: List[str] = field(default_factory=list)
+    why: List[str] = field(default_factory=list)
+    """For a result axe-core could not decide: why, for each element (a background image under text)."""
 
     def shown(self) -> str:
         _where = '、'.join(self.targets[:3]) + ('…' if len(self.targets) > 3 else '')
@@ -111,12 +113,24 @@ class Scan:
     violations: List[Violation]
     engine: str = AXE_VERSION
     disabled: List[str] = field(default_factory=list)
+    frames: bool = True
+    """Whether the page's iframes were checked too (decision 28, phase 2)."""
+    incomplete: List[Violation] = field(default_factory=list)
+    """What axe-core could not decide and a person should look at: reported, never judged."""
+    notes: List[str] = field(default_factory=list)
+    """What was not checked: an iframe axe-core could not be put into."""
 
     @property
     def rules(self) -> str:
         """The rule set, as a claim names it: what was checked is part of the judgement."""
         _text = '{} {}'.format('axe-core ' + self.engine, ','.join(self.tags))
-        return _text + ('，关闭 {}'.format(','.join(sorted(self.disabled))) if self.disabled else '')
+        _text += '，关闭 {}'.format(','.join(sorted(self.disabled))) if self.disabled else ''
+        return _text + ('' if self.frames else '，不含 iframe')
+
+    def aside(self) -> str:
+        """What a judgement's expr adds and does not judge: results to look at, iframes not checked."""
+        _parts = ['另有 {} 条规则需要人看（不进判定，见报告）'.format(len(self.incomplete))] if self.incomplete else []
+        return ''.join('；' + _p for _p in _parts + self.notes)
 
     def at_least(self, impact: str) -> List[Violation]:
         _floor = IMPACTS.index(impact)
@@ -129,20 +143,24 @@ class Scan:
         _bad = self.at_least(impact)
         _claim = '{} 没有{}及以上的无障碍违反（{}）'.format(self.name, IMPACT_NAMES[impact], self.rules)
         return Check(name='无障碍：{}'.format(self.name), ok=not _bad, src=Source.A11Y, claim=_claim,
-                     expr=_described(_bad, len(self.violations)))
+                     expr=_described(_bad, len(self.violations)) + self.aside())
 
     def pairs(self) -> List[List[str]]:
         return sorted([_v.rule, _t] for _v in self.violations for _t in _v.targets)
 
     def to_dict(self) -> Dict[str, Any]:
         return {'name': self.name, 'url': self.url, 'tags': list(self.tags), 'engine': self.engine,
-                'disabled': list(self.disabled), 'violations': [vars(_v) for _v in self.violations]}
+                'disabled': list(self.disabled), 'frames': self.frames, 'notes': list(self.notes),
+                'violations': [vars(_v) for _v in self.violations],
+                'incomplete': [vars(_v) for _v in self.incomplete]}
 
     @classmethod
     def from_dict(cls, data: Dict[str, Any]) -> 'Scan':
         return cls(name=data['name'], url=data.get('url', ''), tags=list(data.get('tags') or ()),
                    engine=data.get('engine', ''), disabled=list(data.get('disabled') or ()),
-                   violations=[Violation(**_v) for _v in data.get('violations') or ()])
+                   frames=bool(data.get('frames', True)), notes=list(data.get('notes') or ()),
+                   violations=[Violation(**_v) for _v in data.get('violations') or ()],
+                   incomplete=[Violation(**_v) for _v in data.get('incomplete') or ()])
 
 
 def _described(bad: List[Violation], total: int) -> str:
@@ -168,17 +186,43 @@ def _default_name(url: str) -> str:
 
 RUN = '''async (_, options) => {
   const result = await window.axe.run(options.context || document, options.run);
-  return result.violations.map((v) => ({rule: v.id, impact: v.impact || '', help: v.help, url: v.helpUrl,
-    targets: v.nodes.map((n) => n.target), html: v.nodes.map((n) => (n.html || '').slice(0, 300))}));
+  const one = (v) => ({rule: v.id, impact: v.impact || '', help: v.help, url: v.helpUrl,
+    targets: v.nodes.map((n) => n.target), html: v.nodes.map((n) => (n.html || '').slice(0, 300)),
+    why: v.nodes.map((n) => ((n.any[0] || n.all[0] || n.none[0] || {}).message || '').slice(0, 300))});
+  return {violations: result.violations.map(one), incomplete: result.incomplete.map(one)};
 }'''
 
 
+
+def _origin(url: str) -> str:
+    _parts = urlsplit(url or '')
+    return '{}://{}'.format(_parts.scheme, _parts.netloc) if _parts.scheme in ('http', 'https') else ''
+
+
+def _put(target, source: str, origins: List[str]) -> None:
+    """
+    axe-core into one frame, once (a function body, not eval(): the page's CSP does not apply).
+    The copy in the top frame then talks to those in the iframes with postMessage, and from axe-core
+    4.2 only to its own origin: a cross-origin iframe answered nothing and was skipped in silence.
+    Allowed: the origins of this page's own frames, each given a copy here -- not every origin.
+    """
+    _html = target.locator('html')
+    _have = _html.evaluate('() => (window.axe && window.axe.version) || ""', timeout=READ_TIMEOUT)
+    _body = '' if _have == AXE_VERSION else source
+    _html.evaluate('(_, args) => {\n' + _body + '\n;window.axe.configure({allowedOrigins: args.origins}); '
+                   'return window.axe.version }', {'origins': origins}, timeout=READ_TIMEOUT)
+
+
 def scan(page, name: str = '', include: Optional[Sequence[str]] = None, exclude: Optional[Sequence[str]] = None,
-         tags: Sequence[str] = TAGS, disable: Sequence[str] = ()) -> Scan:
+         tags: Sequence[str] = TAGS, disable: Sequence[str] = (), frames: bool = True) -> Scan:
     """
     Check the page as it is now with axe-core: the rules of `tags` (WCAG 2.0 and 2.1, A and AA by
-    default), over the whole document or the parts `include` names, less those `exclude` names.
-    `disable` turns rules off by id; it is written into every claim, like the tags.
+    default), over the whole document or the parts `include` names, less those `exclude` names,
+    and inside its iframes unless `frames=False`. `disable` turns rules off by id. What was checked
+    -- the tags, the rules turned off, the iframes left out -- is written into every claim.
+
+    What axe-core could not decide (text over a background image, say) is kept as `incomplete`:
+    quoted in the report for a person to look at, never judged.
     """
     from ipandora.core import web
     if web._playwright(page) != 'Page':
@@ -186,18 +230,23 @@ def scan(page, name: str = '', include: Optional[Sequence[str]] = None, exclude:
     if not tags:
         raise ValueError('a11y: tags= names the rule sets to check, e.g. a11y.TAGS')
     _source = engine_source()
-    _html = page.locator('html')
+    _notes: List[str] = []
     try:
-        _have = _html.evaluate('() => (window.axe && window.axe.version) || ""', timeout=READ_TIMEOUT)
-        if _have != AXE_VERSION:
-            # a function body, not eval(): the page's Content-Security-Policy does not apply
-            _html.evaluate('() => {\n' + _source + '\n}', timeout=READ_TIMEOUT)
+        _frames = list(page.frames) if frames else [page.main_frame]
+        _origins = sorted({_o for _o in (_origin(_f.url) for _f in _frames) if _o})
+        _put(page, _source, _origins)
+        for _frame in _frames[1:]:
+            try:
+                _put(_frame, _source, _origins)
+            except Exception as exc:  # noqa: BLE001 -- that iframe is said as not checked
+                _notes.append('iframe {} 没有查到（{}）'.format(_frame.url or '(about:blank)',
+                                                            str(exc).splitlines()[0][:120]))
         _context = None
         if include or exclude:
             _context = {'include': [[_s] for _s in include or ['html']], 'exclude': [[_s] for _s in exclude or ()]}
-        _run = {'runOnly': {'type': 'tag', 'values': list(tags)}, 'resultTypes': ['violations'],
-                'rules': {_r: {'enabled': False} for _r in disable}}
-        _found = _html.evaluate(RUN, {'context': _context, 'run': _run}, timeout=READ_TIMEOUT)
+        _run = {'runOnly': {'type': 'tag', 'values': list(tags)}, 'resultTypes': ['violations', 'incomplete'],
+                'rules': {_r: {'enabled': False} for _r in disable}, 'iframes': bool(frames)}
+        _found = page.locator('html').evaluate(RUN, {'context': _context, 'run': _run}, timeout=READ_TIMEOUT)
     except Exception as exc:  # noqa: BLE001 -- said as a scan that could not run
         _first = str(exc).splitlines()[0][:200]
         if 'No elements found for include' in _first:
@@ -205,11 +254,15 @@ def scan(page, name: str = '', include: Optional[Sequence[str]] = None, exclude:
             raise A11yError('{} {} 在页面上一个元素也没有匹配到：选择器写错了，或者页面还没走到那一步'.format(
                 INCLUDE_MISSED, list(include or ()))) from exc
         raise A11yError('页面没有应答（{}）。常见原因是对话框开着'.format(_first)) from exc
+
+    def _results(items):
+        return [Violation(rule=_v['rule'], impact=_v['impact'], help=_v.get('help', ''), url=_v.get('url', ''),
+                          targets=[_target(_t) for _t in _v['targets']], html=list(_v.get('html') or ()),
+                          why=list(_v.get('why') or ()))
+                for _v in items or ()]
     _scan = Scan(name=name or _default_name(page.url), url=page.url, tags=list(tags), disabled=list(disable),
-                 violations=[Violation(rule=_v['rule'], impact=_v['impact'], help=_v.get('help', ''),
-                                       url=_v.get('url', ''), targets=[_target(_t) for _t in _v['targets']],
-                                       html=list(_v.get('html') or ()))
-                             for _v in _found or ()])
+                 frames=bool(frames), notes=_notes, violations=_results((_found or {}).get('violations')),
+                 incomplete=_results((_found or {}).get('incomplete')))
     _keep(_scan)
     return _scan
 
@@ -275,28 +328,39 @@ def _keep(found: Scan) -> None:
 def readable(found: Scan) -> str:
     """
     The scan as the report quotes it: each rule with its impact, what it asks, where to read how to
-    fix it, and the elements. The report travels without the run's files: a path to a JSON file on
-    the machine that ran it was all it showed (CR46).
+    fix it, and the elements; then what axe-core could not decide, with why, for a person to look
+    at. The report travels without the run's files: a path to a JSON file on the machine that ran
+    it was all it showed (CR46).
     """
-    if not found.violations:
-        return '没有违反（{}）'.format(found.rules)
-    _order = sorted(found.violations,
-                    key=lambda _v: (-IMPACTS.index(_v.impact) if _v.impact in IMPACTS else 0, _v.rule))
-    _lines = ['{}，{} 条规则违反'.format(found.rules, len(found.violations))]
+    _lines = ['{}，{}'.format(found.rules, '{} 条规则违反'.format(len(found.violations)) if found.violations
+                              else '没有违反')]
+    _lines += ['（{}）'.format(_n) for _n in found.notes]
+    _lines += _listed(found.violations)
+    if found.incomplete:
+        _lines += ['', '需要人看（axe-core 判断不了，不进判定）：{} 条规则'.format(len(found.incomplete))]
+        _lines += _listed(found.incomplete)
+    return '\n'.join(_lines)
+
+
+def _listed(results: List[Violation]) -> List[str]:
+    _order = sorted(results, key=lambda _v: (-IMPACTS.index(_v.impact) if _v.impact in IMPACTS else 0, _v.rule))
+    _lines: List[str] = []
     for _v in _order[:TEXT_RULES]:
         _lines.append('')
-        _lines.append('[{}] {}：{}'.format(IMPACT_NAMES.get(_v.impact, _v.impact), _v.rule, _v.help))
+        _lines.append('[{}] {}：{}'.format(IMPACT_NAMES.get(_v.impact, _v.impact or '—'), _v.rule, _v.help))
         if _v.url:
             _lines.append('  修法：{}'.format(_v.url))
         for _i, _target in enumerate(_v.targets[:TEXT_TARGETS]):
             _snippet = ' '.join((_v.html[_i] if _i < len(_v.html) else '').split())[:160]
             _lines.append('  {}  {}'.format(_target, _snippet).rstrip())
+            if _i < len(_v.why) and _v.why[_i]:
+                _lines.append('    {}'.format(_v.why[_i]))
         if len(_v.targets) > TEXT_TARGETS:
             _lines.append('  … 共 {} 处'.format(len(_v.targets)))
     if len(_order) > TEXT_RULES:
         _lines.append('')
         _lines.append('… 另有 {} 条规则'.format(len(_order) - TEXT_RULES))
-    return '\n'.join(_lines)
+    return _lines
 
 
 def no_new_violations(found: Scan, path: str = '') -> Check:
@@ -329,6 +393,7 @@ def no_new_violations(found: Scan, path: str = '') -> Check:
     if _gone:
         _parts.append('已修好 {} 处'.format(len(_gone)))
     _expr = '{} 处违反，基准 {} 处{}'.format(len(_now), len(_old), '；' + '；'.join(_parts) if _parts else '，没有变化')
+    _expr += found.aside()
     return Check(name='无障碍：{}'.format(found.name), ok=not _new, src=Source.A11Y, claim=_claim, expr=_expr)
 
 
