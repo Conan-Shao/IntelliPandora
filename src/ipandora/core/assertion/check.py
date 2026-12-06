@@ -38,6 +38,8 @@ class Source:
     """What it looks like: a screenshot against its golden image."""
     PERF = 'perf'
     """How fast and how light: an App's launch time, frames, CPU, memory (core/perf.py)."""
+    A11Y = 'a11y'
+    """Whether people using assistive technology can use it: a page checked with axe-core (core/a11y.py)."""
 
 
 class Kind:

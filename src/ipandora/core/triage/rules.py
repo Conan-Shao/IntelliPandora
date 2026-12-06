@@ -104,6 +104,7 @@ INJECTED_MARKER = 'ipandora: during injected fault'               # core/faults.
 STACK_MARKER = 'ipandora: environment did not start'           # core/stack.py
 PERF_UNSTABLE_MARKER = '测量不稳定'                                 # core/perf.py
 PERF_FAILED_MARKER = '性能采集失败'                                 # core/perf.py
+A11Y_FAILED_MARKER = '无障碍检查失败'                               # core/a11y.py
 PERF_BROWSER_MARKER = '浏览器'                                       # core/perf_web.py, after the marker
 PERF_LOAD_MARKER = '浏览器加载超时'                                  # core/perf_web.py: a load past the time limit
 PERF_THROTTLED = '限速 '                                            # ... while throttled, said in the message
@@ -223,6 +224,19 @@ def classify(nodeid: str, outcome: str, message: str, locator_failures=None, fau
                         '性能没有测成（{}）：设备上的命令没有给出应有的输出。也可能是用例给的 Activity 或包名不对'.format(
                             _what[:200]))
 
+    if A11Y_FAILED_MARKER in _message and outcome != 'skipped':
+        # axe-core could not run on the page: nothing about the page's accessibility was learnt
+        _first = next((_l for _l in _message.splitlines() if A11Y_FAILED_MARKER in _l), '')
+        _what = _first.split(A11Y_FAILED_MARKER, 1)[1].lstrip('：: ')[:240]
+        if _what.startswith('include= 的选择器'):
+            return _finding(Category.HARNESS, Confidence.MEDIUM,
+                            '无障碍检查没有运行（{}）：用例的问题。页面确实没有这一块的话，那是产品的问题'.format(_what))
+        if '不是准入的 axe-core' in _what or '读不到随包分发的 axe-core' in _what:
+            return _finding(Category.ENVIRONMENT, Confidence.HIGH,
+                            '无障碍检查没有运行（{}）：框架安装里的 axe-core 不对，重装框架'.format(_what))
+        return _finding(Category.ENVIRONMENT, Confidence.MEDIUM,
+                        '无障碍检查没有运行（{}）：页面没有应答，什么都没有查到'.format(_what))
+
     _failed_checks = list(CHECK_LINE.finditer(_message))
     # pytest.raises that caught nothing names the type it waited for: a judgement that
     # failed, not that error being raised -- `DID NOT RAISE <class '...ConnectionError'>`
@@ -318,6 +332,12 @@ def classify(nodeid: str, outcome: str, message: str, locator_failures=None, fau
                             '不成立的判定全是 schema 判定：响应不再符合声明的契约', _sources)
         if set(_sources) == {'perf'}:
             return _finding(*_perf_finding(_message, perf), sources=_sources)
+        if set(_sources) == {'a11y'}:
+            # the rules are deterministic and axe-core reports only what it is sure of as a violation
+            # ("needs review" is left out): the page is what breaks them, not the case
+            return _finding(Category.DEFECT, Confidence.HIGH,
+                            '无障碍判定不成立：页面违反了 axe-core 的无障碍规则（判定里列出了规则和元素，'
+                            '每条规则的说明链接在产物里）', _sources)
         _lines = list(CHECK_LINE.finditer(_message))
         _unread = [UNREADABLE.match((_m.group('expr') or '').strip()) for _m in _lines]
         if _unread and all(_unread):

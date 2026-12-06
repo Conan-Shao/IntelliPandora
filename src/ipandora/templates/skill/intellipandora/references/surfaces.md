@@ -122,6 +122,22 @@ def test_paying_publishes_the_event(brokers):
     paid.close()
 ```
 
+## 无障碍
+
+```python
+from ipandora.core import a11y
+from ipandora.core.assertion import assert_all
+
+
+def test_checkout_is_accessible(page):
+    page.goto('https://shop.example/checkout')
+    found = a11y.scan(page)                              # 页面现在的样子：先走到要查的状态
+    assert_all(found.no_violations('serious'), a11y.no_new_violations(found))
+```
+
+- 不成立时归为产品缺陷：修页面，不改用例。规则集和关掉的规则（`disable=`）在判定文字里，不要为了让判定通过去关规则或降低程度。
+- `no_new_violations` 和 `conf/a11y_baseline.json` 比，基准由人接受（`--update-baseline`）。
+
 ## App 与页面性能
 
 ```python
