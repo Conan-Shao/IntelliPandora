@@ -50,6 +50,8 @@ REQUIRED = (
     'ipandora/templates/project/_github/workflows/tests.yml.tmpl',
     'ipandora/templates/full/pytest.ini.tmpl',          # ipandora init --layout full
     'ipandora/templates/full/apis/orders.py.tmpl',
+    'ipandora/conf/static/vendor/axe-core/axe.min.js',   # a11y.scan() (decision 28)
+    'ipandora/conf/static/vendor/axe-core/LICENSE',      # MPL-2.0: the licence travels with the file
 )
 
 # Key material must never be packaged, whatever a stale checkout holds.

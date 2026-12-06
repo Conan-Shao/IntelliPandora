@@ -19,7 +19,7 @@ IntelliPandora records every judgement and compares it with a baseline committed
 Every outward entry of a product, with the same judgements, evidence and gates:
 
 - **Interfaces**: HTTP, gRPC, Kafka, and the layer scripts and agents call -- command-line tools and MCP servers. An MCP server's whole surface, or a command-line tool's options and subcommands, can be kept as a contract baseline: a change that breaks callers fails the judgement.
-- **User interfaces**: Web (Playwright), Android (uiautomator2), iOS (Appium XCUITest), including H5 inside an app and websites in the phone's browser; screenshot comparison; app performance (launch, frames, CPU, memory); web performance (Core Web Vitals, optionally on a throttled CPU and network).
+- **User interfaces**: Web (Playwright), Android (uiautomator2), iOS (Appium XCUITest), including H5 inside an app and websites in the phone's browser; screenshot comparison; app performance (launch, frames, CPU, memory); web performance (Core Web Vitals, optionally on a throttled CPU and network); accessibility checks (WCAG rules, with axe-core).
 - **AI agents themselves**: success rate over repeated trials, tool calls, safety probes, regression gates.
 
 For distributed systems there are consistency checks, fault injection, service orchestration with docker compose, and cross-service traces.
