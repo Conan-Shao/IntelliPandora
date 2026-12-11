@@ -87,7 +87,7 @@ def saturation(runs: Sequence[EvalRun], threshold: float = THRESHOLD, last: int 
             _same.append(_r)
         _runs = list(reversed(_same))
     _recent = _runs[-last:]
-    _rates = [_r.summary()['success_rate'] for _r in _recent]
+    _rates = [_r.summary(pass_intervals=False)['success_rate'] for _r in _recent]
     _saturated = len(_recent) >= last and all(_x is not None and _x >= threshold for _x in _rates)
     _tasks = None
     for _r in _recent:

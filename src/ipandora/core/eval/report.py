@@ -32,7 +32,7 @@ def _pct(value) -> str:
 
 def verdict(run: EvalRun, comparison: Optional[Dict[str, Any]]) -> Dict[str, Any]:
     """The first line. A fixed template over the numbers -- no model writes it."""
-    _s = run.summary()
+    _s = run.summary(pass_intervals=False)
     _rate = _pct(_s['success_rate'])
     if not comparison:
         return {'status': 'first', 'label': VERDICT_LABEL['first'],
@@ -81,7 +81,7 @@ def context(run: EvalRun, comparison: Optional[Dict[str, Any]] = None,
     else:
         for _tag, _values in sorted(run.tag_values().items()):
             for _value in _values:
-                _sub = run.summary(set(run.task_ids(**{_tag: _value})))
+                _sub = run.summary(set(run.task_ids(**{_tag: _value})), pass_intervals=False)
                 _rows.append({'tag': _tag, 'value': _value, 'tasks': _sub['tasks'],
                               'now_rate': _sub['success_rate'], 'interval': _sub['interval']})
     _failed = [_t for _t in run.trials if _t.success is False or _t.status != 'graded']

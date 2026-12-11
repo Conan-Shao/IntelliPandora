@@ -250,7 +250,13 @@ class EvalRun:
 
     # -- numbers --------------------------------------------------------------
 
-    def summary(self, task_ids=None) -> Dict[str, Any]:
+    def summary(self, task_ids=None, pass_intervals: bool = True) -> Dict[str, Any]:
+        """
+        The run's numbers, or those of `task_ids` only. pass_intervals=False
+        leaves out the intervals of pass@k and pass^k (None): two more
+        resamplings that a caller after the success rate alone -- a row per
+        tag, the verdict's sentence -- does not need.
+        """
         _trials = [_t for _t in self.trials if task_ids is None or _t.task_id in task_ids]
         _decided = [_t for _t in _trials if _t.success is not None]
         _ok = sum(1 for _t in _decided if _t.success)
@@ -259,7 +265,7 @@ class EvalRun:
         # tasks: trials of one task are not independent (stats.task_mean)
         _rate, _lo, _hi = stats.task_mean(_by_task)
         _k = self.manifest.trials or 1
-        _pass = stats.pass_k(_by_task, _k)
+        _pass = stats.pass_k(_by_task, _k, intervals=pass_intervals)
         # every graded trial that has a score, not only those with a success
         # verdict: a trial judged only by optional checks has a score and no
         # success, and was left out of the mean

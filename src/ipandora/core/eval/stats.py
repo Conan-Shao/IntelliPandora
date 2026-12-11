@@ -91,7 +91,7 @@ def pass_hat_k(n: int, c: int, k: int) -> Optional[float]:
 
 
 def pass_k(outcomes: Dict[str, List[float]], k: int, resamples: int = 2000, seed: int = 0,
-           level: float = 0.95) -> Dict[str, object]:
+           level: float = 0.95, intervals: bool = True) -> Dict[str, object]:
     """
     pass@k and pass^k over tasks, each with its interval.
 
@@ -115,7 +115,7 @@ def pass_k(outcomes: Dict[str, List[float]], k: int, resamples: int = 2000, seed
     of them can honestly be. Simulated (docs/design/decisions/29 §3.2), the
     interval covers the true value about 95% of the time from 50 tasks on,
     about 87-90% at 20 and 85% at 10: few tasks make it too narrow, as they
-    do the success rate's.
+    do the success rate's. intervals=False gives the estimates alone.
     """
     _counted = {_t: _v for _t, _v in outcomes.items() if _v and len(_v) >= k}
     _out = {'k': k, 'tasks': len(_counted), 'short_of_k': sum(1 for _v in outcomes.values() if _v) - len(_counted)}
@@ -124,6 +124,9 @@ def pass_k(outcomes: Dict[str, List[float]], k: int, resamples: int = 2000, seed
         return _out
     for _key, _estimate in (('pass_at_k', pass_at_k), ('pass_hat_k', pass_hat_k)):
         _values = [_estimate(len(_counted[_t]), int(sum(_counted[_t])), k) for _t in _counted]
+        if not intervals:
+            _out[_key] = sum(_values) / len(_values)
+            continue
         _mean, _lo, _hi = paired_bootstrap(_values, resamples=resamples, seed=seed, level=level)
         if len(set(_values)) == 1:
             _lo, _hi = wilson(sum(_values), len(_values), z=NormalDist().inv_cdf((1 + level) / 2))
