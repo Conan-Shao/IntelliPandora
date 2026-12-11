@@ -102,16 +102,15 @@ def main(rows: List[Dict[str, Any]], k: Optional[int] = None) -> List[Dict[str, 
         _by = outcomes(rows, _c)
         _rate_, _lo, _hi = stats.task_mean(_by)
         _k = k or (min(len(_v) for _v in _by.values()) if _by else None)
-        _at = [stats.pass_at_k(len(_v), int(sum(_v)), _k) for _v in _by.values()] if _k else []
-        _hat = [stats.pass_hat_k(len(_v), int(sum(_v)), _k) for _v in _by.values()] if _k else []
+        _pass = stats.pass_k(_by, _k) if _k else {}
         _infra = sum(1 for _r in _mine if not isinstance(_r.get('success'), bool))
         _models = sorted({str(_r.get('model') or '') for _r in _mine} - {''})
         _out.append({'config': _c, 'model': ', '.join(_models), 'tasks': len(_by), 'runs': len(_mine),
                      'decided': sum(len(_v) for _v in _by.values()), 'success_rate': _rate_,
                      'low': _lo, 'high': _hi, 'k': _k,
-                     'pass_at_k': _mean([_x for _x in _at if _x is not None]),
-                     'pass_hat_k': _mean([_x for _x in _hat if _x is not None]),
-                     'short_of_k': sum(1 for _x in _at if _x is None),
+                     'pass_at_k': _pass.get('pass_at_k'), 'pass_at_k_interval': _pass.get('pass_at_k_interval'),
+                     'pass_hat_k': _pass.get('pass_hat_k'), 'pass_hat_k_interval': _pass.get('pass_hat_k_interval'),
+                     'short_of_k': _pass.get('short_of_k', 0),
                      'no_verdict': _infra,
                      'infra_retries': sum(int(_r.get('infra_retries') or 0) for _r in _mine)})
     return _out
@@ -220,13 +219,22 @@ def _table(head: List[str], body: List[List[str]]) -> str:
                      + ['| ' + ' | '.join(_cell(_x) for _x in _r) + ' |' for _r in body])
 
 
+def _with_interval(value: Optional[float], interval) -> str:
+    if value is None or not interval:
+        return _pct(value)
+    return '{}（{} – {}）'.format(_pct(value), _pct(interval[0]), _pct(interval[1]))
+
+
 def markdown(result: Dict[str, Any]) -> str:
     _parts = ['## 主表\n', _table(
         ['配置', '模型', '题', '运行', '成功率', '95% 区间', 'k', 'pass@k', 'pass^k', '没有结论'],
         [[_r['config'], _r['model'] or '—', str(_r['tasks']), str(_r['runs']), _pct(_r['success_rate']),
-          '{} – {}'.format(_pct(_r['low']), _pct(_r['high'])), str(_r['k'] or '—'), _pct(_r['pass_at_k']),
-          _pct(_r['pass_hat_k']), str(_r['no_verdict'])] for _r in result['main']])]
+          '{} – {}'.format(_pct(_r['low']), _pct(_r['high'])), str(_r['k'] or '—'),
+          _with_interval(_r['pass_at_k'], _r.get('pass_at_k_interval')),
+          _with_interval(_r['pass_hat_k'], _r.get('pass_hat_k_interval')), str(_r['no_verdict'])]
+         for _r in result['main']])]
     _parts.append('\n成功率先算每题的成功比例再对题取平均；区间按题重采样（题和每题的运行都重新抽样）。'
+                  'pass@k、pass^k 先按每题的无偏估计算，再对题取平均，括号里是 95% 区间（按题重采样）。'
                   '基础设施出错、没有结论的运行不计入成功率。')
     if any(_r['short_of_k'] for _r in result['main']):
         _parts.append('运行次数少于 k 的题不计入 pass@k、pass^k：' + '，'.join(

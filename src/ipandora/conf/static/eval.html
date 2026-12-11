@@ -87,8 +87,10 @@
   <div class="tile">
     <span class="k">稳定性 · pass^{{ s.k }}</span>
     <span class="v"><b>{{ pct(s.pass_hat_k) }}</b></span>
-    <span class="d">{{ s.tasks_all_k }} / {{ s.tasks }} 题 {{ s.k }} 次全过</span>
-    <span class="s">pass@{{ s.k }} {{ pct(s.pass_at_k) }}</span>
+    <span class="d">{{ s.tasks_all_k }} / {{ s.tasks }} 题 {{ s.k }} 次全过
+      {%- if s.pass_hat_k_interval %} · 95% 区间 {{ pct(s.pass_hat_k_interval[0]) }} – {{ pct(s.pass_hat_k_interval[1]) }}{% endif %}</span>
+    <span class="s">pass@{{ s.k }} {{ pct(s.pass_at_k) }}
+      {%- if s.pass_at_k_interval %}（{{ pct(s.pass_at_k_interval[0]) }} – {{ pct(s.pass_at_k_interval[1]) }}）{% endif %}</span>
   </div>
   <div class="tile">
     <span class="k">平均分 · 含部分分</span>

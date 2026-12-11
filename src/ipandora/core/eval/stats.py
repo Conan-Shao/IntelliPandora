@@ -12,6 +12,7 @@ trials always give the same numbers. See docs/design/decisions/13 §6.
     wilson(k, n)        95% interval for a success rate
     pass_at_k(n, c, k)  chance that at least one of k tries succeeds
     pass_hat_k(n, c, k) chance that all k tries succeed (tau-bench's pass^k)
+    pass_k(outcomes, k) both, averaged over tasks, with their intervals
     compare(...)        paired comparison of two runs over the same tasks
 
 Two versions are compared task by task, because each task is its own
@@ -34,6 +35,7 @@ import math
 import random
 import struct
 import warnings
+from statistics import NormalDist
 from typing import Dict, List, Optional, Sequence, Tuple
 
 try:
@@ -86,6 +88,47 @@ def pass_hat_k(n: int, c: int, k: int) -> Optional[float]:
     if k <= 0 or k > n:
         return None
     return math.comb(c, k) / math.comb(n, k)
+
+
+def pass_k(outcomes: Dict[str, List[float]], k: int, resamples: int = 2000, seed: int = 0,
+           level: float = 0.95) -> Dict[str, object]:
+    """
+    pass@k and pass^k over tasks, each with its interval.
+
+    Each task's estimate is the unbiased one (pass_at_k, pass_hat_k) from its
+    n decided trials and c successes; the result is their mean over tasks, as
+    the success rate is. A task with fewer than k trials has no estimate: it
+    is left out of both and counted in `short_of_k`.
+
+    The interval resamples tasks only (paired_bootstrap over the per-task
+    estimates). That is enough: each estimate is unbiased, so the spread of
+    the estimates across tasks already holds each task's own trial noise --
+    resampling the first stage of a two-stage sample covers both. Resampling
+    the trials too would bias it: the estimator applied to resampled trials
+    has the mean p^k, not the task's estimate.
+
+    When every task's estimate is the same -- every task passed all its
+    trials, say -- resampling them gives that value every time, an interval of
+    zero width that claims certainty from 15 tasks. Then the interval is
+    Wilson's over the tasks, the estimates' sum as successes out of the task
+    count: estimates lie in [0, 1], so this is the widest a mean of that many
+    of them can honestly be. Simulated (docs/design/decisions/29 §3.2), the
+    interval covers the true value about 95% of the time from 50 tasks on,
+    about 87-90% at 20 and 85% at 10: few tasks make it too narrow, as they
+    do the success rate's.
+    """
+    _counted = {_t: _v for _t, _v in outcomes.items() if _v and len(_v) >= k}
+    _out = {'k': k, 'tasks': len(_counted), 'short_of_k': sum(1 for _v in outcomes.values() if _v) - len(_counted)}
+    _out.update(dict.fromkeys(('pass_at_k', 'pass_at_k_interval', 'pass_hat_k', 'pass_hat_k_interval')))
+    if not _counted or k <= 0:
+        return _out
+    for _key, _estimate in (('pass_at_k', pass_at_k), ('pass_hat_k', pass_hat_k)):
+        _values = [_estimate(len(_counted[_t]), int(sum(_counted[_t])), k) for _t in _counted]
+        _mean, _lo, _hi = paired_bootstrap(_values, resamples=resamples, seed=seed, level=level)
+        if len(set(_values)) == 1:
+            _lo, _hi = wilson(sum(_values), len(_values), z=NormalDist().inv_cdf((1 + level) / 2))
+        _out[_key], _out[_key + '_interval'] = _mean, [_lo, _hi]
+    return _out
 
 
 def mcnemar_exact(b: int, c: int) -> float:
@@ -308,7 +351,7 @@ def measure_noise(runs: List[Dict[str, List[float]]]) -> Dict[str, object]:
 
 
 def pairwise(runs: Dict[str, Dict[str, List[float]]], noise: float = 0.0, resamples: int = 2000,
-             seed: int = 0, level: float = 0.95) -> List[Dict[str, object]]:
+             seed: int = 0, level: float = 0.95, continuous: bool = False) -> List[Dict[str, object]]:
     """
     Every pair of configurations, compared on the tasks both ran: the paired
     difference in success rate (b - a), its interval, and a verdict. An
@@ -320,12 +363,14 @@ def pairwise(runs: Dict[str, Dict[str, List[float]]], noise: float = 0.0, resamp
     _names = list(runs)
     _pairs = [(_a, _b) for _i, _a in enumerate(_names) for _b in _names[_i + 1:]]
     _level = 1 - (1 - level) / max(1, len(_pairs))
-    return [dict(compare(runs[_a], runs[_b], noise=noise, resamples=resamples, seed=seed, level=_level),
+    return [dict(compare(runs[_a], runs[_b], noise=noise, resamples=resamples, seed=seed, level=_level,
+                         continuous=continuous),
                  a=_a, b=_b) for _a, _b in _pairs]
 
 
 def compare(base: Dict[str, List[float]], now: Dict[str, List[float]], noise: float = 0.0,
-            resamples: int = 2000, seed: int = 0, level: float = 0.95) -> Dict[str, object]:
+            resamples: int = 2000, seed: int = 0, level: float = 0.95,
+            continuous: bool = False) -> Dict[str, object]:
     """
     Compare two runs task by task.
 
@@ -336,6 +381,12 @@ def compare(base: Dict[str, List[float]], now: Dict[str, List[float]], noise: fl
     :param level:     the confidence level. Comparisons made many at a time --
                       one per tag value -- pass a stricter one (Bonferroni),
                       or one of them is called worse by chance alone.
+    :param continuous: the values are scores (a partial score, a mutation
+                      score), not successes. One trial per task whose scores
+                      all happen to be 0 or 1 is then still compared as
+                      scores, by the bootstrap, not as successes by McNemar's
+                      test: which test runs does not depend on the values a
+                      run happened to get.
 
     Returns the verdict, the mean difference in success rate and its interval,
     how many tasks got better, worse or stayed, and the test used.
@@ -355,7 +406,7 @@ def compare(base: Dict[str, List[float]], now: Dict[str, List[float]], noise: fl
                      'test': 'none', 'p': 1.0})
         return _out
 
-    _binary = all(len(base[_t]) == 1 and len(now[_t]) == 1
+    _binary = not continuous and all(len(base[_t]) == 1 and len(now[_t]) == 1
                   and base[_t][0] in (0.0, 1.0) and now[_t][0] in (0.0, 1.0) for _t in _rate)
     if _binary:
         _mean, _lo, _hi = paired_bootstrap(_diffs, resamples=resamples, seed=seed, level=level)

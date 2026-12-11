@@ -144,9 +144,11 @@ class Command(CommandBase):
         print('')
         print('  {}：{}'.format(_verdict['label'], _verdict['sentence']))
         if _s['interval']:
-            print('  成功率 {}（95% 区间 {} – {}）· pass^{} {} · {} 次试验 · {} 次基础设施问题'.format(
+            _hat = _s.get('pass_hat_k_interval')
+            print('  成功率 {}（95% 区间 {} – {}）· pass^{} {}{} · {} 次试验 · {} 次基础设施问题'.format(
                 report._pct(_s['success_rate']), report._pct(_s['interval'][0]),
                 report._pct(_s['interval'][1]), _s['k'], report._pct(_s['pass_hat_k']),
+                '（{} – {}）'.format(report._pct(_hat[0]), report._pct(_hat[1])) if _hat else '',
                 _s['trials'], _s['infra']))
         if _s.get('infra_attempts'):
             print('  基础设施错误率 {}（{} 次尝试里 {} 次；{} 次试验重试过）'.format(
