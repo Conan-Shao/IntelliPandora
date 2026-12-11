@@ -460,6 +460,16 @@ ipandora eval agreement samples.jsonl                                        # �
 
 把 `human` 一栏填上 `true` / `false` / `null`。看 kappa，不只看一致率：一个永远说"是"的评委，在九成是"是"的样本上一致率有 90%，kappa 是 0。加 `--all-checks` 导出确定性判定，让两个人各自标，可以检查一道题有没有歧义。
 
+**每个评委分开算**：导出的每一行带着判定的 `claim`（评委、版本、模型、维度和维度的版本），`eval agreement` 按它分组，每组一个一致率和 kappa，不会把一个好评委和一个差评委混成一个看起来还行的数（`--by ""` 合在一起算，`--by 列名` 按别的列分）。每个 kappa 带 95% 区间（按行重采样）：50 行标注的 kappa 上下能差 0.2，只看点估计，运气好的评委会通过，运气差的会被拦下。
+
+**门禁**：
+
+```shell
+ipandora eval agreement samples.jsonl --min-kappa 0.6 --min-n 50     # 任何一组不达标，退出码为 1
+```
+
+任何一组双方都给了结论的行少于 `--min-n`，或 kappa 低于 `--min-kappa`，就列出是哪个评委、差在哪里，退出码为 1。把标注文件提交进仓库，在 CI 里跑这一行：改了评委的提示、换了模型、改了评分标准，claim 跟着变，旧的标注对不上新的评委，就要重新标注，否则门禁不过。阈值由使用方定，框架不规定。
+
 ## 模型评委（rubric）
 
 确定性规则判不了的维度（"测试测的是不是 issue 说的问题""解释是否清楚"）交给模型评委：`ipandora.ai.judge.Judge`（需要 `ai` 安装组）。spec 里给出 `JUDGE`，标准评分器就按数据集的 `expected.rubric` 逐个维度去问：
@@ -489,6 +499,6 @@ expected:
   ipandora eval agreement samples.jsonl --a judge_label --categorical     # 多档的 Cohen kappa
   ```
 
-  例如使用方的规则是 kappa ≥ 0.6 才把评委结果写进结论。评委、模型、提示版本、评分标准版本任何一个变了，都要重新校准：它们都写在判定的 claim 里（`judge 维度 v1 by judge v1 (claude)`）。
+  例如使用方的规则是 kappa ≥ 0.6 才把评委结果写进结论，就在 CI 里加 `--min-kappa 0.6`（见[人工标注](#人工标注)）。评委、模型、提示版本、评分标准版本任何一个变了，都要重新校准：它们都写在判定的 claim 里（`judge 维度 v1 by judge v1 (claude)`）。
 
 完整的例子在 `examples/eval/`：`ipandora eval run examples/eval/spec.py -k 5`。
