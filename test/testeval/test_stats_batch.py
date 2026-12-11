@@ -31,6 +31,12 @@ def _bits(value):
     return value
 
 
+@pytest.fixture(autouse=True)
+def _probed():
+    """The once-per-process probe runs before any test spies on batch.py, so its calls are not counted."""
+    assert stats._agrees()
+
+
 def _both(monkeypatch, call):
     """call() with the batched path and with the pure-Python one."""
     monkeypatch.setattr(stats, 'BATCH', True)
@@ -228,3 +234,68 @@ class TestFaster:
         monkeypatch.setattr(stats, 'BATCH', False)
         _slow = min(_time() for _ in range(3))
         assert _fast < _slow
+
+
+class TestProbe:
+    """
+    The batched path is used only once it has reproduced the pure one on this
+    Python (CR49): a later Python that changes sum() or random would otherwise
+    make the numbers depend on whether numpy is installed.
+    """
+
+    def test_it_agrees_on_this_python(self):
+        assert stats._probe()
+
+    @pytest.mark.parametrize('broken', [
+        ('COMPENSATED', lambda v: not v),          # sum() added the other way
+    ])
+    def test_a_python_it_does_not_reproduce_gets_the_pure_path(self, monkeypatch, broken):
+        _name, _change = broken
+        monkeypatch.setattr(batch, _name, _change(getattr(batch, _name)))
+        monkeypatch.setattr(stats, '_AGREES', None)
+        # cancelling scores: the broken batch.py gives other numbers on them
+        _out = {'a': [1e16, 1.0, -1e16], 'b': [0.1, 0.2, 0.7], 'c': [0.3, 1e16, -1e16]}
+        _broken = stats._tables([_out[_t] for _t in sorted(_out)])
+        _broken = batch.task_mean([_out[_t] for _t in sorted(_out)], _broken, 200, 0)
+        with pytest.warns(RuntimeWarning, match='computed without numpy'):
+            _got = stats.task_mean(_out, resamples=200)
+        assert stats._AGREES is False
+        monkeypatch.setattr(stats, 'BATCH', False)
+        _pure = stats.task_mean(_out, resamples=200)
+        assert _bits(_got) == _bits(_pure)
+        assert _bits(_broken) != _bits(stats._task_mean([_out[_t] for _t in sorted(_out)], 200, 0))
+
+    def test_a_wrong_random_stream_is_caught_too(self, monkeypatch):
+        _real = batch.Stream.uniform
+
+        def _shifted(self, count):
+            _u = _real(self, count + 1)
+            return _u[1:]
+        monkeypatch.setattr(batch.Stream, 'uniform', _shifted)
+        assert not stats._probe()
+
+    def test_a_wrong_choice_is_caught_too(self, monkeypatch):
+        # rng.choice drawn from the wrong bits: only paired_bootstrap uses it
+        _real = batch.Stream.below
+
+        def _skipped(self, n, count):
+            return _real(self, n, count + 1)[1:]
+        monkeypatch.setattr(batch.Stream, 'below', _skipped)
+        assert not stats._probe()
+
+    def test_it_runs_once_per_process(self, monkeypatch):
+        _runs = []
+        monkeypatch.setattr(stats, '_AGREES', None)
+        monkeypatch.setattr(stats, '_probe', lambda: _runs.append(1) or True)
+        for _ in range(3):
+            stats.paired_bootstrap([0.1, 0.2], resamples=5)
+        assert _runs == [1]
+
+    def test_the_pure_path_builds_no_batch_tables(self, monkeypatch):
+        # without the batched path the binomial tables are built once, by the sampler
+        monkeypatch.setattr(stats, 'BATCH', False)
+        _built = []
+        _real = stats._cdf
+        monkeypatch.setattr(stats, '_cdf', lambda o: _built.append(1) or _real(o))
+        stats.task_mean({'a': [1.0, 0.0], 'b': [1.0]}, resamples=5)
+        assert len(_built) == 2

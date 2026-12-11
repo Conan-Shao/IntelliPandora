@@ -32,6 +32,8 @@ differ in the last bit, because 3.12's sum() of floats compensates.
 import bisect
 import math
 import random
+import struct
+import warnings
 from typing import Dict, List, Optional, Sequence, Tuple
 
 try:
@@ -43,6 +45,9 @@ except ModuleNotFoundError as exc:  # numpy is the `stats` extra
 
 BATCH = True
 """Resample in batches when numpy is there. Off: always the pure-Python path (the tests compare the two)."""
+
+_AGREES = None
+"""Whether batch.py gave the pure-Python numbers on this Python, checked once per process (_agrees)."""
 
 Z95 = 1.959963984540054
 
@@ -102,22 +107,96 @@ def paired_bootstrap(differences: Sequence[float], resamples: int = 2000,
     if not _d:
         return 0.0, 0.0, 0.0
     _mean = sum(_d) / len(_d)
-    _means = _batched('paired', resamples, _d, resamples, seed)
+    _means = _batched('paired', resamples, lambda: (_d,), resamples, seed)
     if _means is None:
-        # bandit B311: resampling for a confidence interval, not secrecy
-        _rng = random.Random(seed)  # nosec B311
-        _means = sorted(sum(_rng.choice(_d) for _ in _d) / len(_d) for _ in range(resamples))
+        _means = _paired(_d, resamples, seed)
     _lo = _means[int((1 - level) / 2 * resamples)]
     _hi = _means[min(resamples - 1, int((1 + level) / 2 * resamples))]
     return _mean, _lo, _hi
 
 
-def _batched(name: str, resamples: int, *args):
-    """batch.<name>(*args), the sorted resampled means; None when the pure-Python path is to compute them."""
-    if not BATCH or _batch is None or resamples < 1:
+def _paired(values: List[float], resamples: int, seed) -> List[float]:
+    """The sorted means of paired_bootstrap, one random.choice at a time."""
+    # bandit B311: resampling for a confidence interval, not secrecy
+    _rng = random.Random(seed)  # nosec B311
+    return sorted(sum(_rng.choice(values) for _ in values) / len(values) for _ in range(resamples))
+
+
+def _task_mean(each: List[List[float]], resamples: int, seed) -> List[float]:
+    """The sorted means of task_mean, drawn one task and one random number at a time."""
+    # bandit B311: resampling for a confidence interval, not secrecy
+    _rng = random.Random(seed)  # nosec B311
+    _draw = [_sampler(_o) for _o in each]
+    return sorted(sum(_d(_rng) for _d in _rng.choices(_draw, k=len(_draw))) / len(_draw)
+                  for _ in range(resamples))
+
+
+def _hierarchical(base: List[List[float]], now: List[List[float]], resamples: int, seed) -> List[float]:
+    """The sorted means of hierarchical_bootstrap, drawn one task and one random number at a time."""
+    # bandit B311: resampling for a confidence interval, not secrecy
+    _rng = random.Random(seed)  # nosec B311
+    _sides = [(_sampler(_b), _sampler(_n)) for _b, _n in zip(base, now)]
+    _means = []
+    for _ in range(resamples):
+        _total = 0.0
+        for _base, _now in _rng.choices(_sides, k=len(_sides)):
+            _total += _now(_rng) - _base(_rng)
+        _means.append(_total / len(_sides))
+    _means.sort()
+    return _means
+
+
+def _exact(values) -> bytes:
+    return b''.join(struct.pack('<d', _v) for _v in values)
+
+
+def _probe() -> bool:
+    """
+    The batched path and the pure one, on small inputs that exercise what
+    batch.py reproduces: random.choice, random() and choices, sum() with and
+    without cancellation, -0.0, a binomial table rounded above 1 before its
+    end, scores. False at the first number that differs in any bit.
+    """
+    _d = [0.1, -0.0, 1e16, 1.0, -1e16, 0.3, 2.0 ** -60, -0.7]
+    _bin = [[1.0] + [0.0] * 14, [1.0, 0.0, 1.0], [0.0], [1.0, 1.0]]
+    _scores = [[0.1, 0.2, 0.7], [1e16, 1.0, -1e16], [-0.0, 0.5, 0.25]]
+    _cases = [
+        (_batch.paired(_d, 64, 'probe'), _paired(_d, 64, 'probe')),
+        (_batch.task_mean(_bin, _tables(_bin), 64, 1), _task_mean(_bin, 64, 1)),
+        (_batch.task_mean(_scores, _tables(_scores), 64, 2), _task_mean(_scores, 64, 2)),
+        (_batch.hierarchical(_bin[:3], _tables(_bin[:3]), _scores, _tables(_scores), 64, 3),
+         _hierarchical(_bin[:3], _scores, 64, 3)),
+    ]
+    return all(_exact(_a) == _exact(_b) for _a, _b in _cases)
+
+
+def _agrees() -> bool:
+    """
+    Whether the batched path may be used in this process. Checked once: a
+    Python the tests never ran on (a later version that changes sum() or
+    random) would otherwise give numbers that depend on whether numpy is
+    installed. When it does not agree, a warning says so and every number is
+    computed by the pure-Python path.
+    """
+    global _AGREES
+    if _AGREES is None:
+        _AGREES = _probe()
+        if not _AGREES:
+            warnings.warn('ipandora.core.eval.batch does not reproduce this Python\'s resampling bit for bit; '
+                          'the evaluation statistics are computed without numpy', RuntimeWarning, stacklevel=3)
+    return _AGREES
+
+
+def _batched(name: str, resamples: int, args, *rest):
+    """
+    batch.<name>(*args(), *rest), the sorted resampled means; None when the
+    pure-Python path is to compute them. `args` is called only when the
+    batched path runs, so the pure path does not build the tables twice.
+    """
+    if not BATCH or _batch is None or resamples < 1 or not _agrees():
         return None
     try:
-        return getattr(_batch, name)(*args)
+        return getattr(_batch, name)(*args(), *rest)
     except _batch.Unsupported:
         return None
 
@@ -173,20 +252,10 @@ def hierarchical_bootstrap(base: Dict[str, List[float]], now: Dict[str, List[flo
     if not _tasks:
         return 0.0, 0.0
     _base, _now = [base[_t] for _t in _tasks], [now[_t] for _t in _tasks]
-    _means = _batched('hierarchical', resamples, _base, _tables(_base), _now, _tables(_now), resamples, seed)
-    if _means is not None:
-        return (_means[int((1 - level) / 2 * resamples)],
-                _means[min(resamples - 1, int((1 + level) / 2 * resamples))])
-    # bandit B311: resampling for a confidence interval, not secrecy
-    _rng = random.Random(seed)  # nosec B311
-    _sides = [(_sampler(base[_t]), _sampler(now[_t])) for _t in _tasks]
-    _means = []
-    for _ in range(resamples):
-        _total = 0.0
-        for _base, _now in _rng.choices(_sides, k=len(_sides)):
-            _total += _now(_rng) - _base(_rng)
-        _means.append(_total / len(_sides))
-    _means.sort()
+    _means = _batched('hierarchical', resamples, lambda: (_base, _tables(_base), _now, _tables(_now)),
+                      resamples, seed)
+    if _means is None:
+        _means = _hierarchical(_base, _now, resamples, seed)
     return (_means[int((1 - level) / 2 * resamples)],
             _means[min(resamples - 1, int((1 + level) / 2 * resamples))])
 
@@ -208,13 +277,9 @@ def task_mean(outcomes: Dict[str, List[float]], resamples: int = 2000, seed: int
         return None, None, None
     _mean = sum(sum(outcomes[_t]) / len(outcomes[_t]) for _t in _tasks) / len(_tasks)
     _each = [outcomes[_t] for _t in _tasks]
-    _means = _batched('task_mean', resamples, _each, _tables(_each), resamples, seed)
+    _means = _batched('task_mean', resamples, lambda: (_each, _tables(_each)), resamples, seed)
     if _means is None:
-        # bandit B311: resampling for a confidence interval, not secrecy
-        _rng = random.Random(seed)  # nosec B311
-        _draw = [_sampler(outcomes[_t]) for _t in _tasks]
-        _means = sorted(sum(_d(_rng) for _d in _rng.choices(_draw, k=len(_draw))) / len(_draw)
-                        for _ in range(resamples))
+        _means = _task_mean(_each, resamples, seed)
     return (_mean, _means[int((1 - level) / 2 * resamples)],
             _means[min(resamples - 1, int((1 + level) / 2 * resamples))])
 
