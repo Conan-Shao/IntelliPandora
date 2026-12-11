@@ -108,3 +108,49 @@ class TestTheCommand:
         _good.write_text('\n'.join(json.dumps(_r, ensure_ascii=False) for _r in _rows(GOOD, 38, 2)),
                          encoding='utf-8')
         assert _cli(str(_good), '--min-kappa', '0.6', '--min-n', '30').returncode == 0
+
+
+class TestWhatCR51Found:
+
+    def test_one_answer_only_is_no_evidence(self):
+        # people marked every row yes, and so did an always-yes judge: kappa is 0/0,
+        # called 1.0 -- the gate passed a judge that cannot tell anything apart
+        _rows = [{'claim': GOOD, 'judge': True, 'human': True} for _ in range(60)]
+        _c = annotate.calibrate(_rows, min_kappa=0.8, min_n=50)
+        assert not _c['passed'] and '全是同一个结论（是）' in _c['problems'][0]
+        assert _c['groups'][0]['one_category'] and _c['groups'][0]['interval'] is None
+        # without a bar it is only measured, and agreement() keeps its convention
+        assert annotate.calibrate(_rows)['passed'] and annotate.agreement(_rows)['kappa'] == 1.0
+
+    def test_resamples_of_one_answer_do_not_widen_the_interval(self):
+        # 95% yes, a judge that always says yes: kappa 0. Resamples that drew only yes
+        # were counted as kappa 1.0 and the interval reached 1.0
+        _rows = [{'claim': GOOD, 'judge': True, 'human': _i < 57} for _i in range(60)]
+        _g = annotate.calibrate(_rows)['groups'][0]
+        assert _g['kappa'] == 0.0 and _g['interval'][1] < 0.5
+
+    def test_code_checks_are_one_group(self):
+        # an --all-checks export labelled by two people: every code check has its own claim,
+        # and grouping by it made one group per row
+        _code = [{'claim': 'status == {}'.format(_i), 'source': 'derived', 'judge': True, 'human': _i % 7 != 0}
+                 for _i in range(40)]
+        _judged = _rows(GOOD, 10, 0)
+        for _r in _judged:
+            _r['source'] = 'llm_judge'
+        _c = annotate.calibrate(_code + _judged)
+        assert sorted(_g['group'] for _g in _c['groups']) == sorted([annotate.DETERMINISTIC, GOOD])
+
+    def test_an_export_without_claims_is_named(self, tmp_path):
+        _path = tmp_path / 'old.jsonl'
+        _path.write_text('\n'.join(json.dumps({'judge': _r['judge'], 'human': _r['human']})
+                                   for _r in _rows(GOOD, 10, 2)), encoding='utf-8')
+        _done = _cli(str(_path))
+        assert _done.returncode == 0 and '没有 claim 一栏' in _done.stdout
+        assert annotate.calibrate([{'claim': GOOD, 'judge': True, 'human': True}])['unnamed'] is False
+
+    def test_the_command_says_there_is_no_kappa(self, tmp_path):
+        _path = tmp_path / 'yes.jsonl'
+        _path.write_text('\n'.join(json.dumps({'claim': GOOD, 'judge': True, 'human': True}, ensure_ascii=False)
+                                   for _ in range(30)), encoding='utf-8')
+        _done = _cli(str(_path), '--min-kappa', '0.6')
+        assert _done.returncode == 1 and '只有一种结论，没有 kappa' in _done.stdout
