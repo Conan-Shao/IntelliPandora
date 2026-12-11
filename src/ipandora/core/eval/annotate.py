@@ -42,6 +42,9 @@ def samples(run: EvalRun, limit: Optional[int] = None, seed: int = 0,
                 continue
             _rows.append({'task_id': _t.task_id, 'trial': _t.index, 'check': _c.get('name'),
                           'source': _c.get('src'),
+                          # who judged, as the judgement names it (judge, its version, model,
+                          # dimension and its version): what a calibration is of
+                          'claim': _c.get('claim'),
                           'judge': None if _c.get('uncertain') else bool(_c.get('ok')),
                           # the judge's level ('是' / '部分' / '否'): what a categorical agreement compares
                           **({'judge_label': None if _c.get('uncertain') else _c.get('label') or None}
@@ -120,20 +123,79 @@ def agreement(rows: List[Dict[str, Any]], a: str = 'judge', b: str = 'human',
     chance. A judge that says yes to everything on a set that is 90% yes has
     90% raw agreement and a kappa of 0; the kappa is the number to gate on.
     """
-    _read = _category if categorical else verdict_of
-    _pairs = []
-    for _r in rows:
-        _x, _y = _read(_r.get(a)), _read(_r.get(b))
-        if _x is not None and _y is not None:
-            _pairs.append((_x, _y))
+    _pairs = _pairs_of(rows, a, b, categorical)
     _n = len(_pairs)
     _undecided = len(rows) - _n
     if not _n:
         return {'n': 0, 'undecided': _undecided, 'agreement': None, 'kappa': None}
-    _agree = sum(1 for _x, _y in _pairs if _x == _y) / _n
-    # Cohen's kappa over every category either rater used (two of them for yes/no)
-    _cats = sorted({_x for _x, _ in _pairs} | {_y for _, _y in _pairs}, key=str)
-    _chance = sum((sum(1 for _x, _ in _pairs if _x == _k) / _n) * (sum(1 for _, _y in _pairs if _y == _k) / _n)
-                  for _k in _cats)
-    _kappa = 1.0 if _chance == 1 else (_agree - _chance) / (1 - _chance)
+    _agree, _kappa = _kappa_of(_pairs)
     return {'n': _n, 'undecided': _undecided, 'agreement': _agree, 'kappa': _kappa}
+
+
+def _pairs_of(rows: List[Dict[str, Any]], a: str, b: str, categorical: bool) -> List[tuple]:
+    _read = _category if categorical else verdict_of
+    _out = []
+    for _r in rows:
+        _x, _y = _read(_r.get(a)), _read(_r.get(b))
+        if _x is not None and _y is not None:
+            _out.append((_x, _y))
+    return _out
+
+
+def _kappa_of(pairs: List[tuple]):
+    """(raw agreement, Cohen's kappa) of non-empty pairs, over every category either rater used."""
+    _n = len(pairs)
+    _agree = sum(1 for _x, _y in pairs if _x == _y) / _n
+    _cats = sorted({_x for _x, _ in pairs} | {_y for _, _y in pairs}, key=str)
+    _chance = sum((sum(1 for _x, _ in pairs if _x == _k) / _n) * (sum(1 for _, _y in pairs if _y == _k) / _n)
+                  for _k in _cats)
+    return _agree, 1.0 if _chance == 1 else (_agree - _chance) / (1 - _chance)
+
+
+def kappa_interval(pairs: List[tuple], resamples: int = 2000, seed: int = 0,
+                   level: float = 0.95) -> Optional[List[float]]:
+    """
+    The interval of Cohen's kappa, resampling the labelled rows. Fifty rows
+    give a kappa that can move by 0.2 either way: a gate on the point
+    estimate alone passes a judge on luck as often as it fails one.
+    """
+    if not pairs:
+        return None
+    # bandit B311: resampling for a confidence interval, not secrecy
+    _rng = random.Random(seed)  # nosec B311
+    _kappas = sorted(_kappa_of(_rng.choices(pairs, k=len(pairs)))[1] for _ in range(resamples))
+    return [_kappas[int((1 - level) / 2 * resamples)], _kappas[min(resamples - 1, int((1 + level) / 2 * resamples))]]
+
+
+def calibrate(rows: List[Dict[str, Any]], a: str = 'judge', b: str = 'human', categorical: bool = False,
+              by: Optional[str] = 'claim', min_kappa: Optional[float] = None,
+              min_n: Optional[int] = None) -> Dict[str, Any]:
+    """
+    agreement() for each judge, and whether each reaches the bar.
+
+    Rows are grouped by `by` -- the judgement's claim, which names the judge,
+    its version, its model, the dimension and the dimension's version -- so
+    two judges, or one judge on two dimensions, are never pooled into one
+    kappa that neither of them has. Rows without the column (an export from
+    before it existed) form one group.
+
+    A group fails when fewer than `min_n` rows were decided by both raters,
+    or its kappa is below `min_kappa` (no kappa at all is below any bar).
+    Returns {'groups': [...], 'problems': [...], 'passed': bool}; each group
+    is agreement()'s result with 'group' and the kappa's 'interval'.
+    """
+    _groups: Dict[str, List[Dict[str, Any]]] = {}
+    for _r in rows:
+        _groups.setdefault(str(_r.get(by) or '') if by else '', []).append(_r)
+    _out, _problems = [], []
+    for _key in sorted(_groups):
+        _r = agreement(_groups[_key], a=a, b=b, categorical=categorical)
+        _r.update({'group': _key, 'interval': kappa_interval(_pairs_of(_groups[_key], a, b, categorical))})
+        _name = _key or '全部'
+        if min_n is not None and _r['n'] < min_n:
+            _problems.append('{}：双方都给了结论的只有 {} 行，少于 {}'.format(_name, _r['n'], min_n))
+        if min_kappa is not None and (_r['kappa'] is None or _r['kappa'] < min_kappa):
+            _problems.append('{}：kappa {} 低于 {}'.format(
+                _name, '没有' if _r['kappa'] is None else '{:.2f}'.format(_r['kappa']), min_kappa))
+        _out.append(_r)
+    return {'groups': _out, 'problems': _problems, 'passed': not _problems}

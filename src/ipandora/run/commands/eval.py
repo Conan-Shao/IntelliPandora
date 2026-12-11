@@ -386,13 +386,25 @@ class Command(CommandBase):
     @staticmethod
     def _agreement(options) -> int:
         from ipandora.core.eval import annotate
-        _r = annotate.agreement(annotate.read(options.labels), a=options.a, b=options.b,
-                                categorical=getattr(options, 'categorical', False))
-        if not _r['n']:
-            print('  没有双方都给出结论的行（{} 行有一方未定）'.format(_r['undecided']))
+        _c = annotate.calibrate(annotate.read(options.labels), a=options.a, b=options.b,
+                                categorical=getattr(options, 'categorical', False), by=options.by or None,
+                                min_kappa=options.min_kappa, min_n=options.min_n)
+        if not any(_g['n'] for _g in _c['groups']):
+            print('  没有双方都给出结论的行（{} 行有一方未定）'.format(sum(_g['undecided'] for _g in _c['groups'])))
             return 1
-        print('  {} 行 · 一致率 {:.1%} · Cohen kappa {:.2f} · {} 行有一方未定'.format(
-            _r['n'], _r['agreement'], _r['kappa'], _r['undecided']))
+        for _g in _c['groups']:
+            _head = '  {}\n    '.format(_g['group']) if _g['group'] else '  '
+            if not _g['n']:
+                print('{}没有双方都给出结论的行（{} 行有一方未定）'.format(_head, _g['undecided']))
+                continue
+            print('{}{} 行 · 一致率 {:.1%} · Cohen kappa {:.2f}（95% 区间 {:.2f} – {:.2f}）· {} 行有一方未定'.format(
+                _head, _g['n'], _g['agreement'], _g['kappa'], _g['interval'][0], _g['interval'][1],
+                _g['undecided']))
+        if _c['problems']:
+            print('')
+            for _p in _c['problems']:
+                print('  未达标  {}'.format(_p))
+            return 1
         return 0
 
     @property
@@ -538,6 +550,13 @@ class Command(CommandBase):
         _agree.add_argument('--b', default='human', help='second rater column')
         _agree.add_argument('--categorical', action='store_true',
                             help='compare categories (a three-level judge: --a judge_label), not yes/no')
+        _agree.add_argument('--by', default='claim', metavar='COLUMN',
+                            help='one agreement per value of this column (default claim: per judge, version, '
+                                 'model and dimension); "" for one over all rows')
+        _agree.add_argument('--min-kappa', type=float, default=None, metavar='K',
+                            help='exit 1 when any group\'s kappa is below K')
+        _agree.add_argument('--min-n', type=int, default=None, metavar='N',
+                            help='exit 1 when any group has fewer than N rows both raters decided')
 
 
 def _common(parser):

@@ -37,6 +37,9 @@ agreement and Cohen kappa between two raters
 | `--a` `A` | `judge` | first rater column |
 | `--b` `B` | `human` | second rater column |
 | `--categorical` |  | compare categories (a three-level judge: --a judge_label), not yes/no |
+| `--by` `COLUMN` | `claim` | one agreement per value of this column (default claim: per judge, version, model and dimension); "" for one over all rows |
+| `--min-kappa` `K` |  | exit 1 when any group's kappa is below K |
+| `--min-n` `N` |  | exit 1 when any group has fewer than N rows both raters decided |
 
 ### `ipandora eval code`
 
