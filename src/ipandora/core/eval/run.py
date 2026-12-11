@@ -259,8 +259,7 @@ class EvalRun:
         # tasks: trials of one task are not independent (stats.task_mean)
         _rate, _lo, _hi = stats.task_mean(_by_task)
         _k = self.manifest.trials or 1
-        _pass_at = [stats.pass_at_k(len(_v), int(sum(_v)), _k) for _v in _by_task.values()]
-        _pass_hat = [stats.pass_hat_k(len(_v), int(sum(_v)), _k) for _v in _by_task.values()]
+        _pass = stats.pass_k(_by_task, _k)
         # every graded trial that has a score, not only those with a success
         # verdict: a trial judged only by optional checks has a score and no
         # success, and was left out of the mean
@@ -283,7 +282,8 @@ class EvalRun:
             'pooled_rate': (_ok / len(_decided)) if _decided else None,
             'wilson': list(stats.wilson(_ok, len(_decided))) if _decided else None,
             'k': _k,
-            'pass_at_k': _mean(_pass_at), 'pass_hat_k': _mean(_pass_hat),
+            'pass_at_k': _pass['pass_at_k'], 'pass_hat_k': _pass['pass_hat_k'],
+            'pass_at_k_interval': _pass['pass_at_k_interval'], 'pass_hat_k_interval': _pass['pass_hat_k_interval'],
             'tasks_all_k': sum(1 for _v in _by_task.values() if len(_v) >= _k and all(_v)),
             'tasks': len(_by_task),
             'mean_score': _mean(_scores),

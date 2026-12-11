@@ -69,7 +69,7 @@ def compare(run: EvalRun, baseline: Dict[str, Any], noise: float = 0.0,
     _key = 'score' if partial else 'success'
     _base = {_id: list(_v.get(_key) or []) for _id, _v in baseline['tasks'].items()}
     _now = run.outcomes(partial=partial)
-    _out = stats.compare(_base, _now, noise=noise)
+    _out = stats.compare(_base, _now, noise=noise, continuous=partial)
     _out['not_comparable'] = run.manifest.comparable_with(Manifest.from_dict(baseline.get('manifest')))
     _out['baseline_run'] = baseline.get('run_id', '')
     _out['by_tag'] = []
@@ -80,7 +80,8 @@ def compare(run: EvalRun, baseline: Dict[str, Any], noise: float = 0.0,
     for _tag, _value in _groups:
         _ids = set(run.task_ids(**{_tag: _value}))
         _sub = stats.compare({_k: _v for _k, _v in _base.items() if _k in _ids},
-                             {_k: _v for _k, _v in _now.items() if _k in _ids}, noise=noise, level=_level)
+                             {_k: _v for _k, _v in _now.items() if _k in _ids}, noise=noise, level=_level,
+                             continuous=partial)
         _b = [_x for _k, _v in _base.items() if _k in _ids for _x in _v]
         _n = [_x for _k, _v in _now.items() if _k in _ids for _x in _v]
         _sub.update({'tag': _tag, 'value': _value,
