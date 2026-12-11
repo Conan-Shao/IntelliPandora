@@ -397,9 +397,12 @@ class Command(CommandBase):
             if not _g['n']:
                 print('{}没有双方都给出结论的行（{} 行有一方未定）'.format(_head, _g['undecided']))
                 continue
-            print('{}{} 行 · 一致率 {:.1%} · Cohen kappa {:.2f}（95% 区间 {:.2f} – {:.2f}）· {} 行有一方未定'.format(
-                _head, _g['n'], _g['agreement'], _g['kappa'], _g['interval'][0], _g['interval'][1],
-                _g['undecided']))
+            _kappa = '只有一种结论，没有 kappa' if _g['one_category'] else 'Cohen kappa {:.2f}{}'.format(
+                _g['kappa'], '（95% 区间 {:.2f} – {:.2f}）'.format(*_g['interval']) if _g['interval'] else '')
+            print('{}{} 行 · 一致率 {:.1%} · {} · {} 行有一方未定'.format(
+                _head, _g['n'], _g['agreement'], _kappa, _g['undecided']))
+        if _c['unnamed']:
+            print('  这份标注有的行没有 claim 一栏（旧版 eval samples 导出），这些行合在一起算；重新导出可以按评委分开')
         if _c['problems']:
             print('')
             for _p in _c['problems']:
