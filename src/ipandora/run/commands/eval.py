@@ -252,7 +252,7 @@ class Command(CommandBase):
             print('  不可比  {}'.format(_p))
         print('')
         for _n, _r in zip(_names, _runs):
-            _s = _r.summary()
+            _s = _r.summary(pass_intervals=False)
             print('  {}  成功率 {}（95% 区间 {} – {}）· {} 道题'.format(
                 _n, report._pct(_s['success_rate']), report._pct((_s['interval'] or [None])[0]),
                 report._pct((_s['interval'] or [None, None])[1]), _s['tasks']))
@@ -321,10 +321,10 @@ class Command(CommandBase):
             return 1
         _n = stats.measure_noise([_r.outcomes() for _r in _runs])
         if options.as_json:
-            print(json.dumps(dict(_n, infra_rate=[_r.summary()['infra_rate'] for _r in _runs]), ensure_ascii=False))
+            print(json.dumps(dict(_n, infra_rate=[_r.summary(pass_intervals=False)['infra_rate'] for _r in _runs]), ensure_ascii=False))
             return 0
         for _path, _r, _rate in zip(options.runs, _runs, _n['rates']):
-            _s = _r.summary()
+            _s = _r.summary(pass_intervals=False)
             print('  {}  成功率 {}（共同的 {} 道题）· 基础设施错误率 {}'.format(
                 _path, report._pct(_rate), _n['tasks'], report._pct(_s['infra_rate'])))
         print('')

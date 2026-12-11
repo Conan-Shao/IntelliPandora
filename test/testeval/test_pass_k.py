@@ -151,3 +151,33 @@ class TestContinuous:
         assert _scores['test'] == 'paired_bootstrap'
         assert all(_g['test'] == 'paired_bootstrap' for _g in _scores['by_tag'])
         assert baseline.compare(_now, _base)['test'] == 'mcnemar'
+
+
+class TestOnlyWhereShown:
+    """CR50: the intervals cost two resamplings; only the run's own summary shows them."""
+
+    def _run(self):
+        from ipandora.core.assertion.check import Check
+        from ipandora.core.eval import AgentResult, dataset, evaluate
+        _rng = random.Random(2)
+        _data = dataset.from_records([{'id': 't{}'.format(_i), 'input': 'x', 'expected': 1,
+                                       'tags': {'kind': 'k{}'.format(_i % 4)}} for _i in range(12)], name='d')
+        return evaluate(_data, agent=lambda t: AgentResult(output=1),
+                        grade=lambda t, r: [Check('x', _rng.random() < 0.6)], trials=3)
+
+    def test_without_intervals_the_estimates_are_the_same(self):
+        _run = self._run()
+        _with, _without = _run.summary(), _run.summary(pass_intervals=False)
+        assert _without['pass_at_k_interval'] is None and _without['pass_hat_k_interval'] is None
+        assert _without['pass_hat_k'] == _with['pass_hat_k'] and _without['pass_at_k'] == _with['pass_at_k']
+        assert _with['pass_hat_k_interval'] is not None
+
+    def test_the_report_resamples_them_once(self, monkeypatch):
+        from ipandora.core.eval import report
+        _run = self._run()
+        _calls = []
+        _real = stats.paired_bootstrap
+        monkeypatch.setattr(stats, 'paired_bootstrap', lambda *a, **k: _calls.append(1) or _real(*a, **k))
+        report.to_html(_run)
+        # the run's summary: pass@k and pass^k. Not again for the verdict, nor for each of the 4 tag rows
+        assert len(_calls) == 2
