@@ -113,13 +113,13 @@ def builtin_sum(columns: np.ndarray) -> np.ndarray:
     Neumaier's compensation where this Python uses it, the compensation added
     at the end only when it is non-zero and finite.
     """
-    _total = 0.0 + columns[0]
-    if not COMPENSATED:
-        for _x in columns[1:]:
-            _total = _total + _x
-        return _total
-    _comp = np.zeros_like(_total)
-    with np.errstate(over='ignore', invalid='ignore'):
+    with np.errstate(over='ignore', invalid='ignore'):  # an overflow is inf, as in Python, not a warning
+        _total = 0.0 + columns[0]
+        if not COMPENSATED:
+            for _x in columns[1:]:
+                _total = _total + _x
+            return _total
+        _comp = np.zeros_like(_total)
         for _x in columns[1:]:
             _t = _total + _x
             _comp += np.where(np.abs(_total) >= np.abs(_x), (_total - _t) + _x, (_x - _t) + _total)
