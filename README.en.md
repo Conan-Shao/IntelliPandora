@@ -43,7 +43,7 @@ Python 3.11 or later (3.10 is no longer supported since 2026-12: it reached end 
 
 ```shell
 pip install intellipandora                 # core
-pip install "intellipandora[web]"          # optional groups: parallel, web, visual, android, ios, grpc, kafka, mcp, inspect, ai
+pip install "intellipandora[web]"          # optional groups: parallel, web, visual, android, ios, grpc, kafka, mcp, inspect, stats, ai
 ipandora init my-tests && cd my-tests && ipandora run tests
 ```
 

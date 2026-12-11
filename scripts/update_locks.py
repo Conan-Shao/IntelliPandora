@@ -51,9 +51,12 @@ LOCKS = {
     # `parallel` in both, so the parallel tests run in every CI job, with and
     # without ai/.
     # `inspect` only in ci.txt: ci-noai checks that nothing needs ai/, and
-    # the Inspect path is tested where every extra is installed.
+    # the Inspect path is tested where every extra is installed. `stats` only
+    # in ci.txt as well: without numpy, ci-noai runs the statistics the way a
+    # user without the extra gets them.
     'ci.txt': (['setup.py', 'requirements/build.in'],
-               ['ai', 'android', 'grpc', 'inspect', 'ios', 'kafka', 'mcp', 'parallel', 'test', 'visual', 'web']),
+               ['ai', 'android', 'grpc', 'inspect', 'ios', 'kafka', 'mcp', 'parallel', 'stats', 'test', 'visual',
+                'web']),
     'ci-noai.txt': (['setup.py', 'requirements/build.in'],
                     ['android', 'grpc', 'ios', 'kafka', 'mcp', 'parallel', 'test', 'visual', 'web']),
     'tools.txt': (['requirements/tools.in'], []),

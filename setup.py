@@ -100,6 +100,10 @@ setup(
         # read Inspect logs, wrap graders as Inspect scorers. 0.x and released
         # often, so bounded to the 0.3 line. See docs/security/components.md.
         'inspect': ['inspect_ai>=0.3.283,<0.4'],
+        # Faster resampling for evaluation statistics (core/eval/batch.py,
+        # docs/design/decisions/29 §3.1): the same numbers as without it, bit
+        # for bit, several times faster. See docs/security/components.md.
+        'stats': ['numpy>=2.4,<3'],
         # Android (docs/design/decisions/14 §5, M5): uiautomator2, used as it is. It brings
         # adbutils, which bundles adb. Selenium's Chrome driver, through the user's
         # chromedriver, for H5 inside the app (M5d). See docs/security/components.md.
