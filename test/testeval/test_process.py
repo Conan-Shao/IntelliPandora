@@ -121,7 +121,7 @@ class TestInARun:
     def test_nothing_to_show_without_tools_or_references(self):
         _run = evaluate(dataset.from_records([{'id': 'a', 'input': 'x', 'expected': 1}], name='d'),
                         agent=lambda t: AgentResult(output=1), grade=_grade)
-        assert report.process(_run) == {'steps': None, 'tools': None, 'tools_problem': ''}
+        assert report.process(_run) == {'steps': None, 'tools': None, 'faults': None, 'tools_problem': ''}
         assert '步数：' not in report.to_html(_run)
 
     def test_kept_in_report_json(self):

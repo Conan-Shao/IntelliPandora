@@ -104,6 +104,12 @@ class AgentResult:
     tools(). With it, the trial's process signals say which calls named a
     tool that does not exist, and which arguments the schema refuses.
     """
+    faults: Optional[List[Dict[str, Any]]] = None
+    """
+    The faults injected into the agent's tools on this trial (tool_faults):
+    {'tool', 'call', 'error'} each. None when the task declared none; empty
+    when it declared some and the agent never made the calls they were on.
+    """
     setup: Any = None
     """
     What the harness planted for this trial (standard.prepare): handed to the

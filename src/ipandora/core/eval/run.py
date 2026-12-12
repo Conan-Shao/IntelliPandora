@@ -91,6 +91,10 @@ def run_trial(task: Task, index: int, agent: Callable, grade: Callable,
     _trial.process = trajectory.process(_trial.trajectory, _tools, reference)
     if _unread:
         _trial.process['tools_problem'] = _unread
+    _faults = getattr(_result_value, 'faults', None)
+    if _faults is not None:
+        # recovery is read off success later: the faults only say what the agent met
+        _trial.process['faults'] = [dict(_f) for _f in _faults]
     try:
         _trial.checks = grade_one(task, _result_value, grade) + _budget_checks(task, _trial)
         if judges is not None:
