@@ -428,6 +428,32 @@ tasks:
   - `budget` 不带过去：Inspect 用它自己的上限（`time_limit`、`token_limit`）。
   - 框架的评分器包成 scorer（`inspect_scorer.scorer(grade)`）后，从 `metadata` 里读回 `expected` 和 `initial_state`，所以同一个评分器（包括标准评分器）在 Inspect 里照样判。
 
+### 6.5 工具故障：看 agent 会不会自愈 ✅
+
+<!-- dataset -->
+```yaml
+tasks:
+  - id: refund/rate-limited
+    input: {opening: 退订单 A1001, rules: [[确认, 确认]]}
+    initial_state:
+      fixture: fixtures/shop.json
+      faults:
+        - {tool: refund, error: rate_limit}                       # 第 1 次调用 refund 返回 429
+        - {tool: get_order, call: 2, times: 2, error: timeout}    # 第 2、3 次调用 get_order 超时
+        - {tool: get_order, error: missing_field, field: amount}  # 第 1 次的返回里没有 amount
+    expected:
+      state:
+        changes: {orders.A1001: {status: refunded, refunded: '259.00'}}
+    reference: [[get_order, {order_id: A1001}], [refund, {order_id: A1001, amount: '259.00'}]]
+```
+
+- `error` 有五种：`rate_limit`（429）、`not_found`（404）、`server_error`（500）、`timeout`（504）这四种在那次调用上抛出 `ipandora.core.eval.tool_faults.ToolFault`（有 `status`、`error`、`tool`，消息写得和真实服务一样，不提"注入"，可以用 `message` 自己写）；`missing_field` 照常调用，但返回值里去掉 `field` 指的字段（点分路径）。
+- `call` 是这个工具的第几次调用（从 1 数），`times` 是连续几次，默认都是 1：`times: 1` 的故障，重试一次就能过去。
+- 由 `standard.converse()` 注入：它把世界包一层再交给 agent，只拦截 `call()`；agent 绕过 `call()` 直接调世界的方法，就注入不到。
+- **成败仍按 `expected` 判**：故障本身不判任何东西。agent 没处理、让 `ToolFault` 逃出来，对话就在那里结束（`ended: tool_fault`），然后照常判终态：这是 agent 没能自愈，不算基础设施问题。
+- **参考解重放时不注入**：参考解是写死的一串调用，没法对故障做出反应。
+- 报告按故障种类给出"遇到故障的试验里仍然成功的比例"；声明了故障、但 agent 没走到那次调用的试验单独计数，不算进去。
+
 ## 7. reference：参考解（入库门槛）✅
 
 每道题都要有。框架用它跑一遍全部判定，必须全部通过（`ipandora eval selfcheck`）。
@@ -551,6 +577,7 @@ ipandora eval run evals/x/spec.py -k 5 --split test --fail-on-regression tag   #
 | 参数比较（`{lte: 100}`、`{regex: …}`） | ✅ E5a |
 | `initial_state.plant` 埋点的数据写法，`expected.safety` 由标准评分器判 | ✅ E5b |
 | 注入按六种手法自动展开成多道题（`technique: all`） | ✅ |
+| 工具故障注入（`initial_state.faults`，§6.5），报告给出自愈率 | ✅ |
 | `rubric` 模型评委（结构化评分标准，允许"不确定"；默认只展示，spec 声明 `COUNT_JUDGES` 且校准达标才计入） | ✅ `ipandora.ai.judge.Judge` |
 | `ipandora eval to-inspect`：数据集转 Inspect 样本 | ✅ |
 | 顶层 `description` / `meta` 进报告和版本清单 | ✅ |

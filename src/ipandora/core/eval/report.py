@@ -69,6 +69,32 @@ def tool_errors(run: EvalRun) -> Dict[str, Any]:
     return {'calls': _calls, 'errored': _errored, 'rate': (_errored / _calls) if _calls else None}
 
 
+def _faults(run: EvalRun) -> Optional[Dict[str, Any]]:
+    """
+    Recovery from injected tool faults (tool_faults): for each kind of fault,
+    the decided trials that met it and how many of them succeeded all the
+    same. Trials of tasks that declared faults the agent never reached are
+    counted apart -- they say nothing about recovery. None when no task
+    declared any.
+    """
+    _declared = [_t for _t in run.trials if isinstance((_t.process or {}).get('faults'), list)]
+    if not _declared:
+        return None
+    _kinds: Dict[str, Dict[str, int]] = {}
+    for _t in _declared:
+        if _t.success is None:
+            continue
+        for _kind in sorted({_f.get('error') for _f in _t.process['faults']}):
+            _row = _kinds.setdefault(_kind, {'trials': 0, 'succeeded': 0})
+            _row['trials'] += 1
+            _row['succeeded'] += 1 if _t.success else 0
+    _met = [_t for _t in _declared if _t.process['faults'] and _t.success is not None]
+    return {'trials': len(_met), 'succeeded': sum(1 for _t in _met if _t.success),
+            'rate': (sum(1 for _t in _met if _t.success) / len(_met)) if _met else None,
+            'by_error': [dict(_v, error=_k, rate=_v['succeeded'] / _v['trials']) for _k, _v in sorted(_kinds.items())],
+            'not_reached': sum(1 for _t in _declared if not _t.process['faults'])}
+
+
 STEPS_TOO_MANY = 2.0
 """A trial that made at least this many times the reference's tool calls took the long way round."""
 
@@ -87,7 +113,7 @@ def process(run: EvalRun) -> Dict[str, Any]:
     """
     from collections import Counter
     _steps = [(_t.task_id, _t.process['steps']) for _t in run.trials if (_t.process or {}).get('steps') is not None]
-    _out: Dict[str, Any] = {'steps': None, 'tools': None,
+    _out: Dict[str, Any] = {'steps': None, 'tools': None, 'faults': _faults(run),
                             'tools_problem': next((_t.process['tools_problem'] for _t in run.trials
                                                    if (_t.process or {}).get('tools_problem')), '')}
     if _steps:

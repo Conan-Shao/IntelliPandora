@@ -164,3 +164,11 @@
 - **工具清单**：world 可以选择性地提供 `tools()`。`standard.converse()` 会自动取，`dialogue.converse(tools=)`、`AgentResult(tools=)` 给其余场景用。示例里的 `Shop` 提供了 `tools()`。
 - **只是过程信号**：进每次试验的 `process`、报告的结论列表、`report.json` 和 `eval records`，不进成败、得分和门禁。在示例（`examples/agent/by_contract.py`，每题 3 次）上跑了一遍：步数中位数是参考解的 2.25 倍。`refund/delivered` 每次都是 3 倍，原因是它的参考解只写了一步 `refund`，而机器人每次都先查两次订单再退款。这说明倍数是相对参考解算的：参考解要写成熟手会走的路径，否则倍数衡量的是参考解写得多省，而不是 agent 多绕。
 - CR53：过程信号里的参数报错会引用原值，原来没有经过脱敏，现在报告层和试验层都会处理；`tools()` 可以直接返回名字列表；读不懂的工具清单会在报告里注明。见 `docs/design/reviews/53-CR53.md`。
+
+## 附：3.5 已实现（2026-12-12）
+
+- `core/eval/tool_faults.py`：数据集写 `initial_state.faults`，`standard.converse()` 把 world 包成 `Faulty` 交给 agent，在声明的那几次 `call()` 上抛 `ToolFault`（429、404、500、504，消息写得和真实服务一样，不提"注入"），或者在返回值里去掉一个字段（`missing_field`）。被拦下的调用不会到达 world。
+- **归因**：agent 让注入的故障逃出来，`dialogue.converse` 在那里结束对话（`ended: tool_fault`），评分器照常判终态，归为 agent 的失败。只有 `ToolFault` 这样处理，其他异常照旧算基础设施问题。
+- **参考解重放不注入**：参考解是写死的调用，不会对故障做出反应。
+- **报告**：按故障种类统计遇到故障的试验里仍然成功的比例（`report.json` 的 `process.faults`）。声明了故障、但 agent 没走到那次调用的试验单独计数，不算进去。成败仍按判定。
+- 和决策 18 的故障注入分开：那边是在网络上对真实服务注入，这里是在 world 的工具层注入。
