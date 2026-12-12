@@ -582,3 +582,109 @@ ipandora eval run evals/x/spec.py -k 5 --split test --fail-on-regression tag   #
 | `rubric` 模型评委（结构化评分标准，允许"不确定"；默认只展示，spec 声明 `COUNT_JUDGES` 且校准达标才计入） | ✅ `ipandora.ai.judge.Judge` |
 | `ipandora eval to-inspect`：数据集转 Inspect 样本 | ✅ |
 | 顶层 `description` / `meta` 进报告和版本清单 | ✅ |
+| 外部数据集（JSONL、Parquet、Hugging Face）钉住版本和哈希后经 `from_records()` 接入 | ✅ 第 13 节 |
+
+## 13. 接入外部数据集 ✅
+
+公开基准、别的团队导出的 JSONL、Hugging Face 上的数据集，都可以先转成本页的格式，再交给框架。框架不为这件事加依赖：读 Parquet、访问 Hugging Face 用的库装在你自己的项目里。
+
+做法分三步：
+
+1. **只下载一次，钉住版本**：记下出处、来源的提交或发布版本（不要用 `main`、`latest`）、下载下来的文件的 SHA-256。评测运行时不联网下载：许可证允许的，把文件放进 `evals/<名字>/data/` 提交；不允许的，放在缓存目录，按哈希核对。
+2. **加载时先核对哈希**：对不上就报错，不往下跑。文件换了，转出来的题就不一样，内容哈希（第 8 节）会变，报告也会说两次运行"不可比"；先核对哈希，是为了在一开始就说清楚原因，而不是跑完才发现结果对不上。
+3. **逐行转成任务**，用 `dataset.from_records()` 得到数据集，在 spec 里写 `DATASET = load(...)`。
+
+<!-- run -->
+```python
+import hashlib
+import json
+import re
+
+from ipandora.core.eval import dataset
+
+SOURCE = 'example-org/qa-bench'        # 出处
+REVISION = '3f1c2ab'                   # 来源的提交或发布版本
+SHA256 = '64aad89f45f089855a4e6cc06877d7e22b6987d92c36b29faf9bfc784abdccea'   # 文件的哈希
+# 换版本就是改这三行，同时把 version 加一
+
+SPLITS = {'test': 'test', 'validation': 'dev'}
+
+
+def verified(path):
+    with open(path, 'rb') as _f:
+        _digest = hashlib.sha256(_f.read()).hexdigest()
+    if _digest != SHA256:
+        raise ValueError('{}: SHA-256 是 {}，钉住的是 {}：这不是当初下载的那个文件'.format(path, _digest, SHA256))
+    return path
+
+
+def task(row):
+    return {
+        'id': 'qa/' + re.sub(r'[^A-Za-z0-9_.-]', '-', row['qid']),   # 来源自己的编号，不用行号
+        'input': row['question'],
+        'expected': {'answer': row['answer']},
+        'reference': row['answer'],
+        'tags': {'topic': row['topic'], 'source': 'public'},
+        'split': SPLITS[row['split']],
+        'meta': {'source_ref': row['qid']},
+    }
+
+
+def load(path):
+    with open(verified(path), encoding='utf-8') as _f:
+        rows = [json.loads(_line) for _line in _f if _line.strip()]
+    return dataset.from_records(
+        [task(_r) for _r in rows], name='qa-bench', version='1',
+        description='公开问答基准的 test 和 validation 两部分',
+        meta={'source': 'public', 'source_ref': '{}@{}'.format(SOURCE, REVISION), 'sha256': SHA256,
+              'license': 'CC-BY-4.0', 'contamination': 'unknown'})
+
+
+# 这里现写一个文件，代替下载下来的那个
+with open('qa-test.jsonl', 'w', encoding='utf-8') as _f:
+    _f.write('{"qid": "arith:0007", "question": "2 + 3 = ?", "answer": "5", "topic": "math", "split": "test"}\n'
+             '{"qid": "geo:0012", "question": "法国的首都是哪里？", "answer": "巴黎", "topic": "geo", '
+             '"split": "validation"}\n')
+
+data = load('qa-test.jsonl')
+assert [_t.id for _t in data.tasks] == ['qa/arith-0007', 'qa/geo-0012']
+assert [_t.split for _t in data.tasks] == ['test', 'dev']
+
+# 文件变了：加载就停下
+with open('qa-test.jsonl', 'a', encoding='utf-8') as _f:
+    _f.write('{"qid": "geo:0013", "question": "?", "answer": "?", "topic": "geo", "split": "test"}\n')
+try:
+    load('qa-test.jsonl')
+except ValueError as exc:
+    assert '不是当初下载的那个文件' in str(exc)
+else:
+    raise AssertionError('a changed file was loaded')
+```
+
+转换时注意：
+
+- **`id` 用来源自己的编号**，不用行号：来源重新排序、插入一行，行号就全变了，和基线的配对比较也就错位了。来源编号里有本页不允许的字符（第 3.1 节）就替换掉，原编号放进每道题的 `meta.source_ref`。替换后两个编号撞到一起时，`from_records()` 会报重复的 `id`。
+- **`split` 按来源的划分对应**：来源的 `validation`、`dev` 对应 `dev`，`test` 对应 `test`。来源只有一份的，自己按编号的哈希划一部分做 `dev`，不要随机抽。
+- **只用一部分题**时，按编号的哈希排序后取前 N 道（`sorted(rows, key=lambda r: hashlib.sha256(r['qid'].encode()).hexdigest())[:200]`），不要随机抽：每次取到的都是同一批，换来源版本时大部分题也还在。
+- **参考解照样要过自检**（第 7 节）：先跑 `ipandora eval selfcheck`。来源的标准答案和本页的判定写法对不上（比如答案有多种写法），自检会报出来，改判定（`one_of`、`contains`），不要删题了事。
+- **许可证和污染**写进顶层 `meta`（第 9 节）。公开基准很可能在模型的训练数据里，`contamination` 如实写；只靠公开基准的分数，不能说明 agent 在你的业务上行不行（第 10 节）。
+- **多轮、带环境的数据集**（工具、数据库、网页）：题目里的初始数据转成 `initial_state`，正确结果转成 `expected.state`，工具调用序列转成 `reference`；环境本身（world）是你的代码，按第 11 节写。
+
+其他格式只是"读成一行一个字典"这一步不同，`verified()`、`task()` 照用：
+
+```python
+# Parquet（pyarrow 装在你的项目里）
+import pyarrow.parquet
+
+rows = pyarrow.parquet.read_table(verified('data/test.parquet')).to_pylist()
+```
+
+```python
+# Hugging Face：下载一次，revision 写完整的提交哈希
+from huggingface_hub import hf_hub_download
+
+path = hf_hub_download(repo_id=SOURCE, filename='data/test-00000-of-00001.parquet',
+                       repo_type='dataset', revision=REVISION, local_dir='evals/qa-bench/data')
+```
+
+用 `datasets.load_dataset()` 也行，但要传 `revision=`；它会把数据转换后存进自己的缓存，按文件核对哈希不如直接下载文件方便。
