@@ -226,6 +226,27 @@ def reference_calls(reference: Any) -> Optional[int]:
 SCHEMA_PROBLEM = '工具声明的参数 schema 无效'
 
 
+def catalog(tools: Any) -> Optional[Dict[str, Any]]:
+    """
+    The tools an agent was given, as name -> JSON Schema of the arguments
+    (None: not described). A mapping is taken as it is; a list of names --
+    what a world without schemas naturally returns -- is names without
+    schemas. None stays None: not known.
+    """
+    if tools is None:
+        return None
+    if isinstance(tools, dict):
+        return dict(tools)
+    if isinstance(tools, (str, bytes)):
+        raise ValueError('tools is name -> JSON Schema, or a list of names; got the text {!r}'.format(tools))
+    _out = {}
+    for _name in tools:
+        if not isinstance(_name, str):
+            raise ValueError('tools is name -> JSON Schema, or a list of names; got {!r}'.format(_name))
+        _out[_name] = None
+    return _out
+
+
 def process(trajectory: Any, tools: Optional[Dict[str, Any]] = None,
             reference: Optional[int] = None) -> Dict[str, Any]:
     """
@@ -279,4 +300,4 @@ def _against(args: Any, schema: Dict[str, Any]) -> str:
 
 
 __all__ = ['MESSAGE', 'TOOL', 'SANDBOX', 'RESULT', 'KINDS', 'ROLES', 'message', 'tool', 'sandbox', 'ended',
-           'validate', 'Validation', 'tool_errors', 'reference_calls', 'process', 'SCHEMA_PROBLEM']
+           'validate', 'Validation', 'tool_errors', 'reference_calls', 'process', 'catalog', 'SCHEMA_PROBLEM']

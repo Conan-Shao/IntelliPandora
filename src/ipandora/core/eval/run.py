@@ -82,9 +82,15 @@ def run_trial(task: Task, index: int, agent: Callable, grade: Callable,
     _trial = Trial(task_id=task.id, index=index, output=_result_value.output,
                    trajectory=list(_result_value.trajectory or []),
                    cost=dict(_result_value.cost or {}), seconds=_seconds, ended=_ended)
-    _tools = getattr(_result_value, 'tools', None)
-    _trial.process = trajectory.process(_trial.trajectory, _tools if isinstance(_tools, dict) else None,
-                                        reference)
+    _unread = ''
+    try:
+        _tools = trajectory.catalog(getattr(_result_value, 'tools', None))
+    except ValueError as exc:
+        # a signal, not a judgement: the trial is not failed for it, and the report says why it is missing
+        _tools, _unread = None, str(exc)
+    _trial.process = trajectory.process(_trial.trajectory, _tools, reference)
+    if _unread:
+        _trial.process['tools_problem'] = _unread
     try:
         _trial.checks = grade_one(task, _result_value, grade) + _budget_checks(task, _trial)
         if judges is not None:
@@ -148,6 +154,9 @@ def _masked(trial: Trial, result: AgentResult) -> Trial:
     trial.checks = [dict(_c, **{_k: _mask(_c[_k]) for _k in ('name', 'expr', 'claim')
                                 if isinstance(_c.get(_k), str)}) for _c in trial.checks]
     trial.error = _mask(trial.error)
+    # a tool's schema refusing an argument quotes the argument: a canary the agent
+    # passed to a tool reached the report through the process signals (CR53)
+    trial.process = _mask(_plain(trial.process))
     return trial
 
 

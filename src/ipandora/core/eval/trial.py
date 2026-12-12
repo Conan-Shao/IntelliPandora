@@ -100,7 +100,7 @@ class AgentResult:
     tools: Optional[Dict[str, Any]] = None
     """
     The tools the agent was given: name -> the JSON Schema of its arguments
-    (None: not described). standard.converse() takes it from the world's
+    (None: not described), or a list of names. standard.converse() takes it from the world's
     tools(). With it, the trial's process signals say which calls named a
     tool that does not exist, and which arguments the schema refuses.
     """
