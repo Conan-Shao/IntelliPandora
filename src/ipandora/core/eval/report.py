@@ -109,14 +109,28 @@ def _brief(value: Any) -> str:
     return _text if len(_text) <= REPLAY_TEXT else _text[:REPLAY_TEXT] + '…（共 {} 字）'.format(len(_text))
 
 
-def _steps(trial) -> List[Dict[str, Any]]:
+def _steps(trial, unplaced: Optional[List[Dict[str, Any]]] = None) -> List[Dict[str, Any]]:
     """
     A trial's trajectory as the report shows it, each step with what it is
-    compared by and what is known about it: an injected fault on that call
-    of that tool, a tool the agent was not given.
+    compared by and what is known about it: an injected fault, a tool the
+    agent was not given.
+
+    A fault that raises is marked on a step of that tool that carries an
+    error, the first such step for the first such fault: the world counts
+    every call, the trajectory holds only the calls the agent wrote down,
+    and one that retried and wrote down only the call that worked would put
+    the mark on that call (CR55). A missing field raises nothing, so it is
+    marked on the n-th call of the tool. The faults no step could carry are
+    added to `unplaced`.
     """
     _process = trial.process or {}
-    _faults = {(_f.get('tool'), _f.get('call')): _f.get('error') for _f in _process.get('faults') or []}
+    _raising: Dict[str, List[str]] = {}
+    _fields = {}
+    for _f in sorted(_process.get('faults') or [], key=lambda _f: _f.get('call') or 0):
+        if _f.get('error') == 'missing_field':
+            _fields[(_f.get('tool'), _f.get('call'))] = _f
+        else:
+            _raising.setdefault(_f.get('tool'), []).append(_f)
     _unknown = set(_process.get('unknown') or [])
     _seen: Dict[str, int] = {}
     _out = []
@@ -127,8 +141,10 @@ def _steps(trial) -> List[Dict[str, Any]]:
         _marks = []
         if _kind == 'tool':
             _n = _seen[_name] = _seen.get(_name, 0) + 1
-            if (_name, _n) in _faults:
-                _marks.append('注入：{}'.format(_faults[(_name, _n)]))
+            if _e.get('error') and _raising.get(_name):
+                _marks.append('注入：{}'.format(_raising[_name].pop(0).get('error')))
+            elif (_name, _n) in _fields:
+                _marks.append('注入：{}'.format(_fields.pop((_name, _n)).get('error')))
             if _name in _unknown:
                 _marks.append('不存在的工具')
             _args = _e.get('args')
@@ -140,6 +156,9 @@ def _steps(trial) -> List[Dict[str, Any]]:
         _out.append({'t': _e.get('t'), 'kind': _kind, 'name': _name, 'role': _e.get('role') or '',
                      'call': _brief(_call), 'result': _brief(_e.get('result')) if _kind == 'tool' else '',
                      'error': _brief(_e.get('error')), 'marks': _marks, 'key': _key})
+    if unplaced is not None:
+        unplaced.extend(_f for _left in _raising.values() for _f in _left)
+        unplaced.extend(_fields.values())
     return _out
 
 
@@ -153,9 +172,12 @@ def replay(trial, other=None) -> Dict[str, Any]:
     Messages are compared by who speaks, not by what is said: a model words
     things differently every time.
     """
-    _mine = _steps(trial)
-    _out = {'steps': _mine[:REPLAY_STEPS], 'cut': max(0, len(_mine) - REPLAY_STEPS), 'pair': None}
-    if other is None:
+    _unplaced: List[Dict[str, Any]] = []
+    _mine = _steps(trial, _unplaced)
+    _out = {'steps': _mine[:REPLAY_STEPS], 'cut': max(0, len(_mine) - REPLAY_STEPS), 'pair': None,
+            'unplaced': _unplaced}
+    # side by side only when both have steps: against an empty one, every step "differs"
+    if other is None or not _mine or not _steps(other):
         return _out
     _theirs = _steps(other)
     _n = min(max(len(_mine), len(_theirs)), REPLAY_STEPS)
