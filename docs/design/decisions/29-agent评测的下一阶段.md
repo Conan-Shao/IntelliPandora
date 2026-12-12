@@ -144,3 +144,14 @@
 - **kappa 带 95% 区间**（按行重采样），门禁仍然看点估计，同时配上 `--min-n`：区间用来说明这个数有多可信，而不是让门禁去猜。
 - 第二部分（校准通过的评委能不能计入成败）等用户决定。
 - CR51 补上了门禁的几个漏洞：只有一种结论时 kappa 没有定义，门禁不再放过；区间里不再计入只有一种结论的重采样；`--all-checks` 导出的确定性判定合成一组；没有 `claim` 一栏的旧版导出会注明是合在一起算的。见 `docs/design/reviews/51-CR51.md`。
+
+## 附：3.3 第二部分，校准过的评委计入成败（2026-12-12）
+
+用户的决定：**默认不计入，显式声明后才计入**。
+
+- **校准记录**：`ipandora eval agreement labels.jsonl --record judge_calibration.json` 写出每个评委（按 claim）的行数、一致率、kappa、区间、是否只有一种结论，以及标注文件的名字和 SHA-256。记录提交进仓库，在 diff 里审。
+- **声明**：spec 里写 `COUNT_JUDGES = {'record': ..., 'min_kappa': ..., 'min_n': ...}`，三项都必须写，框架不给门槛的默认值。
+- **核对**（`calibration.Counted.mark`，在判出成败之前进行）：claim 在记录里、行数不少于 `min_n`、不是只有一种结论、kappa 不低于 `min_kappa`，这条判定才标上 `counted`；否则照旧只展示，并在判定上写明原因。`Trial.counted()` 只认 `counted is True`，所以没有声明时行为和以前完全一样。
+- **可比性**：计入的评委（claims）和记录的 SHA-256 写进版本清单。和基线计入的评委不同时，报告说"不可比"。
+- **只支持 `eval run`**：Inspect 评分器的 claim 是 `inspect score <名字> >= <阈值>`，不含模型和提示，换了模型 claim 不变，旧的校准会被错用。
+- `AGENTS.md` 的"LLM 不参与判定"注明了这个唯一的例外；决策 03、13 末尾各追加了一段说明。

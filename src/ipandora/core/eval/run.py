@@ -56,7 +56,8 @@ def grade_one(task: Task, result: AgentResult, grade: Callable) -> List[Dict[str
 
 
 def run_trial(task: Task, index: int, agent: Callable, grade: Callable,
-              broken_tasks=frozenset()) -> Trial:
+              broken_tasks=frozenset(), judges=None) -> Trial:
+    """One trial. `judges`: a calibration.Counted -- which model judges' verdicts count; None, none do."""
     _start = time.perf_counter()
     try:
         _result_value = _result(agent(task))
@@ -79,6 +80,8 @@ def run_trial(task: Task, index: int, agent: Callable, grade: Callable,
                    cost=dict(_result_value.cost or {}), seconds=_seconds, ended=_ended)
     try:
         _trial.checks = grade_one(task, _result_value, grade) + _budget_checks(task, _trial)
+        if judges is not None:
+            judges.mark(_trial.checks)
     except Exception as exc:  # noqa: BLE001 -- the grader is under test too
         # a task the grader cannot read is the task's fault, not the grader's
         _trial.status, _trial.category = NO_VERDICT, TASK if isinstance(exc, TaskError) else GRADER
@@ -102,7 +105,7 @@ def _cut(text: str) -> str:
 
 
 def run_with_retries(task: Task, index: int, agent: Callable, grade: Callable, broken_tasks=frozenset(),
-                     retries: int = 0, wait: float = 0.0, sleep: Callable = time.sleep) -> Trial:
+                     retries: int = 0, wait: float = 0.0, sleep: Callable = time.sleep, judges=None) -> Trial:
     """
     run_trial(), tried again while the infrastructure fails -- the agent
     raised: a container that did not start, an API 5xx, a rate limit -- at
@@ -113,7 +116,7 @@ def run_with_retries(task: Task, index: int, agent: Callable, grade: Callable, b
     """
     _errors: List[str] = []
     while True:
-        _trial = run_trial(task, index, agent, grade, broken_tasks)
+        _trial = run_trial(task, index, agent, grade, broken_tasks, judges)
         if _trial.status != INFRA or len(_errors) >= retries:
             _trial.infra_errors = _errors
             return _trial
@@ -306,6 +309,7 @@ class EvalRun:
                                         if _c.get('src') != 'llm_judge' and _c.get('kind') != 'gap'),
             'judge_checks': len(_judge),
             'judge_uncertain': sum(1 for _c in _judge if _c.get('uncertain')),
+            'judge_counted': sum(1 for _c in _judge if _c.get('counted') is True),
             'cost': _cost,
             'cost_per_trial': {_k2: _v / len(_trials) for _k2, _v in _cost.items()} if _trials else {},
             'by_category': self.by_category(task_ids),
@@ -376,7 +380,8 @@ def new_run_id() -> str:
 
 def evaluate(dataset: Dataset, agent: Callable, grade: Callable, trials: int = 1,
              split: Optional[str] = None, workers: int = 1, manifest: Dict[str, Any] = None,
-             check_references: bool = True, infra_retries: int = 0, retry_wait: float = 0.0) -> EvalRun:
+             check_references: bool = True, infra_retries: int = 0, retry_wait: float = 0.0,
+             judges=None) -> EvalRun:
     """
     Run every task of `dataset` (or one split of it) `trials` times.
 
@@ -393,6 +398,10 @@ def evaluate(dataset: Dataset, agent: Callable, grade: Callable, trials: int = 1
                     never retried. Every attempt counts in summary()'s
                     infra_rate.
     :param retry_wait: seconds before the first retry, doubling after each.
+    :param judges:  a calibration.Counted: the model judges whose verdicts
+                    count towards success, because a calibration record shows
+                    them at the bar the spec declared. None (the default): no
+                    model judge counts. Recorded in the manifest.
     """
     if trials < 1:
         raise ValueError('trials must be at least 1')
@@ -410,6 +419,8 @@ def evaluate(dataset: Dataset, agent: Callable, grade: Callable, trials: int = 1
     _manifest.split, _manifest.trials = split or '', trials
     _manifest.infra_retries = infra_retries
     _manifest.framework = _manifest.framework or framework_version()
+    if judges is not None:
+        _manifest.judges_counted, _manifest.calibration = judges.claims, judges.sha256
 
     _problems = selfcheck(_data, grade) if check_references else []
     # only a reference that exists and fails proves the task wrong; a missing
@@ -420,9 +431,10 @@ def evaluate(dataset: Dataset, agent: Callable, grade: Callable, trials: int = 1
     if workers and workers > 1:
         with ThreadPoolExecutor(max_workers=workers) as _pool:
             _done = list(_pool.map(lambda _j: run_with_retries(_j[0], _j[1], agent, grade, _broken,
-                                                               infra_retries, retry_wait), _jobs))
+                                                               infra_retries, retry_wait, judges=judges), _jobs))
     else:
-        _done = [run_with_retries(_t, _i, agent, grade, _broken, infra_retries, retry_wait) for _t, _i in _jobs]
+        _done = [run_with_retries(_t, _i, agent, grade, _broken, infra_retries, retry_wait, judges=judges)
+                 for _t, _i in _jobs]
     return EvalRun(run_id=new_run_id(), manifest=_manifest,
                    tasks=[{'id': _t.id, 'tags': dict(_t.tags), 'polarity': _t.polarity,
                            'split': _t.split} for _t in _data.tasks],

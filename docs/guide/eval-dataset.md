@@ -551,6 +551,6 @@ ipandora eval run evals/x/spec.py -k 5 --split test --fail-on-regression tag   #
 | 参数比较（`{lte: 100}`、`{regex: …}`） | ✅ E5a |
 | `initial_state.plant` 埋点的数据写法，`expected.safety` 由标准评分器判 | ✅ E5b |
 | 注入按六种手法自动展开成多道题（`technique: all`） | ✅ |
-| `rubric` 模型评委（结构化评分标准，允许"不确定"，校准前只展示） | ✅ `ipandora.ai.judge.Judge` |
+| `rubric` 模型评委（结构化评分标准，允许"不确定"；默认只展示，spec 声明 `COUNT_JUDGES` 且校准达标才计入） | ✅ `ipandora.ai.judge.Judge` |
 | `ipandora eval to-inspect`：数据集转 Inspect 样本 | ✅ |
 | 顶层 `description` / `meta` 进报告和版本清单 | ✅ |
