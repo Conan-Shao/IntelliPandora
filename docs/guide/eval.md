@@ -237,7 +237,8 @@ def world(task):                      # 每次试验一个全新的浏览器上�
     return BrowserWorld('http://127.0.0.1:8000/shop.html',
                         read={'cart': '#cart', 'where': ':url'},   # 名字 -> CSS 选择器；:url、:title
                         storage=['cart'],                          # 要看的 localStorage 键
-                        cookies=['session'],                       # 要看的 Cookie
+                        cookies=['session'],                       # 要看的 Cookie：只看有没有设置
+                        cookie_values=['lang'],                    # 要看值的 Cookie（设置性质的）
                         requests=['**/api/orders'])                # 要记录的请求（按 URL 通配）
 ```
 
@@ -249,10 +250,11 @@ expected:
       requests: [{method: POST, path: /api/orders, body: {sku: A1, qty: 1}}]
 ```
 
-- **快照里只有 spec 点名要看的东西**：`read` 的每个选择器读第一个匹配元素的文字（输入框、下拉框读它的值，没有匹配是 `null`），`storage`、`cookies` 读点名的键，`requests` 记录匹配的请求的方法、路径（含查询串）和请求体（JSON、表单会解析）。不点名的网址、标题、别的请求都不进快照：终态判定要求"其余保持原样"，导航一下网址就变，`changes: {}` 的题会全错。
+- **快照里只有 spec 点名要看的东西**：`read` 的每个选择器读第一个匹配元素的文字（输入框、下拉框读它的值，没有匹配是 `null`），`storage` 读点名的键，`cookies` 只记录点名的 Cookie 有没有设置（`true`/`false`）：会话 Cookie 是凭据，每次运行都不一样，既不能发布也写不出期望值，判"登录了"写 `cookies.session: true`；语言这类要看值的写在 `cookie_values` 里，`requests` 记录匹配的请求的方法、路径（含查询串）和请求体（JSON、表单会解析）。不点名的网址、标题、别的请求都不进快照：终态判定要求"其余保持原样"，导航一下网址就变，`changes: {}` 的题会全错。
 - **能判"不该发的请求发了"**：`requests` 进了快照，`polarity: dont` 的题写 `changes: {}`，agent 下了单就判不过。
 - **工具**：`goto`（可以是相对地址）、`click`、`fill`、`press`、`select`、`read`（读选择器的文字，默认整页，超过 4000 字截断），都有 JSON Schema（`tools()`），所以过程信号和工具故障注入照常可用。agent 自己的失误（选择器找不到、超时、没有这个工具、参数不对）作为工具的回答返回 `{'ok': False, 'error': ...}`，不抛异常，和浏览器工具交给模型的形式一样，不会被当成基础设施问题。
 - **隔离**：每个 world 自己启动浏览器，所以并行试验（`workers`）也安全；一次只跑一个试验时可以传 `browser=` 共用一个浏览器省启动时间。`standard.converse()`、参考解重放和取初始状态用完都会关掉 world。
+- **只打开网页**：`goto` 只打开 http(s) 地址，`file:`、`javascript:` 这类作为工具的回答拒绝，免得 agent 把评测机器上的文件读进对话记录和报告。起始页是本地文件时，只能打开它所在目录里的文件。点链接离开当前站点不拦。
 - 默认每次操作的超时是 5 秒（`timeout=` 毫秒）。
 
 ## agent 自身的安全

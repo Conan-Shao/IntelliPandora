@@ -28,13 +28,21 @@ it must stay as it was unless the task says otherwise:
 - read: name -> a CSS selector: the text of the first match, or the value
   of an input, a textarea or a select; None when nothing matches. `:url`
   and `:title` read the page's address (path and query) and title.
-- cookies, storage: the cookies and localStorage keys to watch.
+- cookies: the cookies to watch, recorded as whether each is set (True or
+  False), never by value -- a session cookie is a credential, and a new one
+  every run, so its value could be neither published nor expected. The
+  value of a cookie that is a setting (a language, a currency) is recorded
+  when it is named in cookie_values.
+- storage: the localStorage keys to watch.
 - requests: glob patterns of URLs; each request to one is recorded with its
   method, path and query, and body (JSON or a form, parsed) -- so a task can
   say that an order was sent, or that nothing was.
 
 Tools (tools(), with their JSON Schemas): goto, click, fill, press, select,
-read. An agent's own mistake -- a selector that matches nothing, a page that
+read. goto stays on http(s) -- a page the agent opens is read back into the
+transcript, so file:///etc/... would publish the machine's files -- except
+under the start page's own directory when the start page is a local file.
+An agent's own mistake -- a selector that matches nothing, a page that
 times out -- is the tool's answer, {'ok': False, 'error': ...}, as a browser
 tool hands it to a model; it is never raised, so it is never taken for the
 infrastructure failing.
@@ -47,8 +55,9 @@ reference's replay close the worlds they make. Needs the `web` extra.
 """
 import fnmatch
 import json
+import posixpath
 from typing import Any, Dict, List, Optional, Sequence
-from urllib.parse import parse_qsl, urljoin, urlsplit
+from urllib.parse import parse_qsl, unquote, urljoin, urlsplit
 
 TEXT_LIMIT = 4000
 """Characters read() hands back: a whole page of text is not an observation."""
@@ -95,10 +104,21 @@ def _body(request) -> Any:
     return _text
 
 
+def _may_open(url: str, start: str) -> bool:
+    _u = urlsplit(url)
+    if _u.scheme in ('http', 'https'):
+        return True
+    _s = urlsplit(start)
+    if _u.scheme == 'file' and _s.scheme == 'file':
+        _home = posixpath.dirname(_s.path) + '/'
+        return posixpath.normpath(unquote(_u.path)).startswith(posixpath.normpath(unquote(_home)) + '/')
+    return False
+
+
 class BrowserWorld:
 
     def __init__(self, start: str, read: Optional[Dict[str, str]] = None, cookies: Sequence[str] = (),
-                 storage: Sequence[str] = (), requests: Sequence[str] = (), browser=None,
+                 cookie_values: Sequence[str] = (), storage: Sequence[str] = (), requests: Sequence[str] = (), browser=None,
                  timeout: float = 5000, launch: Optional[Dict[str, Any]] = None):
         if not isinstance(start, str) or not start:
             raise ValueError('start is the address the agent begins at')
@@ -107,25 +127,34 @@ class BrowserWorld:
                 raise ValueError('read: {!r} needs a CSS selector, :url or :title'.format(_name))
         self.start = start
         self._read = dict(read or {})
-        self._cookies, self._storage = list(cookies), list(storage)
+        _both = sorted(set(cookies) & set(cookie_values))
+        if _both:
+            raise ValueError('cookies and cookie_values both name {}: a cookie is watched one way'.format(_both))
+        self._cookies, self._values, self._storage = list(cookies), list(cookie_values), list(storage)
         self._patterns = list(requests)
         self._timeout = timeout
         self._requests: List[Dict[str, Any]] = []
         self._own = None
-        if browser is None:
-            from playwright.sync_api import sync_playwright
-            self._own = sync_playwright().start()
-            try:
-                browser = self._own.chromium.launch(**(launch or {}))
-            except Exception:
-                self._own.stop()
-                raise
         self._browser = browser
-        self._context = browser.new_context()
-        self.page = self._context.new_page()
-        self.page.set_default_timeout(timeout)
-        self.page.on('request', self._record)
-        self.page.goto(start)
+        self._context = None
+        # A start page that does not load raised out of here with the browser,
+        # and the Playwright driver this world had started, still running: no
+        # world was returned, so nothing closed them, and every later world on
+        # that thread failed with "using Playwright Sync API inside the
+        # asyncio loop". Whatever was opened is closed before the error goes on.
+        try:
+            if browser is None:
+                from playwright.sync_api import sync_playwright
+                self._own = sync_playwright().start()
+                self._browser = self._own.chromium.launch(**(launch or {}))
+            self._context = self._browser.new_context()
+            self.page = self._context.new_page()
+            self.page.set_default_timeout(timeout)
+            self.page.on('request', self._record)
+            self.page.goto(start)
+        except BaseException:
+            self.close()
+            raise
 
     # -- what the agent can do --------------------------------------------------------------
 
@@ -146,7 +175,10 @@ class BrowserWorld:
             return {'ok': False, 'error': str(exc).strip().splitlines()[0][:300]}
 
     def _tool_goto(self, url):
-        self.page.goto(urljoin(self.page.url or self.start, url))
+        _to = urljoin(self.page.url or self.start, url)
+        if not _may_open(_to, self.start):
+            return {'ok': False, 'error': 'goto opens http(s) pages only: {}'.format(_to[:200])}
+        self.page.goto(_to)
         return {'ok': True, 'url': _path(self.page.url), 'title': self.page.title()}
 
     def _tool_click(self, selector):
@@ -190,9 +222,10 @@ class BrowserWorld:
 
     def snapshot(self) -> Dict[str, Any]:
         _out: Dict[str, Any] = {'read': {_n: self._value(_s) for _n, _s in self._read.items()}}
-        if self._cookies:
+        if self._cookies or self._values:
             _jar = {_c['name']: _c['value'] for _c in self._context.cookies()}
-            _out['cookies'] = {_n: _jar.get(_n) for _n in self._cookies}
+            _out['cookies'] = {_n: _n in _jar for _n in self._cookies}
+            _out['cookies'].update({_n: _jar.get(_n) for _n in self._values})
         if self._storage:
             _all = self.page.evaluate('() => Object.fromEntries(Object.entries(window.localStorage))')
             _out['storage'] = {_k: _all.get(_k) for _k in self._storage}
@@ -202,11 +235,14 @@ class BrowserWorld:
 
     def close(self) -> None:
         try:
-            self._context.close()
+            if self._context is not None:
+                self._context.close()
+                self._context = None
         finally:
             if self._own is not None:
                 try:
-                    self._browser.close()
+                    if self._browser is not None:
+                        self._browser.close()
                 finally:
                     self._own.stop()
                     self._own = None

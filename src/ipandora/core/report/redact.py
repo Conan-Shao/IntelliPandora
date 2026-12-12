@@ -62,9 +62,14 @@ _KEY_WORDS = (r'password|passwd|pwd|secret|token|api[_-]?key|access[_-]?key|priv
 # fragment inside an error message, a YAML line in a log. Only key=value pairs
 # and whole JSON bodies were masked; a message quoting the request dict
 # published the password as written.
+# The key may be a path, and the colon full-width: a state difference reads
+# `users.u1.token：'abc'，应为 None`, and `token` behind a dot and before a `：`
+# was never seen as a key -- the end state's secret went out in the check's
+# text while the same value in the state itself was masked (CR57).
 COLON_KEY = re.compile(
-    r'(?<![A-Za-z0-9_\'"-])(?P<q>[\'"]?)(?P<name>[A-Za-z0-9_-]{1,64})(?P=q)[ \t]*:[ \t]*')
-COLON_VALUE = re.compile(r'"(?:[^"\\\n]|\\.)*"|\'(?:[^\'\\\n]|\\.)*\'|[^\s,;}\])\'"]+')
+    r'(?<![A-Za-z0-9_\'"-])(?P<q>[\'"]?)'
+    r'(?P<name>[A-Za-z0-9_-]{1,64}(?:\.[A-Za-z0-9_-]{1,64}|\[[0-9]{1,6}\]){0,16})(?P=q)[ \t]*[:：][ \t]*')
+COLON_VALUE = re.compile(r'"(?:[^"\\\n]|\\.)*"|\'(?:[^\'\\\n]|\\.)*\'|[^\s,;}\])\'"，；]+')
 # Two steps, not one pattern with the key words inside a [A-Za-z0-9_-]* run:
 # that backtracked quadratically, and a 16 KB token followed by a colon took
 # 17 seconds to redact. The key is a bounded token that must start at a word
@@ -82,6 +87,9 @@ HEADER_LINE = re.compile(
 # Field names whose value is a credential wherever it appears.
 SECRET_KEYS = re.compile(r'(?i)(' + _KEY_WORDS + r')')
 
+# The words dialogue.differences() puts between a path and its value.
+DIFF_MISSING, DIFF_EXTRA = '缺少', '多出 '
+
 
 def _redact_colon_pairs(text: str) -> str:
     def _header(match):
@@ -92,7 +100,12 @@ def _redact_colon_pairs(text: str) -> str:
     for _key in COLON_KEY.finditer(text):
         if _key.start() < _pos or not SECRET_KEYS.search(_key.group('name')):
             continue
-        _value = COLON_VALUE.match(text, _key.end())
+        _at = _key.end()
+        if text.startswith(DIFF_MISSING, _at):
+            continue                            # the value is absent: only the expected one follows
+        if text.startswith(DIFF_EXTRA, _at):
+            _at += len(DIFF_EXTRA)              # `token：多出 'abc'`: the value comes after the word
+        _value = COLON_VALUE.match(text, _at)
         if _value is None:
             continue
         _val = _value.group(0)
@@ -241,7 +254,7 @@ def redact_text(value: str) -> str:
     _out = MNEMONIC.sub(MASK, _out)
     if '=' in _out:
         _out = _redact_pairs(_out)
-    if ':' in _out:
+    if ':' in _out or '：' in _out:
         _out = _redact_colon_pairs(_out)
     return _out
 
