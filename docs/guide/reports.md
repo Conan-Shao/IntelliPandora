@@ -89,7 +89,7 @@ HTML 和 JSON 出自同一份数据。**脱敏在 `build()` 时完成，不在�
 
 会被掩码的东西，靠两个独立信号识别：
 
-- **字段名**：`password` `token` `api_key` `mnemonic` `signedTx` `Authorization` `Cookie`、卡的安全码 `cvv` `cvc` `security_code` …。JSON 里的字段、请求头，以及 `key=value` 形式的文本都按名字认：表单请求体 `username=alice&password=…`、URL 查询串 `?access_token=…`、消息里的 `password=…`；还有冒号形式：消息里引用的字典 `{'password': '…'}`、JSON 片段 `"token": "…"`、YAML 行 `password: …`，以及文本里整行的 `Cookie: …`、`Authorization: …`
+- **字段名**：`password` `token` `api_key` `mnemonic` `signedTx` `Authorization` `Cookie`、卡的安全码 `cvv` `cvc` `security_code` …。JSON 里的字段、请求头，以及 `key=value` 形式的文本都按名字认：表单请求体 `username=alice&password=…`、URL 查询串 `?access_token=…`、消息里的 `password=…`；还有冒号形式：消息里引用的字典 `{'password': '…'}`、JSON 片段 `"token": "…"`、YAML 行 `password: …`、终态比较的差异 `users.u1.token：'…'，应为 …`（路径里任何一段是凭据名都算），以及文本里整行的 `Cookie: …`、`Authorization: …`
 - **值的形状**：以太坊私钥 `0x[64位hex]`、JWT、`sk-` 前缀、AWS AKIA、PEM 私钥块、助记词
 - **银行卡号**：只留后四位（`****2233`），文本里的、JSON 里以数字存的都算，可以用空格或连字符分组，紧挨着汉字写的（`卡号6222…`）也算。要同时满足卡组织的号段、该号段的长度和 Luhn 校验位，所以订单号、毫秒时间戳、手机号不受影响；银联（62 开头、16 到 19 位）不要求 Luhn，因为有的银联卡没有校验位，同样长度、62 开头的业务编号也会被掩码。卡组织和支付平台公开的测试卡号（`4242424242424242`、`4111111111111111`、`5555555555554444` 等，名单在 `redact.PUBLIC_TEST_CARDS`）不掩码：它们不是任何人的卡，测支付接口时要看得到
 

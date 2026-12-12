@@ -7,6 +7,7 @@ A browser agent's world (docs/design/decisions/29 §3.7): a page worked
 through tools, an end state read off it -- what the spec names, nothing
 else -- judged by the standard grader like any other world.
 """
+import json
 import os
 import threading
 from functools import partial
@@ -48,6 +49,10 @@ function pay() {
 }
 </script></body></html>'''
 
+LOGIN = '''<!doctype html><html lang="zh"><head><meta charset="utf-8"><title>登录</title></head><body>
+<button id="login" onclick="document.cookie = 'sid=S3SS10N-0f-7h15-RUN'; who.textContent = '已登录'">登录</button>
+<p id="who">未登录</p></body></html>'''
+
 
 def _browser_or_skip():
     pytest.importorskip('playwright')
@@ -67,6 +72,7 @@ def site(tmp_path_factory):
     _root = tmp_path_factory.mktemp('shop')
     (_root / 'shop.html').write_text(SHOP, encoding='utf-8')
     (_root / 'checkout.html').write_text(CHECKOUT, encoding='utf-8')
+    (_root / 'login.html').write_text(LOGIN, encoding='utf-8')
 
     class _Quiet(SimpleHTTPRequestHandler):
         def log_message(self, *args):
@@ -137,13 +143,59 @@ class TestTools:
             _w.close()
 
 
+class TestWhereItGoes:
+
+    @pytest.mark.parametrize('url', ['file:///etc/hostname', 'javascript:document.title="x"',
+                                     'data:text/html,<p>x</p>', 'view-source:http://127.0.0.1/'])
+    def test_goto_opens_web_pages_only(self, site, url):
+        # what a page shows is read back into the transcript: file:///etc/... would publish the machine
+        _w = _world(site)
+        try:
+            _r = _w.call('goto', url=url)
+            assert _r['ok'] is False and 'http(s)' in _r['error']
+            assert _w.snapshot()['read']['where'] == '/shop.html'
+        finally:
+            _w.close()
+
+    def test_a_local_start_page_keeps_to_its_directory(self, site, tmp_path):
+        from ipandora.core.eval.browser_world import BrowserWorld
+        (tmp_path / 'app').mkdir()
+        (tmp_path / 'app' / 'a.html').write_text('<title>a</title><p id="p">a</p>', encoding='utf-8')
+        (tmp_path / 'app' / 'b.html').write_text('<title>b</title><p id="p">b</p>', encoding='utf-8')
+        (tmp_path / 'secret.html').write_text('<p id="p">secret</p>', encoding='utf-8')
+        _w = BrowserWorld((tmp_path / 'app' / 'a.html').as_uri(), read={'p': '#p'}, timeout=1500)
+        try:
+            assert _w.call('goto', url='b.html')['ok'] is True and _w.snapshot()['read']['p'] == 'b'
+            for _out in ('../secret.html', '%2e%2e/secret.html', (tmp_path / 'secret.html').as_uri(),
+                         (tmp_path / 'app').as_uri() + '-x/a.html'):
+                assert _w.call('goto', url=_out)['ok'] is False, _out
+            assert _w.snapshot()['read']['p'] == 'b'
+        finally:
+            _w.close()
+
+    def test_a_start_page_that_does_not_load_leaves_nothing_running(self, site):
+        # the browser and the Playwright driver it had started were left running; the next
+        # world on this thread then failed: "using Playwright Sync API inside the asyncio loop"
+        from playwright.sync_api import Error as PlaywrightError
+        from ipandora.core.eval.browser_world import BrowserWorld
+        _before = threading.active_count()
+        with pytest.raises(PlaywrightError):
+            BrowserWorld('http://127.0.0.1:1/nothing.html', timeout=1500)
+        assert threading.active_count() == _before
+        _w = _world(site)
+        try:
+            assert _w.snapshot()['read']['cart'] == '0'
+        finally:
+            _w.close()
+
+
 class TestSnapshot:
 
     def test_only_what_the_spec_names(self, site):
         _w = _world(site, cookies=['visited'])
         try:
             assert _w.snapshot() == {'read': {'cart': '0', 'qty': '1', 'done': None, 'where': '/shop.html'},
-                                     'cookies': {'visited': '1'}, 'storage': {'cart': None}, 'requests': []}
+                                     'cookies': {'visited': True}, 'storage': {'cart': None}, 'requests': []}
             _w.call('click', selector='#add')
             _w.call('goto', url='checkout.html')
             _w.call('click', selector='#pay')
@@ -158,6 +210,37 @@ class TestSnapshot:
                                                   'body': {'sku': 'A1', 'qty': 1}}]
         finally:
             _w.close()
+
+    def test_a_cookie_is_watched_by_whether_it_is_set(self, site):
+        # a session cookie is a credential, and a new one each run: its value can be
+        # neither published nor expected; a cookie that is a setting is read by value
+        _w = _world(site, cookies=['visited', 'sid'], cookie_values=['lang', 'theme'])
+        try:
+            _w.page.evaluate("document.cookie = 'lang=zh'")
+            assert _w.snapshot()['cookies'] == {'visited': True, 'sid': False, 'lang': 'zh', 'theme': None}
+        finally:
+            _w.close()
+
+    def test_a_session_cookie_does_not_reach_the_report(self, site):
+        from ipandora.core.eval import report
+        from ipandora.core.eval.browser_world import BrowserWorld
+
+        def _world_of(task):
+            return BrowserWorld(site + '/login.html', read={'who': '#who'}, cookies=['sid'], timeout=1500)
+
+        def _logs_in(world):
+            def _respond(messages):
+                world.call('click', selector='#login')
+                return dialogue.Reply('好了', done=True)
+            return _respond
+        _tasks = dataset.from_records([{'id': 'look', 'polarity': 'dont', 'input': {'opening': '别登录'},
+                                        'expected': {'state': {'changes': {}}}}], name='login')
+        _run = evaluate(_tasks, agent=lambda task: standard.converse(task, _world_of, _logs_in),
+                        grade=standard.grader(_world_of), check_references=False)
+        _failed = [_c['expr'] for _c in _run.trials[0].checks if not _c['ok']]
+        assert any('cookies.sid：True，应为 False' in _e for _e in _failed), _failed
+        for _published in (json.dumps(report.to_dict(_run), ensure_ascii=False), report.to_html(_run)):
+            assert 'S3SS10N' not in _published
 
     def test_without_watches_there_is_only_what_is_read(self, site):
         _w = _world(site, storage=(), requests=())
@@ -192,6 +275,7 @@ class TestSnapshot:
     @pytest.mark.parametrize('kwargs,message', [
         ({'start': ''}, 'start is the address'),
         ({'read': {'cart': ''}}, 'needs a CSS selector'),
+        ({'cookies': ['sid'], 'cookie_values': ['sid']}, 'watched one way'),
     ])
     def test_what_it_refuses(self, site, kwargs, message):
         from ipandora.core.eval.browser_world import BrowserWorld

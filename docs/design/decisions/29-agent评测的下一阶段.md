@@ -191,3 +191,4 @@
 - **agent 的失误作为工具的回答返回**，不抛异常：选择器找不到、超时、工具不存在、参数不对，都返回 `{'ok': False, 'error': ...}`，所以不会被归为基础设施问题。
 - **关闭 world**：`standard.converse()`、参考解重放、取初始状态用完都会调用 world 的 `close()`，有这个方法的才调用。原来的 world 都是内存里的对象，不需要关闭，浏览器 world 不关就会泄漏浏览器进程。
 - 每个 world 自己启动浏览器，并行试验也安全（Playwright 的对象属于创建它的那个线程）；传 `browser=` 可以共用一个。
+- CR57：`cookies=` 改为只记录有没有设置，值不进快照（会话 Cookie 是凭据，每次都不一样），要看值的写 `cookie_values=`；判定文字里按路径写出的凭据（`users.u1.token：'…'`）也会遮；起始页打不开时关掉已经启动的浏览器和驱动；`goto` 只打开 http(s) 页面。见 `docs/design/reviews/57-CR57.md`。
