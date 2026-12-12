@@ -18,8 +18,12 @@ from datetime import datetime
 
 
 def new_id(prefix: str) -> str:
-    """`<prefix>-YYYYmmdd-HHMMSS-mmm-xxxxxx`: the start time, then 24 random bits."""
-    return '{}-{}-{}'.format(prefix, datetime.now().strftime('%Y%m%d-%H%M%S-%f')[:-3], secrets.token_hex(3))
+    """
+    `<prefix>-YYYYmmdd-HHMMSS-mmm-xxxxxxxxxxxx`: the start time, then 48 random
+    bits. 24 were too few: of 2000 ids made in a row, a few hundred share a
+    millisecond, and about one such batch in a hundred had two alike.
+    """
+    return '{}-{}-{}'.format(prefix, datetime.now().strftime('%Y%m%d-%H%M%S-%f')[:-3], secrets.token_hex(6))
 
 
 __all__ = ['new_id']

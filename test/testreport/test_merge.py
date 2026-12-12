@@ -244,7 +244,7 @@ class TestDetails:
     def test_ids_and_times_have_the_usual_shape(self):
         import re
         _m = merge([shard('s1', case('a'))])
-        assert re.fullmatch(r'merge-\d{8}-\d{6}-\d{3}-[0-9a-f]{6}', _m.run_id)
+        assert re.fullmatch(r'merge-\d{8}-\d{6}-\d{3}-[0-9a-f]{12}', _m.run_id)
         assert re.fullmatch(r'\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}', _m.generated)
 
     def test_the_title(self):

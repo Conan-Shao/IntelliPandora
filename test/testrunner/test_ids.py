@@ -24,7 +24,14 @@ from ipandora.utils.ids import new_id
 def test_ids_made_in_the_same_millisecond_differ(make, prefix):
     _ids = [make() for _ in range(2000)]
     assert len(set(_ids)) == len(_ids)
-    assert all(re.fullmatch(prefix + r'-\d{8}-\d{6}-\d{3}-[0-9a-f]{6}', _i) for _i in _ids)
+    assert all(re.fullmatch(prefix + r'-\d{8}-\d{6}-\d{3}-[0-9a-f]{12}', _i) for _i in _ids)
+
+
+def test_many_batches_in_the_same_millisecond_still_differ():
+    # 24 random bits gave two alike in about one batch of 2000 in a hundred
+    for _ in range(100):
+        _ids = [new_id('run') for _ in range(2000)]
+        assert len(set(_ids)) == len(_ids)
 
 
 def test_ids_from_several_threads_at_once_differ():
