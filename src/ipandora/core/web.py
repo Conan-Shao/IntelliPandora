@@ -615,16 +615,18 @@ def pytest_args(existing, output_dir: str = '') -> list:
     from ipandora.core.schedule.runtime import Runtime
     _given = ' '.join(existing)
     _args = []
+    # values attached (`--output=...`): a separate one is taken by pytest for a
+    # possible path when it decides the rootdir (core/runner/api.py BASE_ARGS)
     if '--screenshot' not in _given:
-        _args += ['--screenshot', 'only-on-failure']
+        _args.append('--screenshot=only-on-failure')
     if '--tracing' not in _given:
-        _args += ['--tracing', Runtime.Web.trace]
+        _args.append('--tracing={}'.format(Runtime.Web.trace))
     if '--output' not in _given and output_dir:
-        _args += ['--output', output_dir]
+        _args.append('--output={}'.format(output_dir))
     if '--base-url' not in _given and Runtime.Web.base_url:
-        _args += ['--base-url', str(Runtime.Web.base_url)]
+        _args.append('--base-url={}'.format(Runtime.Web.base_url))
     if '--browser' not in _given.replace('--browser-channel', '') and Runtime.Web.browser:
-        _args += ['--browser', str(Runtime.Web.browser)]
+        _args.append('--browser={}'.format(Runtime.Web.browser))
     return _args
 
 

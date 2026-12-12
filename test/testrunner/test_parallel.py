@@ -242,6 +242,55 @@ class TestWorkersStartLikeTheMainProcess:
         assert all(_c.checks for _c in _result.cases)
 
 
+def project_with_setup_py(tmp_path, body):
+    # rootdir is where pytest finds setup.py, searching upwards from the common
+    # ancestor of the arguments: one more "path" above the project and it is
+    # not found, and every case is named from somewhere else
+    _project = tmp_path / 'project'
+    _project.mkdir()
+    (_project / 'setup.py').write_text('', encoding='utf-8')
+    return suite(_project, body)
+
+
+class TestTheCaseNamesDoNotDependOnWhatExists:
+    """
+    pytest takes every argument that does not start with `-` for a possible
+    path when it decides the rootdir, and an existing one joins the common
+    ancestor. `--output <artifacts>/run-...` made the rootdir `/` whenever that
+    folder already existed: the same case was `tmp/.../test_a.py::test_ok` in
+    one run and `.../test_a.py::test_ok` in the next.
+    """
+
+    def test_every_option_the_runner_adds_carries_its_value(self, monkeypatch):
+        from ipandora.core import web
+        from ipandora.core.schedule.runtime import Runtime
+        monkeypatch.setattr(Runtime.Web, '_base_url', 'http://127.0.0.1:9')
+        monkeypatch.setattr(Runtime.Web, '_browser', 'chromium')
+        _args = (api._build_args('login', ()) + api._workers_args(2) + api._timeout_args(5)
+                 + web.pytest_args([], '/tmp/artifacts/run-1'))
+        assert [_a for _a in _args if not _a.startswith('-')] == [], _args
+        assert '-klogin' in _args and '--numprocesses=2' in _args and '--timeout=5' in _args
+
+    def test_an_artifacts_folder_that_exists_changes_nothing(self, tmp_path, monkeypatch):
+        pytest.importorskip('pytest_playwright')
+        from ipandora.core import web
+        _target = project_with_setup_py(tmp_path, '''
+            def test_ok():
+                assert True
+        ''')
+        _before = [[_c.nodeid for _c in _r.cases] for _r in run_both(_target)]
+        _real = web.artifacts_dir
+
+        def _existing(run_id):
+            _dir = _real(run_id)
+            os.makedirs(_dir, exist_ok=True)
+            return _dir
+        monkeypatch.setattr(web, 'artifacts_dir', _existing)
+        _after = [[_c.nodeid for _c in _r.cases] for _r in run_both(_target)]
+        assert _before[0] == ['test_parallel_suite.py::test_ok']
+        assert _before[0] == _before[1] == _after[0] == _after[1], (_before, _after)
+
+
 class TestSpeed:
 
     def test_four_workers_run_cases_at_the_same_time(self, tmp_path):

@@ -39,8 +39,17 @@ from ipandora.utils.log import logger
 # `-p ipandora.core.runner.plugin` loads the half of the runner that records
 # judgements and evidence. As a -p argument it reaches every xdist worker; see
 # plugin.py for why a plugin object would not.
-BASE_ARGS = ('-q', '--no-header', '-p', 'no:cacheprovider', '--import-mode=importlib',
-             '-o', 'enable_assertion_pass_hook=true', '-p', 'ipandora.core.runner.plugin')
+#
+# Every option the runner adds is written with its value attached (`-pNAME`,
+# `--opt=value`). pytest takes each argument that does not start with `-` for
+# a possible path when it decides the rootdir, and an existing one joins the
+# common ancestor: `--output /root/.ipandora/artifacts/run-...` made the rootdir
+# `/` whenever that folder already existed, so the same case was named
+# `tmp/x/test_a.py::test_ok` in one run and `x/test_a.py::test_ok` in the
+# next -- serial and parallel disagreed, and the judgement baseline, keyed by
+# those names, saw a case vanish and a new one appear.
+BASE_ARGS = ('-q', '--no-header', '-pno:cacheprovider', '--import-mode=importlib',
+             '--override-ini=enable_assertion_pass_hook=true', '-pipandora.core.runner.plugin')
 
 # pytest exit codes that mean the run did not happen properly. 0 (all passed)
 # and 1 (tests failed) are the two where the case results tell the story;
@@ -143,7 +152,7 @@ def _workers_args(workers) -> List[str]:
         raise ValueError('workers must be a number or "auto", got {!r}'.format(workers))
     if importlib.util.find_spec('xdist') is None:
         raise MissingExtra('--workers needs pytest-xdist: pip install intellipandora[parallel]')
-    return ['-n', _n]
+    return ['--numprocesses=' + _n]
 
 
 def _timeout_args(timeout) -> List[str]:
@@ -159,7 +168,7 @@ def _timeout_args(timeout) -> List[str]:
         raise ValueError('timeout must be positive, got {!r}'.format(timeout))
     if importlib.util.find_spec('pytest_timeout') is None:
         raise MissingExtra('--timeout needs pytest-timeout: pip install intellipandora[parallel]')
-    return ['--timeout', '{:g}'.format(_seconds)]
+    return ['--timeout={:g}'.format(_seconds)]
 
 
 def _process_environment(env: str) -> dict:
@@ -427,7 +436,7 @@ def _build_args(selector: str, extra_args: Sequence[str]) -> List[str]:
         # A path (optionally with ::nodeid) is passed through; anything else
         # is a -k expression.
         _args.append(selector) if looks_like_path(selector) \
-            else _args.extend(['-k', selector])
+            else _args.append('-k' + selector)        # attached: see BASE_ARGS
     _args.extend(extra_args)
     return _args
 
