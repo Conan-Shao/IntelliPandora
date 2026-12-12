@@ -356,7 +356,7 @@ class Command(CommandBase):
         from ipandora.core.eval import selfcheck, spec
         _spec = spec.load(options.spec)
         _data = _spec.dataset.split(options.split)
-        _problems = selfcheck(_data, _spec.grade)
+        _problems = selfcheck(_data, _spec.grade, _spec.judges)
         if not _problems:
             print('  OK  {} 道题的参考解全部判过'.format(len(_data.tasks)))
             return 0

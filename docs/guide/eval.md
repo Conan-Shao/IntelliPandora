@@ -499,7 +499,7 @@ expected:
   ipandora eval agreement samples.jsonl --a judge_label --categorical     # 多档的 Cohen kappa
   ```
 
-  例如使用方的规则是 kappa ≥ 0.6 才把评委结果写进结论，就在 CI 里加 `--min-kappa 0.6`（见[人工标注](#人工标注)）。评委、模型、提示版本、评分标准版本任何一个变了，都要重新校准：它们都写在判定的 claim 里（`judge 维度 v1 by judge v1 (claude)`）。
+  例如使用方的规则是 kappa ≥ 0.6 才把评委结果写进结论，就在 CI 里加 `--min-kappa 0.6`（见[人工标注](#人工标注)）。评委、模型、提示版本、评分标准版本任何一个变了，都要重新校准：它们都写在判定的 claim 里（`judge 维度 v1 by judge v1 (claude) on claude-sonnet-5`）。`on` 后面是 provider 实际调用的模型（provider 的 `model`；自己写的 provider 没有这个属性时是它的类名，所以自己写的 provider 请给出 `model`）；`(claude)` 只是你起的名字。
 
 **让校准过的评委计入**：默认不计入；要计入，分三步，每一步都留在仓库里：
 

@@ -24,8 +24,11 @@ A dimension is pass/fail (`pass`, `fail`: what each looks like) or graded
 (`levels`, best first). The judge may answer that it cannot tell: that is
 recorded as uncertain -- no verdict -- never guessed. Use a model from a
 different family from the agent's: a judge rates its own family's work
-higher. The judge's name and prompt version are in every claim, so a
-changed judge is a different measurement.
+higher. The judge's name, prompt version and model are in every claim, so
+a changed judge is a different measurement -- and a calibration of the old
+one does not count for it (core/eval/calibration.py). The model is the
+provider's `model`, or the provider's class name when it has none: a
+provider of your own should say which model it calls.
 
 What is sent is redacted first, as every prompt the framework builds.
 """
@@ -120,6 +123,19 @@ class Judge:
             self._provider = AIProviderFactory().default
         return self._provider
 
+    @property
+    def model(self) -> str:
+        """
+        The model that answers, for the claim: the provider's `model`, its
+        class name when it has none, 'unknown' when no provider can be made
+        (no key) -- that judge's verdicts are all uncertain anyway.
+        """
+        try:
+            _provider = self.provider
+        except Exception:  # noqa: BLE001 -- the call below fails the same way and is recorded as uncertain
+            return 'unknown'
+        return str(getattr(_provider, 'model', '') or type(_provider).__name__)
+
     def prompt(self, dimension: Dict[str, Any], question: str, answer: str) -> List[Dict[str, str]]:
         _levels = levels_of(dimension)
         _rubric = '\n'.join('- "{}": {}'.format(_l['name'], _l['means']) for _l in _levels)
@@ -144,7 +160,9 @@ class Judge:
                 dimension['dimension'], _weight))
         _version = dimension.get('version', 1)
         _dim = str(dimension['dimension']).strip()
-        _claim = 'judge {} v{} by {}'.format(_dim, _version, self.name)
+        # the label is the user's word; the model is what answers -- swapping it with the
+        # label unchanged kept the claim, and an old calibration counted for the new model
+        _claim = 'judge {} v{} by {} on {}'.format(_dim, _version, self.name, self.model)
         with self._lock:                          # trials in parallel share one judge and one budget
             _allowed = self.calls < self.max_calls
             if _allowed:

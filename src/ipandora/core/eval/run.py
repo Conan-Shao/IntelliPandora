@@ -174,7 +174,7 @@ def _budget_checks(task: Task, trial: Trial) -> List[Dict[str, Any]]:
     return _out
 
 
-def selfcheck(dataset: Dataset, grade: Callable) -> List[Dict[str, Any]]:
+def selfcheck(dataset: Dataset, grade: Callable, judges=None) -> List[Dict[str, Any]]:
     """
     Grade every task's reference solution. Each must pass every required
     check; one that does not means the task or the grader is wrong, and any
@@ -185,6 +185,10 @@ def selfcheck(dataset: Dataset, grade: Callable) -> List[Dict[str, Any]]:
     grader raised or judged nothing), 'task' (the grader could not read the
     task: TaskError), or 'missing' (no reference to check -- reported, but it
     proves nothing about the task).
+
+    `judges` (calibration.Counted): the model judges that count in the run
+    count on the reference too -- a reference a counted judge rejects fails
+    the task, as one a code check rejects does.
     """
     _problems = []
     for _task in dataset.tasks:
@@ -195,6 +199,8 @@ def selfcheck(dataset: Dataset, grade: Callable) -> List[Dict[str, Any]]:
             continue
         try:
             _checks = grade_one(_task, AgentResult(output=_reference, is_reference=True), grade)
+            if judges is not None:
+                judges.mark(_checks)
         except TaskError as exc:
             _problems.append({'task_id': _task.id, 'kind': 'task', 'checks': [],
                               'problem': '任务写法有误：{}'.format(exc)})
@@ -422,7 +428,7 @@ def evaluate(dataset: Dataset, agent: Callable, grade: Callable, trials: int = 1
     if judges is not None:
         _manifest.judges_counted, _manifest.calibration = judges.claims, judges.sha256
 
-    _problems = selfcheck(_data, grade) if check_references else []
+    _problems = selfcheck(_data, grade, judges) if check_references else []
     # only a reference that exists and fails proves the task wrong; a missing
     # one is reported but does not move blame away from the agent
     _broken = frozenset(_p['task_id'] for _p in _problems if _p.get('kind') == 'fails')
