@@ -87,7 +87,9 @@ def process(run: EvalRun) -> Dict[str, Any]:
     """
     from collections import Counter
     _steps = [(_t.task_id, _t.process['steps']) for _t in run.trials if (_t.process or {}).get('steps') is not None]
-    _out: Dict[str, Any] = {'steps': None, 'tools': None}
+    _out: Dict[str, Any] = {'steps': None, 'tools': None,
+                            'tools_problem': next((_t.process['tools_problem'] for _t in run.trials
+                                                   if (_t.process or {}).get('tools_problem')), '')}
     if _steps:
         _values = sorted(_v for _, _v in _steps)
         _mid = len(_values) // 2
@@ -182,7 +184,9 @@ def redacted(run: EvalRun) -> EvalRun:
                        trajectory=[_masked(_e) for _e in _t.trajectory or []],
                        error=redact_text(_t.error or ''),
                        infra_errors=[redact_text(_e or '') for _e in _t.infra_errors or []],
-                       checks=[_check(_c) for _c in _t.checks])
+                       checks=[_check(_c) for _c in _t.checks],
+                       # the schema's message quotes the argument it refused (CR53)
+                       process=_masked(_t.process or {}))
                for _t in run.trials]
     _selfcheck = [dict(_p, problem=redact_text(str(_p.get('problem') or '')),
                        checks=[_check(_c) for _c in _p.get('checks') or []])
@@ -199,9 +203,10 @@ def to_html(run: EvalRun, comparison: Optional[Dict[str, Any]] = None, title: st
 def to_dict(run: EvalRun, comparison: Optional[Dict[str, Any]] = None,
             gate: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """report.json for an evaluation: the run, plus the verdict, the comparison and the gate."""
-    _out = redacted(run).to_dict()
+    _redacted = redacted(run)
+    _out = _redacted.to_dict()
     _out.update({'view': 'eval', 'verdict': verdict(run, comparison), 'aspects': aspects.summary(run.trials),
-                 'tool_errors': tool_errors(run), 'process': process(run),
+                 'tool_errors': tool_errors(run), 'process': process(_redacted),
                  'comparison': comparison or {}, 'gate': gate or {}})
     return _out
 

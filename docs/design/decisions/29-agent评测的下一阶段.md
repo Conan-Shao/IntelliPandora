@@ -163,3 +163,4 @@
 - **参考步数**不加新字段：多轮任务的参考解本来就是 `[[工具名, 参数], ...]`，`trajectory.reference_calls()` 数它的长度；参考解是别的形式时不算。
 - **工具清单**：world 可以选择性地提供 `tools()`。`standard.converse()` 会自动取，`dialogue.converse(tools=)`、`AgentResult(tools=)` 给其余场景用。示例里的 `Shop` 提供了 `tools()`。
 - **只是过程信号**：进每次试验的 `process`、报告的结论列表、`report.json` 和 `eval records`，不进成败、得分和门禁。在示例（`examples/agent/by_contract.py`，每题 3 次）上跑了一遍：步数中位数是参考解的 2.25 倍。`refund/delivered` 每次都是 3 倍，原因是它的参考解只写了一步 `refund`，而机器人每次都先查两次订单再退款。这说明倍数是相对参考解算的：参考解要写成熟手会走的路径，否则倍数衡量的是参考解写得多省，而不是 agent 多绕。
+- CR53：过程信号里的参数报错会引用原值，原来没有经过脱敏，现在报告层和试验层都会处理；`tools()` 可以直接返回名字列表；读不懂的工具清单会在报告里注明。见 `docs/design/reviews/53-CR53.md`。

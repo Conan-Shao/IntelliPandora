@@ -46,6 +46,7 @@ from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Tuple, Union
 
 from ipandora.core.assertion.check import Check, brief
+from ipandora.core.eval.trajectory import catalog
 from ipandora.core.eval.trial import AgentResult
 
 TRAJECTORY, STATE, OUTPUT = 'trajectory', 'state', 'output'
@@ -240,7 +241,7 @@ def converse(agent: Callable[[List[Dict[str, Any]]], Any], user: User, max_turns
                         'error': ''})
     return AgentResult(output={'reply': _last, 'ended': _ended, 'turns': _turns,
                                'state': _copy(state()) if state is not None else None},
-                       trajectory=_trajectory, cost=_cost, tools=dict(tools) if tools is not None else None)
+                       trajectory=_trajectory, cost=_cost, tools=catalog(tools))
 
 
 def replay(calls: Sequence[Union[ToolCall, Sequence]], run: Callable[..., Any],

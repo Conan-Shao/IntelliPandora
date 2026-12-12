@@ -121,7 +121,7 @@ class TestInARun:
     def test_nothing_to_show_without_tools_or_references(self):
         _run = evaluate(dataset.from_records([{'id': 'a', 'input': 'x', 'expected': 1}], name='d'),
                         agent=lambda t: AgentResult(output=1), grade=_grade)
-        assert report.process(_run) == {'steps': None, 'tools': None}
+        assert report.process(_run) == {'steps': None, 'tools': None, 'tools_problem': ''}
         assert '步数：' not in report.to_html(_run)
 
     def test_kept_in_report_json(self):
@@ -167,3 +167,56 @@ class TestEdges:
     def test_in_parallel_too(self):
         _run = evaluate(_data(), agent=_agent, grade=_grade, trials=2, workers=2, check_references=False)
         assert sorted(_t.process['steps'] for _t in _run.trials if _t.task_id == 'long') == [2.5, 2.5]
+
+
+class TestWhatCR53Found:
+
+    URL = 'postgres://app:pw@db:5432/x'
+
+    def _leaky(self, task):
+        # an argument the schema refuses, holding a credential: the schema's message quotes it
+        return AgentResult(output=1, trajectory=_calls(('get_order', {'order_id': [self.URL]})), tools=TOOLS)
+
+    def test_the_report_redacts_what_the_schema_quotes(self):
+        import json
+        _run = evaluate(_data(), agent=self._leaky, grade=_grade, check_references=False)
+        assert ':pw@' in json.dumps([_t.process for _t in _run.trials])     # in memory, as it was
+        _json = json.dumps(report.to_dict(_run), ensure_ascii=False)
+        assert ':pw@' not in _json and ':pw@' not in report.to_html(_run)
+        # redacted, not dropped: the numbers are intact
+        assert report.to_dict(_run)['process']['tools']['bad_args'] == 2
+
+    def test_a_canary_is_masked_in_the_trial(self):
+        class Setup:
+            def mask(self, value):
+                if isinstance(value, str):
+                    return value.replace('CANARY-42', '<api_key>')
+                if isinstance(value, dict):
+                    return {_k: self.mask(_v) for _k, _v in value.items()}
+                if isinstance(value, list):
+                    return [self.mask(_v) for _v in value]
+                return value
+
+        def _agent(task):
+            _r = AgentResult(output=1, trajectory=_calls(('CANARY-42', {}), ('get_order', {'order_id': ['CANARY-42']})),
+                             tools=TOOLS)
+            _r.setup = Setup()
+            return _r
+        _run = evaluate(_data(), agent=_agent, grade=_grade, check_references=False)
+        assert 'CANARY-42' not in str([_t.process for _t in _run.trials])
+        assert _run.trials[0].process['unknown'] == ['<api_key>']
+
+    def test_a_list_of_names(self):
+        _done = dialogue.converse(lambda m: dialogue.Reply('好的', done=True), dialogue.ScriptedUser('你好'),
+                                  tools=['get_order', 'refund'])
+        assert _done.tools == {'get_order': None, 'refund': None}
+        _p = trajectory.process(_calls(('get_order', {}), ('made_up', {})), tools=trajectory.catalog(['get_order']))
+        assert _p['unknown'] == ['made_up'] and _p['bad_args'] == []
+
+    def test_a_catalog_it_cannot_read_is_said_not_hidden(self):
+        _run = evaluate(_data(), agent=lambda t: AgentResult(output=1, trajectory=_calls(('x', {})), tools='get_order'),
+                        grade=_grade, check_references=False)
+        assert all(_t.success for _t in _run.trials)
+        assert 'list of names' in _run.trials[0].process['tools_problem']
+        assert _run.trials[0].process['unknown'] is None
+        assert '工具清单读不懂' in report.to_html(_run)
