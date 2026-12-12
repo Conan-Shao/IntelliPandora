@@ -54,7 +54,9 @@ MNEMONIC = re.compile(r'\b(?:[a-z]{3,8}\s+){11}[a-z]{3,8}\b')
 
 _KEY_WORDS = (r'password|passwd|pwd|secret|token|api[_-]?key|access[_-]?key|private[_-]?key|'
               r'privatekey|mnemonic|seed[_-]?phrase|credential|signature|signed[_-]?tx|'
-              r'session[_-]?id|refresh[_-]?token')
+              r'session[_-]?id|refresh[_-]?token|'
+              # a card's security code: with the number masked, the code beside it was kept (CR56)
+              r'cvv2?|cvc2?|cvn|card[_-]?code|security[_-]?code')
 
 # `'password': 'x'`, `"token": "x"`, `password: x` -- a dict repr or a JSON
 # fragment inside an error message, a YAML line in a log. Only key=value pairs
@@ -186,6 +188,31 @@ def is_card(digits: str) -> bool:
     return _scheme and _luhn(digits)
 
 
+PUBLIC_TEST_CARDS = frozenset({
+    # Visa
+    '4111111111111111', '4242424242424242', '4012888888881881', '4000056655665556', '4222222222222',
+    # Mastercard
+    '5555555555554444', '5105105105105100', '5200828282828210', '2223003122003222',
+    # American Express
+    '378282246310005', '371449635398431', '378734493671000',
+    # Discover
+    '6011111111111117', '6011000990139424',
+    # Diners
+    '30569309025904', '38520000023237', '3056930009020004', '36227206271667',
+    # JCB
+    '3530111333300000', '3566002020360505',
+    # UnionPay
+    '6200000000000005', '6205500000000000004',
+})
+"""
+The test card numbers card schemes and payment providers publish for
+integration testing (Stripe's, Visa's, Mastercard's, Amex's...). They are
+never anyone's card, and a payment test's evidence is read by them: masked,
+a failed check said `data.card == '****4242'` and nobody could tell which
+test card the API had sent back (CR56). Any other number is masked.
+"""
+
+
 def card_mask(digits: str) -> str:
     """What a card number becomes: its last four digits, as receipts print it."""
     return '****' + digits[-4:]
@@ -194,7 +221,7 @@ def card_mask(digits: str) -> str:
 def _redact_cards(text: str) -> str:
     def _card(match):
         _digits = re.sub(r'[ -]', '', match.group(0))
-        return card_mask(_digits) if is_card(_digits) else match.group(0)
+        return card_mask(_digits) if is_card(_digits) and _digits not in PUBLIC_TEST_CARDS else match.group(0)
     return CARD.sub(_card, text)
 
 
@@ -284,6 +311,7 @@ def redact(value: Any, _depth: int = 0) -> Any:
     if isinstance(value, str):
         return redact_text(value)
     # a card number kept as a JSON number: masked to text, as it would be in a string
-    if isinstance(value, int) and not isinstance(value, bool) and is_card(str(value)):
+    if isinstance(value, int) and not isinstance(value, bool) and is_card(str(value)) \
+            and str(value) not in PUBLIC_TEST_CARDS:
         return card_mask(str(value))
     return value
