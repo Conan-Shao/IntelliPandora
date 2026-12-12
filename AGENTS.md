@@ -24,7 +24,7 @@ CI 上的全部作业都要通过，包括删掉 `src/ipandora/ai` 后的那一�
 
 | 规则 | 谁来检查 |
 |---|---|
-| `core/` 不得 import `ai/`；LLM 不参与判定 | `check_layering.py`；CI 的 `test-without-ai` 作业 |
+| `core/` 不得 import `ai/`；LLM 不参与判定（唯一的例外：agent 评测里，spec 用 `COUNT_JUDGES` 显式声明、校准记录证明达标的模型评委，见决策 29） | `check_layering.py`；CI 的 `test-without-ai` 作业；`test/testeval/test_count_judges.py` |
 | 新增或升级第三方组件，先按 `docs/design/decisions/15` §3 做准入，在 `docs/security/components.md` 登记，再 `make locks` | `check_components.py` 拦下未登记或版本写法不一致的组件；锁文件只接受发布满 14 天的版本 |
 | 依赖进可选组，不进内核，除非有充分理由 | 评审；`check_components.py` 按类别核对 |
 | 改了 CLI 参数或 `src/ipandora/conf/config.yaml`，重新生成参考文档：`python scripts/check_docs.py --write` | `check_docs.py` |

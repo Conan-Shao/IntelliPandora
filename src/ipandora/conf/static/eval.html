@@ -55,7 +55,8 @@
       {%- endif %}
       {%- if gate_reasons %}<li><b>门禁（{{ gate }}）不通过</b>：{{ gate_reasons|join('；') }}。</li>{% endif %}
       {%- if saturation_sentence %}<li>{{ saturation_sentence }}。</li>{% endif %}
-      {%- if s.judge_checks %}<li>模型评委的 {{ s.judge_checks }} 条判定只展示，不参与成功率和结论{% if s.judge_uncertain %}；其中 {{ s.judge_uncertain }} 条"不确定"{% endif %}。</li>{% endif %}
+      {%- if s.judge_checks and s.judge_counted %}<li>模型评委的 {{ s.judge_checks }} 条判定里，{{ s.judge_counted }} 条按声明的校准计入成功率和结论（{{ manifest.judges_counted|join('、') }}）；其余只展示{% if s.judge_uncertain %}；其中 {{ s.judge_uncertain }} 条"不确定"{% endif %}。</li>
+      {%- elif s.judge_checks %}<li>模型评委的 {{ s.judge_checks }} 条判定只展示，不参与成功率和结论{% if s.judge_uncertain %}；其中 {{ s.judge_uncertain }} 条"不确定"{% endif %}。</li>{% endif %}
       {%- if s.infra %}<li>{{ s.infra }} 次试验因基础设施问题没有结果，不计入成功率。</li>{% endif %}
       {%- if s.infra_attempts %}<li>基础设施错误率 {{ '%.1f' % (100 * s.infra_rate) }}%（{{ s.attempts }} 次尝试里 {{ s.infra_attempts }} 次{% if s.retried %}，{{ s.retried }} 次试验重试过{% endif %}）。重试只针对基础设施错误，agent 自己的失败不重试。</li>{% endif %}
       {%- if tool_errors.calls %}<li>agent 的工具调用 {{ tool_errors.calls }} 次里 {{ tool_errors.errored }} 次报错（{{ '%.1f' % (100 * tool_errors.rate) }}%）：只是过程信号，不参与判定。</li>{% endif %}
@@ -100,7 +101,7 @@
   <div class="tile">
     <span class="k">判定来源</span>
     <span class="v"><b>{{ s.deterministic_checks }}</b><span>条确定性</span></span>
-    <span class="d">模型评委 {{ s.judge_checks }} 条，不计入</span>
+    <span class="d">模型评委 {{ s.judge_checks }} 条，{% if s.judge_counted %}{{ s.judge_counted }} 条按校准计入{% else %}不计入{% endif %}</span>
   </div>
   <div class="tile">
     <span class="k">成本 · 每次试验</span>
@@ -216,8 +217,8 @@
         </tbody></table></div>
       {%- endif %}
       {%- if jud %}
-      <div class="judge"><span class="sub">模型评委 · 只展示，不计入</span>
-        {%- for c in jud %}<span><b>{{ '不确定' if c.uncertain else ('成立' if c.ok else '不成立') }}</b> {{ c.name }}{% if c.expr %}<span class="sub"> · {{ c.expr }}</span>{% endif %}</span>{% endfor %}
+      <div class="judge"><span class="sub">模型评委 · {% if jud|selectattr('counted', 'equalto', true)|list %}按校准计入的标明了{% else %}只展示，不计入{% endif %}</span>
+        {%- for c in jud %}<span><b>{{ '不确定' if c.uncertain else ('成立' if c.ok else '不成立') }}</b> {{ c.name }}{% if c.counted %}<span class="sub">（计入）</span>{% endif %}{% if c.expr %}<span class="sub"> · {{ c.expr }}</span>{% endif %}{% if c.calibration %}<span class="sub"> · {{ c.calibration }}</span>{% endif %}</span>{% endfor %}
       </div>
       {%- endif %}
       {%- if t.trajectory %}

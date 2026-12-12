@@ -13,7 +13,9 @@ reported, because "all or nothing" and "how close" answer different
 questions (docs/design/decisions/13 §5).
 
 A model-judge check (src='llm_judge') is shown but takes no part in success
-or score until it has been calibrated against people. A judge that answers
+or score -- unless the spec declared it calibrated against people
+(COUNT_JUDGES, core/eval/calibration.py) and the record bears that out,
+which marks the check `counted`. A judge that answers
 "uncertain" leaves the trial without a verdict on that point, like a case that
 judged nothing -- it is not counted as a pass or a fail.
 
@@ -177,9 +179,13 @@ class Trial:
         return _out
 
     def counted(self) -> List[Dict[str, Any]]:
-        """The checks that decide success and score: deterministic, decided, not gaps."""
+        """
+        The checks that decide success and score: deterministic, or a model
+        judge's marked `counted` by a calibration (never by default); decided;
+        not gaps.
+        """
         return [_c for _c in self.checks
-                if _c.get('src') != LLM_JUDGE and not _c.get('uncertain')
+                if (_c.get('src') != LLM_JUDGE or _c.get('counted') is True) and not _c.get('uncertain')
                 and _c.get('kind') != 'gap']
 
     @property
@@ -262,6 +268,10 @@ class Manifest:
     infra_retries: int = 0
     """How many times a trial whose infrastructure failed was tried again. Agent failures are never retried."""
     framework: str = ''
+    judges_counted: List[str] = field(default_factory=list)
+    """The model judges whose verdicts counted (their claims), by a declared calibration. Empty by default."""
+    calibration: str = ''
+    """SHA-256 of the calibration record they counted by."""
     python: str = field(default_factory=platform.python_version)
     started: str = field(default_factory=lambda: datetime.now().strftime('%Y-%m-%d %H:%M:%S'))
 
@@ -279,6 +289,10 @@ class Manifest:
         # scripted user and badly with a model playing one has not regressed
         if self.user_simulator and other.user_simulator and self.user_simulator != other.user_simulator:
             _out.append('模拟用户不同（{} ≠ {}）'.format(self.user_simulator, other.user_simulator))
+        # a judge that counts changes what success means
+        if sorted(self.judges_counted or []) != sorted(other.judges_counted or []):
+            _out.append('计入成败的模型评委不同（{} ≠ {}）'.format(
+                '、'.join(self.judges_counted) or '无', '、'.join(other.judges_counted) or '无'))
         return _out
 
     def to_dict(self) -> Dict[str, Any]:

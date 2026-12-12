@@ -40,6 +40,7 @@ agreement and Cohen kappa between two raters
 | `--by` `COLUMN` | `claim` | one agreement per value of this column (default claim: per judge, version, model and dimension); "" for one over all rows |
 | `--min-kappa` `K` |  | exit 1 when any group's kappa is below K |
 | `--min-n` `N` |  | exit 1 when any group has fewer than N rows both raters decided |
+| `--record` `PATH` |  | write each judge's numbers as a calibration record, for a spec's COUNT_JUDGES: the judges it shows at the declared bar count towards success |
 
 ### `ipandora eval code`
 

@@ -23,7 +23,11 @@ A spec without grade() is judged by the standard grader: the `expected`
 vocabulary of docs/guide/eval-dataset.md §5, with the spec's `world(task)`
 -- a fresh business system -- for end states and reference replays, and
 `SKIP`, the `expected` keys a spec judges some other way, and `JUDGE`, a
-model judge for `rubric` (shown, never counted).
+model judge for `rubric` (shown, not counted).
+
+Any spec may declare `COUNT_JUDGES = {'record': ..., 'min_kappa': ...,
+'min_n': ...}`: the model judges a calibration record shows at that bar
+count towards success (core/eval/calibration.py). Without it none does.
 """
 import importlib.util
 import os
@@ -42,6 +46,8 @@ class Spec:
     agent: Callable
     grade: Callable
     manifest: Dict[str, Any] = field(default_factory=dict)
+    judges: Any = None
+    """calibration.Counted from COUNT_JUDGES, or None: no model judge counts."""
 
 
 def load(path: str) -> Spec:
@@ -95,5 +101,10 @@ def load(path: str) -> Spec:
     for _n in ('agent', 'grade'):
         if not callable(getattr(_module, _n)):
             raise ValueError('{}: {} must be callable'.format(path, _n))
+    from ipandora.core.eval import calibration
+    try:
+        _judges = calibration.from_spec(getattr(_module, 'COUNT_JUDGES', None), _dir)
+    except (OSError, ValueError) as exc:
+        raise ValueError('{}: COUNT_JUDGES: {}'.format(path, exc)) from None
     return Spec(path=_path, dataset=_data, agent=_module.agent, grade=_module.grade,
-                manifest=dict(getattr(_module, 'MANIFEST', {}) or {}))
+                manifest=dict(getattr(_module, 'MANIFEST', {}) or {}), judges=_judges)

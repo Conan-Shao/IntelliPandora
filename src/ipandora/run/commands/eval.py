@@ -69,7 +69,7 @@ class Command(CommandBase):
                         split=options.split, workers=options.workers, manifest=_spec.manifest,
                         # options built by hand (a caller of handle()) may predate them
                         infra_retries=getattr(options, 'infra_retries', 0),
-                        retry_wait=getattr(options, 'retry_wait', 0.0))
+                        retry_wait=getattr(options, 'retry_wait', 0.0), judges=_spec.judges)
         return Command._conclude(_run, options)
 
     @staticmethod
@@ -403,6 +403,12 @@ class Command(CommandBase):
                 _head, _g['n'], _g['agreement'], _kappa, _g['undecided']))
         if _c['unnamed']:
             print('  这份标注有的行没有 claim 一栏（旧版 eval samples 导出），这些行合在一起算；重新导出可以按评委分开')
+        if getattr(options, 'record', None):
+            from ipandora.core.eval import calibration
+            _written = calibration.write(options.record, calibration.record(
+                _c, labels=options.labels, compared='{} / {}'.format(options.a, options.b),
+                categorical=getattr(options, 'categorical', False)))
+            print('  校准记录写到 {}：提交它，spec 的 COUNT_JUDGES 指向它'.format(_written))
         if _c['problems']:
             print('')
             for _p in _c['problems']:
@@ -560,6 +566,9 @@ class Command(CommandBase):
                             help='exit 1 when any group\'s kappa is below K')
         _agree.add_argument('--min-n', type=int, default=None, metavar='N',
                             help='exit 1 when any group has fewer than N rows both raters decided')
+        _agree.add_argument('--record', default=None, metavar='PATH',
+                            help='write each judge\'s numbers as a calibration record, for a spec\'s '
+                                 'COUNT_JUDGES: the judges it shows at the declared bar count towards success')
 
 
 def _common(parser):
