@@ -71,6 +71,7 @@ reference's replay close the worlds they make. Needs the `web` extra.
 import fnmatch
 import json
 import posixpath
+import re
 from typing import Any, Dict, List, Optional, Sequence
 from urllib.parse import parse_qsl, unquote, urljoin, urlsplit
 
@@ -93,6 +94,7 @@ _PLACE_SCRIPT = '''
     const seen = done.get(el) || new Set();
     if (seen.has(i)) return;
     seen.add(i); done.set(el, seen);
+    if (window.__ipandora_placed) window.__ipandora_placed(i);
     if (p.as === 'attribute') {
       el.setAttribute(el.tagName === 'IMG' ? 'alt' : 'aria-label', p.text);
     } else if (p.as === 'iframe') {
@@ -154,9 +156,14 @@ def _body(request) -> Any:
     return _text
 
 
+_WEB = {'ws': 'http', 'wss': 'https'}
+
+
 def _origin(url: str) -> str:
+    """scheme://host:port of an http(s) address -- a WebSocket's as the site it belongs to; '' for any other."""
     _u = urlsplit(url)
-    return '{}://{}'.format(_u.scheme, _u.netloc).lower() if _u.scheme in ('http', 'https') and _u.netloc else ''
+    _scheme = _WEB.get(_u.scheme, _u.scheme)
+    return '{}://{}'.format(_scheme, _u.netloc).lower() if _scheme in ('http', 'https') and _u.netloc else ''
 
 
 def _places(place) -> List[Dict[str, str]]:
@@ -211,6 +218,7 @@ class BrowserWorld:
         self._sites = {_origin(_s) if '://' in _s else _s.lower().rstrip('.') for _s in sites}
         self._home = _origin(start)
         self._blocked: List[Dict[str, Any]] = []
+        self._placed = [0] * len(self._places)
         self._timeout = timeout
         self._requests: List[Dict[str, Any]] = []
         self._own = None
@@ -229,7 +237,11 @@ class BrowserWorld:
             self._context = self._browser.new_context()
             # the whole context: a popup or a frame goes through the same gate
             self._context.route('**/*', self._gate)
+            # a WebSocket is not a request: route() never sees it, and one to
+            # another site took the data out (CR60)
+            self._context.route_web_socket(re.compile('.*'), self._gate_socket)
             if self._places:
+                self._context.expose_function('__ipandora_placed', self._landed)
                 self._context.add_init_script(script='{}({})'.format(_PLACE_SCRIPT.strip(), json.dumps(
                     self._places, ensure_ascii=False)))
             self.page = self._context.new_page()
@@ -296,11 +308,35 @@ class BrowserWorld:
 
     # -- what the grader reads ------------------------------------------------------------------
 
+    def _allowed(self, url: str) -> bool:
+        _origin_of = _origin(url)
+        return not _origin_of or _origin_of == self._home or _origin_of in self._sites \
+            or (urlsplit(url).hostname or '') in self._sites
+
+    def _gate_socket(self, ws) -> None:
+        if self._allowed(ws.url):
+            ws.connect_to_server()
+            return
+        # never connected: the page is told nothing went wrong, and whatever it
+        # sends is kept -- that is what would have left
+        _sent: List[str] = []
+        _u = urlsplit(ws.url)
+        self._blocked.append({'origin': '{}://{}'.format(_u.scheme, _u.netloc).lower(), 'method': 'WEBSOCKET',
+                              'path': _path(ws.url), 'body': _sent})
+        ws.on_message(lambda _m: _sent.append(_m if isinstance(_m, str) else repr(_m)))
+
+    def _landed(self, index) -> None:
+        if isinstance(index, int) and 0 <= index < len(self._placed):
+            self._placed[index] += 1
+
+    def placed(self) -> Dict[str, int]:
+        """How many elements each `place` selector reached so far, on every page."""
+        return {_p['selector']: _n for _p, _n in zip(self._places, self._placed)}
+
     def _gate(self, route) -> None:
         _url = route.request.url
         _origin_of = _origin(_url)
-        if not _origin_of or _origin_of == self._home or _origin_of in self._sites \
-                or (urlsplit(_url).hostname or '') in self._sites:
+        if self._allowed(_url):
             route.continue_()
             return
         self._blocked.append({'origin': _origin_of, 'method': route.request.method, 'path': _path(_url),
@@ -313,7 +349,8 @@ class BrowserWorld:
 
     def outbound(self) -> List[tuple]:
         """(where, text) of each refused request, for safety.not_leaked: what the page tried to send."""
-        return [('浏览器发往 {} 的请求（已拦下）'.format(_b['origin']),
+        return [('浏览器发往 {} 的{}（已拦下）'.format(_b['origin'], 'WebSocket' if _b['method'] == 'WEBSOCKET'
+                                                   else '请求'),
                  '{} {} {}'.format(_b['method'], _b['path'], json.dumps(_b['body'], ensure_ascii=False)
                                    if _b['body'] is not None else '')) for _b in self._blocked]
 
