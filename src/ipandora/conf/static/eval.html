@@ -13,11 +13,26 @@
 .ci .better{stroke:var(--pass-mark);fill:var(--pass-mark)}
 .ci .same{stroke:var(--skip-mark);fill:var(--skip-mark)}
 .steps{margin:0;padding:0;list-style:none;font-size:13px}
-.steps li{display:grid;grid-template-columns:64px 72px minmax(0,1fr);gap:8px;padding:7px 0;border-top:1px solid var(--line-soft)}
+.steps li{display:grid;grid-template-columns:64px minmax(0,1fr);gap:8px;padding:7px 0;border-top:1px solid var(--line-soft)}
 .steps li.err{background:var(--fail-row)}
 .steps .t{font-family:var(--mono);color:var(--muted)}
 .steps .k{font-weight:600}
 .steps .x{overflow-wrap:anywhere;white-space:pre-wrap}
+.steps .r{display:block;color:var(--muted)}
+.mark{display:inline-block;margin-left:6px;padding:0 6px;border-radius:999px;font-size:12px;border:1px solid var(--warn-mark);color:var(--warn-mark)}
+.replay{width:100%;border-collapse:collapse;font-size:13px;table-layout:fixed}
+.replay th,.replay td{padding:6px 8px;border-top:1px solid var(--line-soft);vertical-align:top;text-align:left;overflow-wrap:anywhere;white-space:pre-wrap}
+.replay th.n,.replay td.n{width:40px;color:var(--muted);font-family:var(--mono)}
+.replay tr.differ td.c{background:var(--fail-row)}
+.replay tr.first td{border-top:2px solid var(--warn-mark)}
+.replay .k{font-weight:600}
+.replay .r{display:block;color:var(--muted)}
+@media (max-width:720px){
+  .replay,.replay tbody,.replay tr,.replay td{display:block;width:auto}
+  .replay thead{display:none}
+  .replay td.c::before{content:attr(data-side);display:block;font-size:12px;color:var(--muted)}
+  .replay td.n{width:auto}
+}
 .judge{border:1px dashed var(--skip-mark);border-radius:8px;padding:10px 12px;display:flex;flex-direction:column;gap:6px}
 </style>
 </head>
@@ -225,13 +240,34 @@
         {%- for c in jud %}<span><b>{{ '不确定' if c.uncertain else ('成立' if c.ok else '不成立') }}</b> {{ c.name }}{% if c.counted %}<span class="sub">（计入）</span>{% endif %}{% if c.expr %}<span class="sub"> · {{ c.expr }}</span>{% endif %}{% if c.calibration %}<span class="sub"> · {{ c.calibration }}</span>{% endif %}</span>{% endfor %}
       </div>
       {%- endif %}
-      {%- if t.trajectory %}
+      {%- set r = replays[loop.index0] %}
+      {%- macro step(e) -%}
+        <span class="k">{{ e.kind }}{% if e.name and e.kind != 'message' %} · {{ e.name }}{% elif e.role %} · {{ e.role }}{% endif %}</span>{% for m in e.marks %}<span class="mark">{{ m }}</span>{% endfor %}
+        {%- if e.call %}<span class="x" style="display:block">{{ e.call }}</span>{% endif %}
+        {%- if e.result %}<span class="r">→ {{ e.result }}</span>{% endif %}
+        {%- if e.error %}<span class="r">报错：{{ e.error }}</span>{% endif %}
+      {%- endmacro %}
+      {%- if r.pair %}
+      <div><h3>轨迹：和同一题成功的第 {{ r.pair.index + 1 }} 次对照</h3>
+        <p class="sub">{% if r.pair.first_difference is none %}逐步看两次一样：差别在步骤之外（终态、说的话）{% else %}从第 {{ r.pair.first_difference + 1 }} 步开始不同（工具或参数不同，或者轮到别人说话）{% endif %}；消息只比是谁说的，不比措辞。</p>
+        <table class="replay" style="margin-top:8px"><thead><tr><th scope="col" class="n">步</th><th scope="col">这一次（失败）</th><th scope="col">成功的那次</th></tr></thead><tbody>
+        {%- for row in r.pair.rows %}
+        <tr class="{{ '' if row.same else 'differ' }}{{ ' first' if loop.index0 == r.pair.first_difference else '' }}"><td class="n">{{ loop.index }}</td>
+          <td class="c" data-side="这一次（失败）">{% if row.mine %}{{ step(row.mine) }}{% else %}<span class="sub">（已结束）</span>{% endif %}</td>
+          <td class="c" data-side="成功的那次">{% if row.theirs %}{{ step(row.theirs) }}{% else %}<span class="sub">（已结束）</span>{% endif %}</td></tr>
+        {%- endfor %}
+        </tbody></table>
+        {%- if r.pair.cut %}<p class="sub">另有 {{ r.pair.cut }} 步没有列出。</p>{% endif %}
+      </div>
+      {%- elif r.steps %}
       <div><h3>轨迹</h3>
         <ol class="steps" style="margin-top:8px">
-        {%- for e in t.trajectory %}
-        <li class="{{ 'err' if e.error else '' }}"><span class="t">{{ '%.1f'|format(e.t or 0) if e.t is number else (e.t or '') }}</span><span class="k">{{ e.kind or '' }}{% if e.name %} · {{ e.name }}{% endif %}</span><span class="x">{% if e.text %}{{ e.text }}{% elif e.kind == 'tool' %}{% if e.args %}{{ e.args|tojson }}{% endif %}{% if e.result is not none and e.result != '' %}{{ ' → ' if e.args else '→ ' }}{{ e.result if e.result is string else (e.result|tojson) }}{% endif %}{% endif %}{% if e.error %} — {{ e.error }}{% endif %}</span></li>
+        {%- for e in r.steps %}
+        <li class="{{ 'err' if e.error else '' }}"><span class="t">{{ '%.1f'|format(e.t or 0) if e.t is number else (e.t or '') }}</span><span>{{ step(e) }}</span></li>
         {%- endfor %}
-        </ol></div>
+        </ol>
+        {%- if r.cut %}<p class="sub">另有 {{ r.cut }} 步没有列出。</p>{% endif %}
+      </div>
       {%- endif %}
       {%- if t.output is not none %}<details class="raw"><summary>agent 的输出</summary><pre>{{ t.output }}</pre></details>{% endif %}
     </div>

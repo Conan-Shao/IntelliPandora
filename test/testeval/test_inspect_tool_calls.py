@@ -148,7 +148,9 @@ class TestArgumentsKeptApart:
         _run = EvalRun(run_id='r', trials=[Trial(task_id='t', index=0, checks=[
             {'name': 'x', 'ok': False, 'src': 'output', 'required': True, 'weight': 1.0, 'expr': '', 'kind': 'assert', 'claim': ''}], trajectory=_tr + [_old])])
         _html = report.to_html(_run)
-        assert '{&#34;cmd&#34;: &#34;pytest -q&#34;} → 3 passed' in _html or '{"cmd": "pytest -q"} → 3 passed' in _html
+        # the call composed from its arguments, its result on the line below (the replay, decision 29 §3.6)
+        _html = _html.replace('&#34;', '"')
+        assert 'bash({"cmd": "pytest -q"})</span><span class="r">→ 3 passed</span>' in _html
         assert 'older log → kept as it was' in _html
 
     def test_a_call_with_no_result_shows_no_null(self):
@@ -161,5 +163,5 @@ class TestArgumentsKeptApart:
         _run = EvalRun(run_id='r', trials=[Trial(task_id='t', index=0, checks=[_check], trajectory=[
             trajectory.tool('bash', {'cmd': 'ls'}), trajectory.tool('submit', {}, 'accepted')])])
         _html = report.to_html(_run).replace('&#34;', '"')
-        assert '{"cmd": "ls"}</span>' in _html and 'null' not in _html
+        assert 'bash({"cmd": "ls"})</span></span>' in _html and 'null' not in _html
         assert '>→ accepted</span>' in _html

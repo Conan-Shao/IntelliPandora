@@ -14,7 +14,7 @@ import json
 import os
 from dataclasses import replace
 from datetime import datetime
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 
 from ipandora.core.eval import aspects, trajectory
 from ipandora.core.eval.run import CATEGORY_LABEL, EvalRun
@@ -95,6 +95,91 @@ def _faults(run: EvalRun) -> Optional[Dict[str, Any]]:
             'not_reached': sum(1 for _t in _declared if not _t.process['faults'])}
 
 
+REPLAY_STEPS = 200
+"""Steps of a trajectory shown in the report; the rest are counted."""
+
+REPLAY_TEXT = 300
+"""Characters of a step's call or result shown; a tool that returned a page is cut."""
+
+
+def _brief(value: Any) -> str:
+    if value is None or value == '':
+        return ''
+    _text = value if isinstance(value, str) else json.dumps(value, ensure_ascii=False, sort_keys=True, default=str)
+    return _text if len(_text) <= REPLAY_TEXT else _text[:REPLAY_TEXT] + '…（共 {} 字）'.format(len(_text))
+
+
+def _steps(trial) -> List[Dict[str, Any]]:
+    """
+    A trial's trajectory as the report shows it, each step with what it is
+    compared by and what is known about it: an injected fault on that call
+    of that tool, a tool the agent was not given.
+    """
+    _process = trial.process or {}
+    _faults = {(_f.get('tool'), _f.get('call')): _f.get('error') for _f in _process.get('faults') or []}
+    _unknown = set(_process.get('unknown') or [])
+    _seen: Dict[str, int] = {}
+    _out = []
+    for _e in trial.trajectory or []:
+        if not isinstance(_e, dict):
+            continue
+        _kind, _name = str(_e.get('kind') or ''), str(_e.get('name') or '')
+        _marks = []
+        if _kind == 'tool':
+            _n = _seen[_name] = _seen.get(_name, 0) + 1
+            if (_name, _n) in _faults:
+                _marks.append('注入：{}'.format(_faults[(_name, _n)]))
+            if _name in _unknown:
+                _marks.append('不存在的工具')
+            _args = _e.get('args')
+            _call = _e.get('text') or '{}({})'.format(_name, _brief(_args) if _args else '')
+            _key = (_kind, _name, json.dumps(_args, ensure_ascii=False, sort_keys=True, default=str))
+        else:
+            _call = _e.get('text') or ''
+            _key = (_kind, str(_e.get('role') or ''), _name if _kind != 'message' else '')
+        _out.append({'t': _e.get('t'), 'kind': _kind, 'name': _name, 'role': _e.get('role') or '',
+                     'call': _brief(_call), 'result': _brief(_e.get('result')) if _kind == 'tool' else '',
+                     'error': _brief(_e.get('error')), 'marks': _marks, 'key': _key})
+    return _out
+
+
+def replay(trial, other=None) -> Dict[str, Any]:
+    """
+    A trial's trajectory to replay in the report, step by step (docs/design/decisions/29 §3.6):
+    each step's time, kind, call and result, error, and marks. With `other`
+    -- a trial of the same task that succeeded -- the two side by side,
+    step against step, and the first step where they part: a tool call with
+    another tool or other arguments, or a message from someone else.
+    Messages are compared by who speaks, not by what is said: a model words
+    things differently every time.
+    """
+    _mine = _steps(trial)
+    _out = {'steps': _mine[:REPLAY_STEPS], 'cut': max(0, len(_mine) - REPLAY_STEPS), 'pair': None}
+    if other is None:
+        return _out
+    _theirs = _steps(other)
+    _n = min(max(len(_mine), len(_theirs)), REPLAY_STEPS)
+    _rows = [{'mine': _mine[_i] if _i < len(_mine) else None, 'theirs': _theirs[_i] if _i < len(_theirs) else None}
+             for _i in range(_n)]
+    _first = None
+    for _i, _r in enumerate(_rows):
+        _r['same'] = bool(_r['mine'] and _r['theirs'] and _r['mine']['key'] == _r['theirs']['key'])
+        if _first is None and not _r['same']:
+            _first = _i
+    _out['pair'] = {'index': other.index, 'rows': _rows, 'first_difference': _first,
+                    'cut': max(0, max(len(_mine), len(_theirs)) - REPLAY_STEPS)}
+    return _out
+
+
+def _replays(run: EvalRun, trials) -> List[Dict[str, Any]]:
+    """replay() for each trial shown, paired with the first trial of its task that succeeded, if any."""
+    _won = {}
+    for _t in run.trials:
+        if _t.success is True:
+            _won.setdefault(_t.task_id, _t)
+    return [replay(_t, _won.get(_t.task_id)) for _t in trials]
+
+
 STEPS_TOO_MANY = 2.0
 """A trial that made at least this many times the reference's tool calls took the long way round."""
 
@@ -169,6 +254,7 @@ def context(run: EvalRun, comparison: Optional[Dict[str, Any]] = None,
         'verdict': verdict(run, comparison), 'comparison': comparison or {},
         'tag_rows': _rows, 'by_category': _by_cat, 'failed_trials': _failed[:50],
         'failed_total': len(_failed), 'selfcheck': run.selfcheck, 'anchors': _anchors,
+        'replays': _replays(run, _failed[:50]),
         'generated': datetime.now().strftime('%Y-%m-%d %H:%M:%S'), 'pct': _pct,
         'category_label': CATEGORY_LABEL,
         'aspects': aspects.summary(run.trials), 'aspect_of': aspects.of, 'aspect_label': aspects.LABEL,
