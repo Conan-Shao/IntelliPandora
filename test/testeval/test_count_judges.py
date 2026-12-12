@@ -15,7 +15,7 @@ import sys
 import pytest
 
 from ipandora.core.assertion.check import Check
-from ipandora.core.eval import AgentResult, annotate, calibration, dataset, evaluate, spec
+from ipandora.core.eval import AgentResult, annotate, calibration, dataset, evaluate, run, spec
 from ipandora.core.eval.trial import Manifest
 
 GOOD = 'judge 测的是 issue 说的问题 v1 by judge v1 (claude)'
@@ -179,3 +179,17 @@ class TestTheSpec:
         assert _report['summary']['successes'] == 0 and _report['summary']['judge_counted'] == 1
         _html = (tmp_path / 'out' / 'report.html').read_text(encoding='utf-8')
         assert '（计入）' in _html and '按声明的校准计入成功率和结论' in _html
+
+
+class TestWhatCR52Found:
+
+    def test_a_counted_judge_judges_the_reference_too(self, record):
+        # the reference is rejected by a judge that counts: the task is wrong, not the agent
+        _data = dataset.from_records([{'id': 'a', 'input': 'x', 'expected': 1, 'reference': 1}], name='d')
+        _rejects = _grade(judge_ok=False)
+        assert run.selfcheck(_data, _rejects) == []
+        _problems = run.selfcheck(_data, _rejects, calibration.Counted.declared(record, 0.6, 50))
+        assert [_p['kind'] for _p in _problems] == ['fails']
+        _done = evaluate(_data, agent=lambda t: AgentResult(output=1), grade=_rejects,
+                         judges=calibration.Counted.declared(record, 0.6, 50))
+        assert _done.trials[0].category == 'task'

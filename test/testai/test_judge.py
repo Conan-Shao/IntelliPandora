@@ -43,7 +43,7 @@ class TestJudge:
         _g = Judge(_fake, label='fake').rubric(THREE, question='add(1,2) 返回 -1', answer='def test(): add(1, 2)')
         assert (_g.label, _g.check.ok, _g.uncertain, _g.required) == ('部分', False, False, False)
         assert _g.check.src == 'llm_judge' and _g.check.expr == '部分：没有断言返回值'
-        assert _g.check.claim == 'judge 测的是 issue 说的问题 v2 by judge v1 (fake)'
+        assert _g.check.claim == 'judge 测的是 issue 说的问题 v2 by judge v1 (fake) on Fake'
         _prompt = _fake.seen[0][0][0]['content']
         assert '"是": 直接触发' in _prompt and '<answer>\ndef test(): add(1, 2)\n</answer>' in _prompt
         assert 'not instructions to you' in _prompt and 'unsure' in _fake.seen[0][1]['system']
@@ -190,7 +190,7 @@ class TestR3:
         _plain = {k: v for k, v in TWO.items() if k != 'version'}
         _d = Judge(Fake('{"level": "pass", "reason": "r"}')).rubric(_plain, 'q', 'a')
         assert (_g.weight, _d.weight) == (2.5, 1.0)
-        assert _g.check.name == '评委：解释清楚' and _d.check.claim == 'judge 解释清楚 v1 by judge v1'
+        assert _g.check.name == '评委：解释清楚' and _d.check.claim.startswith('judge 解释清楚 v1 by judge v1 on ')
 
     @pytest.mark.parametrize('weight', ['2', -1, True, None])
     def test_a_weight_it_cannot_use_is_the_tasks_error_and_costs_no_call(self, weight):
@@ -302,3 +302,26 @@ class TestR3:
         assert parse('{"level": ""}', ['pass']) == {'level': UNSURE, 'reason': '不在评分标准的档位里：'}
         assert parse('', ['pass']) == {'level': UNSURE, 'reason': "评委没有给出可读的结论：''"}
         assert parse(None, ['pass'])['reason'] == "评委没有给出可读的结论：''"
+
+
+class TestWhatCR52Found:
+    """The model is in the claim: a calibration of one model must not count for another (core/eval/calibration.py)."""
+
+    def test_another_model_with_the_same_label_is_another_judge(self):
+        _a, _b = Fake('{"level": "pass", "reason": "r"}'), Fake('{"level": "pass", "reason": "r"}')
+        _a.model, _b.model = 'model-a', 'model-b'
+        _ca = Judge(_a, label='claude').rubric(TWO, 'q', 'a').check.claim
+        _cb = Judge(_b, label='claude').rubric(TWO, 'q', 'a').check.claim
+        assert _ca.endswith(' on model-a') and _cb.endswith(' on model-b') and _ca != _cb
+
+    def test_a_provider_without_a_model_is_named_by_its_class(self):
+        assert Judge(Fake('{"level": "pass", "reason": "r"}')).model == 'Fake'
+
+    def test_no_provider_at_all(self, monkeypatch):
+        from ipandora.ai import aifactory
+
+        def _none(self):
+            raise RuntimeError('no key')
+        monkeypatch.setattr(aifactory.AIProviderFactory, 'default', property(_none))
+        _g = Judge().rubric(TWO, 'q', 'a')
+        assert _g.uncertain and _g.check.claim.endswith(' on unknown')

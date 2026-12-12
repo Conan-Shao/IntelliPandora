@@ -25,9 +25,11 @@ a suite's own src='ledger', a plain Inspect score -- with no aspect given
 belongs to no aspect: it still decides success, it is just not in any of
 the three rates.
 
-The aspects use the same judgements that decide success: deterministic,
-decided, required. A model judge's verdict is shown, not counted, here as
-everywhere else.
+The aspects use the same judgements that decide success (Trial.counted):
+deterministic, decided, required. A model judge's verdict is shown, not
+counted, here as everywhere else -- unless a declared calibration counts it
+(core/eval/calibration.py); then it counts here too, under no aspect unless
+the grader names one.
 """
 from typing import Any, Dict, Iterable, List, Optional
 
