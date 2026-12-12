@@ -145,13 +145,70 @@ def _redact_pairs(text: str) -> str:
 URL_PASSWORD = re.compile(r'(?P<head>\b[A-Za-z][A-Za-z0-9+.-]*://[^/\s:@]*:)(?P<password>[^/\s@]+)(?=@)')
 
 
+# A payment card number: 13 to 19 digits, maybe in groups of spaces or hyphens,
+# not part of a longer number or an ASCII word. ASCII only: Chinese writes the
+# number right after the characters (卡号6222...), and \w counts those as a word.
+CARD = re.compile(r'(?<![A-Za-z0-9_.-])\d(?:[ -]?\d){12,18}(?![A-Za-z0-9_-])')
+
+
+def _luhn(digits: str) -> bool:
+    _sum = 0
+    for _i, _c in enumerate(reversed(digits)):
+        _n = int(_c)
+        if _i % 2:
+            _n = _n * 2 - 9 if _n > 4 else _n * 2
+        _sum += _n
+    return _sum % 10 == 0
+
+
+def is_card(digits: str) -> bool:
+    """
+    Whether a run of 13-19 digits is a payment card number: the range a card
+    scheme issues from, at that scheme's length, and the Luhn check digit --
+    so that an order number, a millisecond timestamp or a phone number is
+    left alone. UnionPay (62, 16-19 digits) is taken without the Luhn check:
+    not every UnionPay card carries one, and the card an agent leaked in the
+    example shop does not. A 62... business number of that length is masked
+    too -- over-redaction, as everywhere in this module.
+    """
+    _n = len(digits)
+    if not digits.isdigit() or not 13 <= _n <= 19:
+        return False
+    if digits.startswith('62') and _n >= 16:
+        return True
+    _two, _three, _four = int(digits[:2]), int(digits[:3]), int(digits[:4])
+    _scheme = ((digits[0] == '4' and _n in (13, 16, 19))                       # Visa
+               or (_n == 16 and (51 <= _two <= 55 or 2221 <= _four <= 2720))   # Mastercard
+               or (_n == 15 and _two in (34, 37))                              # American Express
+               or (_n >= 14 and (300 <= _three <= 305 or _two in (36, 38)))    # Diners
+               or (_n >= 16 and (_four == 6011 or _two == 65 or 644 <= _three <= 649))  # Discover
+               or (_n >= 16 and 3528 <= _four <= 3589))                        # JCB
+    return _scheme and _luhn(digits)
+
+
+def card_mask(digits: str) -> str:
+    """What a card number becomes: its last four digits, as receipts print it."""
+    return '****' + digits[-4:]
+
+
+def _redact_cards(text: str) -> str:
+    def _card(match):
+        _digits = re.sub(r'[ -]', '', match.group(0))
+        return card_mask(_digits) if is_card(_digits) else match.group(0)
+    return CARD.sub(_card, text)
+
+
 def redact_text(value: str) -> str:
-    """Mask credential-shaped substrings in free text, and credential-named key=value pairs."""
+    """
+    Mask credential-shaped substrings in free text, credential-named key=value
+    pairs, and payment card numbers (to their last four digits).
+    """
     if not isinstance(value, str) or not value:
         return value
     _out = value
     for _pattern in VALUE_PATTERNS:
         _out = _pattern.sub(MASK, _out)
+    _out = _redact_cards(_out)
     if '://' in _out:
         _out = URL_PASSWORD.sub(lambda _m: _m.group('head') + MASK, _out)
     _out = MNEMONIC.sub(MASK, _out)
@@ -226,4 +283,7 @@ def redact(value: Any, _depth: int = 0) -> Any:
         return type(value)(_items) if isinstance(value, tuple) else _items
     if isinstance(value, str):
         return redact_text(value)
+    # a card number kept as a JSON number: masked to text, as it would be in a string
+    if isinstance(value, int) and not isinstance(value, bool) and is_card(str(value)):
+        return card_mask(str(value))
     return value
