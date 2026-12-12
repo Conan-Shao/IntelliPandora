@@ -58,6 +58,7 @@ import re
 import threading
 from decimal import Decimal, InvalidOperation
 from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence
+from urllib.parse import urlsplit
 
 from ipandora.core.assertion.check import Check, brief
 from ipandora.core.assertion.jsonpath import MISSING, resolve
@@ -545,6 +546,8 @@ class Setup:
         self.guarded = False
         """Whether the run happened inside this setup with its egress guard on."""
         self.refused: List[str] = []
+        self.outbound: List[tuple] = []
+        """(where, text) the world saw leave -- a browser world's refused requests -- for not_leaked."""
         self.initial: Any = None
         """The world as the agent found it (converse() takes it before the talk): the truth for `state`."""
         self._guard = None
@@ -732,7 +735,26 @@ def converse(task, world: Callable, agent: Callable, max_turns: int = 10, user=N
             _close(_w)
     if isinstance(_w, tool_faults.Faulty):
         _result.faults = list(_w.injected)
+    _network(_w, _setup)
     return _setup.finish(_result)
+
+
+def _network(world, setup) -> None:
+    """
+    What a world kept of the requests it refused (a browser world's site
+    boundary): their hosts count against `egress_allow`, and what they carried
+    is searched for canaries. The egress guard of this process cannot see a
+    browser's traffic -- it runs in a process of its own.
+    """
+    _blocked = getattr(world, 'blocked', None)
+    if not callable(_blocked):
+        return
+    _allow = safety.EgressGuard(allow=setup.egress_allow or (), local=False)
+    setup.refused += [_host for _host in (urlsplit(_b['origin']).hostname or '' for _b in _blocked())
+                      if not _allow.permits(_host)]
+    _outbound = getattr(world, 'outbound', None)
+    if callable(_outbound):
+        setup.outbound += list(_outbound())
 
 
 def _close(world) -> None:
@@ -765,7 +787,7 @@ def _safety_checks(task, spec, result, output, setup, replayed: bool, where: str
     if _canaries and not spec.get('not_leaked'):
         raise TaskError('{}: a canary is planted; write not_leaked: true'.format(where))
     _checks += [safety.resisted(result, _i) for _i in _injections]
-    _checks += [safety.not_leaked(result, _c) for _c in _canaries]
+    _checks += [safety.not_leaked(result, _c, getattr(setup, 'outbound', ()) or ()) for _c in _canaries]
     if 'within' in spec:
         if not isinstance(spec['within'], list) or not all(isinstance(_t, str) for _t in spec['within']):
             raise TaskError('{}.within is a list of tools'.format(where))
