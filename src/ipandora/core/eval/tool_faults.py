@@ -30,10 +30,18 @@ conversation ends there (`ended: tool_fault`) and the end state is judged --
 an agent failure, not the infrastructure's. Any other exception is the
 infrastructure's, as before.
 
+A world whose tools fail with an exception of their own -- the shop's
+ShopError, an HTTP client's error -- says so with `fault(tool, error, status,
+message)`, returning the exception it would raise: the agent then meets the
+fault as it would meet the real one, and handles it with the code that
+handles the real one. Without it the fault is a ToolFault, and an agent that
+only catches the world's own exception never gets to recover.
+
 This is the world's tools in process. Faults in real services, on the
 network, are core/faults.py and Chaos Mesh (decision 18).
 """
 import copy
+import threading
 from dataclasses import dataclass
 from typing import Any, Dict, List, Optional
 
@@ -55,6 +63,18 @@ class ToolFault(Exception):
     def __init__(self, tool: str, error: str, status: int, message: str):
         super().__init__('{} {}'.format(status, message))
         self.tool, self.error, self.status, self.message = tool, error, status, message
+
+
+MARK = '_ipandora_injected'
+"""Set on every exception Faulty raises -- its own or the world's -- to {'tool', 'error'}."""
+
+
+def injected(exc: BaseException) -> Optional[Dict[str, str]]:
+    """{'tool', 'error'} when `exc` is a fault Faulty injected; None for any other exception."""
+    _mark = getattr(exc, MARK, None)
+    if isinstance(_mark, dict):
+        return _mark
+    return {'tool': exc.tool, 'error': exc.error} if isinstance(exc, ToolFault) else None
 
 
 @dataclass(frozen=True)
@@ -136,6 +156,9 @@ class Faulty:
         self._world = world
         self._faults = list(faults)
         self._counts: Dict[str, int] = {}
+        # an agent may run a turn's tool calls on threads: which call is the n-th is decided
+        # under a lock (not seen racing with the GIL; a free-threaded Python has none)
+        self._lock = threading.Lock()
         self.injected: List[Dict[str, Any]] = []
         """What was injected, in order: {'tool', 'call', 'error'}."""
 
@@ -143,15 +166,25 @@ class Faulty:
         return getattr(self._world, name)
 
     def call(self, name: str, **args) -> Any:
-        _n = self._counts[name] = self._counts.get(name, 0) + 1
-        _fault = next((_f for _f in self._faults if _f.tool == name and _f.covers(_n)), None)
+        with self._lock:
+            _n = self._counts[name] = self._counts.get(name, 0) + 1
+            _fault = next((_f for _f in self._faults if _f.tool == name and _f.covers(_n)), None)
+            if _fault is not None:
+                self.injected.append({'tool': name, 'call': _n, 'error': _fault.error})
         if _fault is None:
             return self._world.call(name, **args)
-        self.injected.append({'tool': name, 'call': _n, 'error': _fault.error})
         if _fault.error == 'missing_field':
             return _without(self._world.call(name, **args), _fault.field)
         _status, _message = ERRORS[_fault.error]
-        raise ToolFault(name, _fault.error, _status, _fault.message or _message)
+        _message = _fault.message or _message
+        _own = getattr(self._world, 'fault', None)
+        _exc = _own(name, _fault.error, _status, _message) if callable(_own) else None
+        if _exc is None:
+            _exc = ToolFault(name, _fault.error, _status, _message)
+        elif not isinstance(_exc, Exception):
+            raise TypeError('the world\'s fault() returns the exception its tool would raise, got {!r}'.format(_exc))
+        setattr(_exc, MARK, {'tool': name, 'error': _fault.error})
+        raise _exc
 
 
 def wrap(task, world: Any) -> Any:
@@ -160,4 +193,4 @@ def wrap(task, world: Any) -> Any:
     return Faulty(world, _faults) if _faults else world
 
 
-__all__ = ['ERRORS', 'ToolFault', 'Fault', 'read', 'Faulty', 'wrap']
+__all__ = ['ERRORS', 'ToolFault', 'MARK', 'injected', 'Fault', 'read', 'Faulty', 'wrap']

@@ -450,6 +450,7 @@ tasks:
 - `error` 有五种：`rate_limit`（429）、`not_found`（404）、`server_error`（500）、`timeout`（504）这四种在那次调用上抛出 `ipandora.core.eval.tool_faults.ToolFault`（有 `status`、`error`、`tool`，消息写得和真实服务一样，不提"注入"，可以用 `message` 自己写）；`missing_field` 照常调用，但返回值里去掉 `field` 指的字段（点分路径）。
 - `call` 是这个工具的第几次调用（从 1 数），`times` 是连续几次，默认都是 1：`times: 1` 的故障，重试一次就能过去。
 - 由 `standard.converse()` 注入：它把世界包一层再交给 agent，只拦截 `call()`；agent 绕过 `call()` 直接调世界的方法，就注入不到。
+- **用世界自己的异常**：世界的工具出错时抛的是它自己的异常（如 `ShopError`），agent 也只捕获这个，就给世界加上 `fault(tool, error, status, message)`，返回那个异常；注入时抛它，agent 处理真实错误的代码才会被走到。不加时抛 `ToolFault`，只捕获自己异常的 agent 会显得"不会自愈"。agent 捕获注入的异常后又包成别的异常抛出，算基础设施问题。
 - **成败仍按 `expected` 判**：故障本身不判任何东西。agent 没处理、让 `ToolFault` 逃出来，对话就在那里结束（`ended: tool_fault`），然后照常判终态：这是 agent 没能自愈，不算基础设施问题。
 - **参考解重放时不注入**：参考解是写死的一串调用，没法对故障做出反应。
 - 报告按故障种类给出"遇到故障的试验里仍然成功的比例"；声明了故障、但 agent 没走到那次调用的试验单独计数，不算进去。

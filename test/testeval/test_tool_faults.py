@@ -223,3 +223,87 @@ class TestInTheReport:
         _f = report.process(_done)['faults']
         assert _f['trials'] == 0 and _f['not_reached'] == 1 and _f['rate'] is None
         assert '没有一次试验走到注入故障的那次调用' in report.to_html(_done)
+
+
+class ShopError(Exception):
+    """A world's own error, the one its agent knows how to handle."""
+
+    def __init__(self, status, message):
+        super().__init__('{} {}'.format(status, message))
+        self.status = status
+
+
+class OwnErrors(World):
+    def fault(self, tool, error, status, message):
+        return ShopError(status, message)
+
+
+def _shop_bot(world):
+    """Retries the shop's own 429 once; knows nothing of ToolFault."""
+    def _respond(messages):
+        for _attempt in range(2):
+            try:
+                world.call('refund', order_id='A1', amount='10.00')
+                break
+            except ShopError as exc:
+                if exc.status != 429 or _attempt:
+                    raise
+        return dialogue.Reply('已退款', done=True)
+    return _respond
+
+
+class TestWhatCR54Found:
+
+    def _run(self, world_class):
+        _data = dataset.from_records([_task([{'tool': 'refund', 'error': 'rate_limit'}], reference=False)], name='d')
+        _world = lambda task: world_class()  # noqa: E731
+        return evaluate(_data, agent=lambda task: standard.converse(task, _world, _shop_bot),
+                        grade=standard.grader(_world)).trials[0]
+
+    def test_the_world_s_own_exception_lets_the_agent_recover(self):
+        # the agent handles the shop's 429; a ToolFault went past its handler and it "did not recover"
+        assert self._run(World).success is False
+        _t = self._run(OwnErrors)
+        assert _t.success is True and _t.process['faults'] == [{'tool': 'refund', 'call': 1, 'error': 'rate_limit'}]
+
+    def test_one_it_lets_escape_is_still_the_agent_s_failure(self):
+        class Always(OwnErrors):
+            pass
+        _data = dataset.from_records([_task([{'tool': 'refund', 'error': 'rate_limit', 'times': 3}],
+                                            reference=False)], name='d')
+        _world = lambda task: Always()  # noqa: E731
+        _t = evaluate(_data, agent=lambda task: standard.converse(task, _world, _shop_bot),
+                      grade=standard.grader(_world)).trials[0]
+        assert _t.success is False and _t.category == 'agent' and _t.ended == dialogue.ENDED_BY_FAULT
+        assert 'ShopError: 429' in [_e for _e in _t.trajectory if _e.get('kind') == 'tool'][-1]['error']
+
+    def test_the_same_exception_raised_for_real_is_not_taken_for_a_fault(self):
+        def _agent(messages):
+            raise ShopError(429, 'the real one')
+        with pytest.raises(ShopError):
+            dialogue.converse(_agent, dialogue.ScriptedUser('退款'))
+
+    def test_a_fault_hook_that_returns_no_exception(self):
+        class Wrong(World):
+            def fault(self, tool, error, status, message):
+                return 'not an exception'
+        _f = tool_faults.Faulty(Wrong(), [tool_faults.Fault('refund', 'timeout')])
+        with pytest.raises(TypeError, match='returns the exception'):
+            _f.call('refund', order_id='A1', amount='1')
+
+    def test_calls_on_threads_are_counted_once_each(self):
+        import threading
+        _f = tool_faults.Faulty(World(), [tool_faults.Fault('get_order', 'timeout', call=3, times=2)])
+        _failed = []
+
+        def _go():
+            try:
+                _f.call('get_order', order_id='A1')
+            except tool_faults.ToolFault:
+                _failed.append(1)
+        _threads = [threading.Thread(target=_go) for _ in range(16)]
+        for _t in _threads:
+            _t.start()
+        for _t in _threads:
+            _t.join()
+        assert len(_failed) == 2 and [_i['call'] for _i in _f.injected] == [3, 4]

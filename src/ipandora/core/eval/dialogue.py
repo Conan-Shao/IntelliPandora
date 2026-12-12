@@ -46,7 +46,7 @@ from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Tuple, Union
 
 from ipandora.core.assertion.check import Check, brief
-from ipandora.core.eval.tool_faults import ToolFault
+from ipandora.core.eval import tool_faults
 from ipandora.core.eval.trajectory import catalog
 from ipandora.core.eval.trial import AgentResult
 
@@ -216,11 +216,15 @@ def converse(agent: Callable[[List[Dict[str, Any]]], Any], user: User, max_turns
     for _turns in range(1, max_turns + 1):
         try:
             _r = _reply(agent([dict(_m) for _m in _messages]))
-        except ToolFault as exc:
+        except Exception as exc:  # noqa: BLE001 -- only an injected fault is kept; anything else is raised
+            _fault = tool_faults.injected(exc)
+            if _fault is None:
+                raise
             # a fault the task injected, let through: the agent did not recover. The talk ends
             # and the end state is judged -- an agent's failure, not the infrastructure's
-            _trajectory.append({'t': _now(), 'kind': 'tool', 'role': 'tool', 'name': exc.tool, 'args': {},
-                                'result': None, 'text': '{}(…)'.format(exc.tool), 'error': str(exc)})
+            _trajectory.append({'t': _now(), 'kind': 'tool', 'role': 'tool', 'name': _fault['tool'], 'args': {},
+                                'result': None, 'text': '{}(…)'.format(_fault['tool']),
+                                'error': '{}: {}'.format(type(exc).__name__, exc)})
             _ended = ENDED_BY_FAULT
             break
         for _call in _r.tool_calls:
