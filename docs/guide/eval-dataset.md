@@ -603,19 +603,31 @@ import re
 from ipandora.core.eval import dataset
 
 SOURCE = 'example-org/qa-bench'        # 出处
-REVISION = '3f1c2ab'                   # 来源的提交或发布版本
-SHA256 = '64aad89f45f089855a4e6cc06877d7e22b6987d92c36b29faf9bfc784abdccea'   # 文件的哈希
+REVISION = '9b8e3c1d27f04a6e5b1c3d2e8f7a6b5c4d3e2f10'   # 来源的提交（完整的哈希）或发布版本
+SHA256 = '1cc20f18691008a6c6597942157ec7e542ea44df5db1dec7079764831f415569'   # 文件的哈希
 # 换版本就是改这三行，同时把 version 加一
 
 SPLITS = {'test': 'test', 'validation': 'dev'}
+NOT_FOR_EVAL = {'train'}                # 模型可能就是拿它训练的
 
 
 def verified(path):
+    _sha = hashlib.sha256()
     with open(path, 'rb') as _f:
-        _digest = hashlib.sha256(_f.read()).hexdigest()
+        for _chunk in iter(lambda: _f.read(1 << 20), b''):      # 分块读：文件可能有几个 GB
+            _sha.update(_chunk)
+    _digest = _sha.hexdigest()
     if _digest != SHA256:
         raise ValueError('{}: SHA-256 是 {}，钉住的是 {}：这不是当初下载的那个文件'.format(path, _digest, SHA256))
     return path
+
+
+def for_eval(rows, where):
+    _unknown = sorted({_r['split'] for _r in rows} - set(SPLITS) - NOT_FOR_EVAL)
+    if _unknown:
+        raise ValueError('{}: 不认识的划分 {}：在 SPLITS 里写明对应 dev 还是 test，或者放进 NOT_FOR_EVAL'.format(
+            where, _unknown))
+    return [_r for _r in rows if _r['split'] not in NOT_FOR_EVAL]
 
 
 def task(row):
@@ -631,24 +643,33 @@ def task(row):
 
 
 def load(path):
-    with open(verified(path), encoding='utf-8') as _f:
+    with open(verified(path), encoding='utf-8-sig') as _f:     # -sig：有的导出工具在开头加 BOM
         rows = [json.loads(_line) for _line in _f if _line.strip()]
     return dataset.from_records(
-        [task(_r) for _r in rows], name='qa-bench', version='1',
+        [task(_r) for _r in for_eval(rows, path)], name='qa-bench', version='1',
         description='公开问答基准的 test 和 validation 两部分',
         meta={'source': 'public', 'source_ref': '{}@{}'.format(SOURCE, REVISION), 'sha256': SHA256,
               'license': 'CC-BY-4.0', 'contamination': 'unknown'})
 
 
-# 这里现写一个文件，代替下载下来的那个
-with open('qa-test.jsonl', 'w', encoding='utf-8') as _f:
+# 这里现写一个文件，代替下载下来的那个（开头带 BOM，有的导出工具会这样）
+with open('qa-test.jsonl', 'w', encoding='utf-8-sig') as _f:
     _f.write('{"qid": "arith:0007", "question": "2 + 3 = ?", "answer": "5", "topic": "math", "split": "test"}\n'
              '{"qid": "geo:0012", "question": "法国的首都是哪里？", "answer": "巴黎", "topic": "geo", '
-             '"split": "validation"}\n')
+             '"split": "validation"}\n'
+             '{"qid": "arith:0001", "question": "1 + 1 = ?", "answer": "2", "topic": "math", "split": "train"}\n')
 
 data = load('qa-test.jsonl')
-assert [_t.id for _t in data.tasks] == ['qa/arith-0007', 'qa/geo-0012']
+assert [_t.id for _t in data.tasks] == ['qa/arith-0007', 'qa/geo-0012']        # train 那一行不在
 assert [_t.split for _t in data.tasks] == ['test', 'dev']
+
+# 来源有没说清楚算哪边的划分：停下，不默默归到某一边
+try:
+    for_eval([{'qid': 'x', 'split': 'holdout'}], 'qa-test.jsonl')
+except ValueError as exc:
+    assert "['holdout']" in str(exc)
+else:
+    raise AssertionError('an unknown split was taken')
 
 # 文件变了：加载就停下
 with open('qa-test.jsonl', 'a', encoding='utf-8') as _f:
@@ -664,7 +685,7 @@ else:
 转换时注意：
 
 - **`id` 用来源自己的编号**，不用行号：来源重新排序、插入一行，行号就全变了，和基线的配对比较也就错位了。来源编号里有本页不允许的字符（第 3.1 节）就替换掉，原编号放进每道题的 `meta.source_ref`。替换后两个编号撞到一起时，`from_records()` 会报重复的 `id`。
-- **`split` 按来源的划分对应**：来源的 `validation`、`dev` 对应 `dev`，`test` 对应 `test`。来源只有一份的，自己按编号的哈希划一部分做 `dev`，不要随机抽。
+- **`split` 按来源的划分对应**：来源的 `validation`、`dev` 对应 `dev`，`test` 对应 `test`。`train` 不拿来评测：模型可能就是拿它训练的，或者训练数据里有它。来源有别的划分名，加载时报错，要你写明它算哪一边，不要默默归到某一边。来源只有一份的，自己按编号的哈希划一部分做 `dev`，不要随机抽。
 - **只用一部分题**时，按编号的哈希排序后取前 N 道（`sorted(rows, key=lambda r: hashlib.sha256(r['qid'].encode()).hexdigest())[:200]`），不要随机抽：每次取到的都是同一批，换来源版本时大部分题也还在。
 - **参考解照样要过自检**（第 7 节）：先跑 `ipandora eval selfcheck`。来源的标准答案和本页的判定写法对不上（比如答案有多种写法），自检会报出来，改判定（`one_of`、`contains`），不要删题了事。
 - **许可证和污染**写进顶层 `meta`（第 9 节）。公开基准很可能在模型的训练数据里，`contamination` 如实写；只靠公开基准的分数，不能说明 agent 在你的业务上行不行（第 10 节）。
@@ -680,7 +701,7 @@ rows = pyarrow.parquet.read_table(verified('data/test.parquet')).to_pylist()
 ```
 
 ```python
-# Hugging Face：下载一次，revision 写完整的提交哈希
+# Hugging Face：下载一次，revision 写完整的提交哈希（不要写分支名）
 from huggingface_hub import hf_hub_download
 
 path = hf_hub_download(repo_id=SOURCE, filename='data/test-00000-of-00001.parquet',
