@@ -327,8 +327,8 @@ class TestConfig:
         assert _result.ok, [(_c.outcome, _c.message) for _c in _result.cases]
 
     def test_options_the_caller_passed_are_not_overridden(self):
-        assert '--screenshot' not in web.pytest_args(['--screenshot', 'on'])[0::2]
-        assert '--output' not in web.pytest_args(['--output', 'x'], 'y')[0::2]
+        assert not any(_a.startswith('--screenshot') for _a in web.pytest_args(['--screenshot', 'on']))
+        assert not any(_a.startswith('--output') for _a in web.pytest_args(['--output', 'x'], 'y'))
 
 
 class TestThePluginWeDependOn:

@@ -397,7 +397,7 @@ class TestPieces:
         Runtime.reset('Web')
         try:
             _args = web.pytest_args([], '')
-            assert _args[_args.index('--tracing') + 1] == 'off'
+            assert '--tracing=off' in _args, _args
         finally:
             Runtime.reset('Web')
 

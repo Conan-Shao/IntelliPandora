@@ -829,8 +829,9 @@ class TestWhatCR35Found:
             return sorted((_c.nodeid, [dict(_e, ms=0, request_headers={}) for _e in _c.exchanges]) for _c in result.cases)
         _serial = run(str(_suite), persist=False, quiet=True, baseline='')
         _parallel = run(str(_suite), persist=False, quiet=True, baseline='', workers=2)
-        # once seen failing with the two runs naming the cases from different roots; not reproduced
-        # since -- if it comes back, the message says where each run started from
+        # once failed with the two runs naming the cases from different roots: the runner passed
+        # `--output <folder>` as two arguments, and pytest took an existing folder for a path when it
+        # decided the rootdir (test/testrunner/test_parallel.py, TestTheCaseNamesDoNotDependOnWhatExists)
         assert [_c.nodeid for _c in _serial.cases] == [_c.nodeid for _c in _parallel.cases], (
             os.getcwd(), str(_suite), [_c.nodeid for _c in _serial.cases], [_c.nodeid for _c in _parallel.cases])
         assert _evidence(_serial) == _evidence(_parallel)
