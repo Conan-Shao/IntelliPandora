@@ -97,6 +97,13 @@ class AgentResult:
     A task's reference solution, handed to the grader by selfcheck. A grader
     may replay one written as tool calls; an agent's output is never replayed.
     """
+    tools: Optional[Dict[str, Any]] = None
+    """
+    The tools the agent was given: name -> the JSON Schema of its arguments
+    (None: not described). standard.converse() takes it from the world's
+    tools(). With it, the trial's process signals say which calls named a
+    tool that does not exist, and which arguments the schema refuses.
+    """
     setup: Any = None
     """
     What the harness planted for this trial (standard.prepare): handed to the
@@ -148,6 +155,12 @@ class Trial:
     How the run stopped: completed, error, or limit:<type> (Inspect's time,
     token, message... limits); a conversation's own ending (user, agent,
     max_turns) when the agent was talked to.
+    """
+    process: Dict[str, Any] = field(default_factory=dict)
+    """
+    Process signals (trajectory.process): tool calls, against the reference's,
+    calls of tools that do not exist, arguments a tool's schema refuses.
+    Shown, never judged.
     """
     infra_errors: List[str] = field(default_factory=list)
     """
@@ -227,7 +240,7 @@ class Trial:
                 'trajectory': [_plain(_e) for _e in self.trajectory],
                 'cost': _plain(self.cost), 'seconds': self.seconds, 'error': self.error,
                 'category': self.category, 'ended': self.ended, 'infra_errors': list(self.infra_errors),
-                'success': self.success, 'score': self.score}
+                'process': _plain(self.process), 'success': self.success, 'score': self.score}
 
     @classmethod
     def from_dict(cls, data: Dict[str, Any]) -> 'Trial':
@@ -236,6 +249,8 @@ class Trial:
         # a run written elsewhere, or by hand, may carry null: attempts counts it (CR16)
         if not isinstance(_trial.infra_errors, list):
             _trial.infra_errors = []
+        if not isinstance(_trial.process, dict):
+            _trial.process = {}
         return _trial
 
 

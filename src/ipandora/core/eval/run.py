@@ -30,7 +30,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, List, Optional
 
-from ipandora.core.eval import stats
+from ipandora.core.eval import stats, trajectory
 from ipandora.core.eval.dataset import Dataset, Task
 from ipandora.core.eval.trial import (GRADED, INFRA, NO_VERDICT, AgentResult, Manifest, TaskError, Trial,
                                       _graded, _plain, framework_version)
@@ -56,8 +56,12 @@ def grade_one(task: Task, result: AgentResult, grade: Callable) -> List[Dict[str
 
 
 def run_trial(task: Task, index: int, agent: Callable, grade: Callable,
-              broken_tasks=frozenset(), judges=None) -> Trial:
-    """One trial. `judges`: a calibration.Counted -- which model judges' verdicts count; None, none do."""
+              broken_tasks=frozenset(), judges=None, reference: Optional[int] = None) -> Trial:
+    """
+    One trial. `judges`: a calibration.Counted -- which model judges' verdicts
+    count; None, none do. `reference`: the tool calls of the task's reference,
+    for the process signals (trajectory.reference_calls).
+    """
     _start = time.perf_counter()
     try:
         _result_value = _result(agent(task))
@@ -78,6 +82,9 @@ def run_trial(task: Task, index: int, agent: Callable, grade: Callable,
     _trial = Trial(task_id=task.id, index=index, output=_result_value.output,
                    trajectory=list(_result_value.trajectory or []),
                    cost=dict(_result_value.cost or {}), seconds=_seconds, ended=_ended)
+    _tools = getattr(_result_value, 'tools', None)
+    _trial.process = trajectory.process(_trial.trajectory, _tools if isinstance(_tools, dict) else None,
+                                        reference)
     try:
         _trial.checks = grade_one(task, _result_value, grade) + _budget_checks(task, _trial)
         if judges is not None:
@@ -105,7 +112,8 @@ def _cut(text: str) -> str:
 
 
 def run_with_retries(task: Task, index: int, agent: Callable, grade: Callable, broken_tasks=frozenset(),
-                     retries: int = 0, wait: float = 0.0, sleep: Callable = time.sleep, judges=None) -> Trial:
+                     retries: int = 0, wait: float = 0.0, sleep: Callable = time.sleep, judges=None,
+                     reference: Optional[int] = None) -> Trial:
     """
     run_trial(), tried again while the infrastructure fails -- the agent
     raised: a container that did not start, an API 5xx, a rate limit -- at
@@ -116,7 +124,7 @@ def run_with_retries(task: Task, index: int, agent: Callable, grade: Callable, b
     """
     _errors: List[str] = []
     while True:
-        _trial = run_trial(task, index, agent, grade, broken_tasks, judges)
+        _trial = run_trial(task, index, agent, grade, broken_tasks, judges, reference)
         if _trial.status != INFRA or len(_errors) >= retries:
             _trial.infra_errors = _errors
             return _trial
@@ -379,6 +387,14 @@ class EvalRun:
             return cls.from_dict(json.load(fh))
 
 
+def _reference_of(data: Dataset, task: Task):
+    """The task's reference, or None when it has none or it cannot be read: the process signals do without."""
+    try:
+        return data.reference(task)
+    except Exception:  # noqa: BLE001 -- selfcheck reports an unreadable reference; this only counts its calls
+        return None
+
+
 def new_run_id() -> str:
     from datetime import datetime
     return 'eval-{}'.format(datetime.now().strftime('%Y%m%d-%H%M%S-%f')[:-3])
@@ -433,13 +449,16 @@ def evaluate(dataset: Dataset, agent: Callable, grade: Callable, trials: int = 1
     # one is reported but does not move blame away from the agent
     _broken = frozenset(_p['task_id'] for _p in _problems if _p.get('kind') == 'fails')
     _jobs = [(_task, _i) for _task in _data.tasks for _i in range(trials)]
+    _steps = {_t.id: trajectory.reference_calls(_reference_of(_data, _t)) for _t in _data.tasks}
     _start = time.perf_counter()
     if workers and workers > 1:
         with ThreadPoolExecutor(max_workers=workers) as _pool:
             _done = list(_pool.map(lambda _j: run_with_retries(_j[0], _j[1], agent, grade, _broken,
-                                                               infra_retries, retry_wait, judges=judges), _jobs))
+                                                               infra_retries, retry_wait, judges=judges,
+                                                               reference=_steps[_j[0].id]), _jobs))
     else:
-        _done = [run_with_retries(_t, _i, agent, grade, _broken, infra_retries, retry_wait, judges=judges)
+        _done = [run_with_retries(_t, _i, agent, grade, _broken, infra_retries, retry_wait, judges=judges,
+                                  reference=_steps[_t.id])
                  for _t, _i in _jobs]
     return EvalRun(run_id=new_run_id(), manifest=_manifest,
                    tasks=[{'id': _t.id, 'tags': dict(_t.tags), 'polarity': _t.polarity,

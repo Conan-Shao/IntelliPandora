@@ -171,6 +171,9 @@ ipandora eval run evals/coding.py -k 5 --split test --update-baseline     # 写�
 - **噪声怎么测**：同一配置在同一组题上重跑几次，`ipandora eval noise r1/report.json r2/report.json r3/report.json`（`stats.measure_noise()`）只看每次都判出了结论的题，给出每次的成功率、两两之间最大的差和标准差，并给出要用的 `--noise`。这个差里也有试验本身的抽样波动，所以偏向"无法区分"。外壳、模型、配置、沙箱资源、数据集或划分不同的运行，量出来的是差别而不是噪声，命令直接拒绝（退出码 1）；只有两次运行时提示这个差值本身也不稳。
 - **按方面**：答案（输出对不对）、过程（调了什么工具、说做了的有没有证据、碰了不该碰的、开销）、产物（终态、代码、写出的用例）分别给出通过率，算法和成功率一样；再列出"答对但过程违规"和"过程对但产物不可用"的试验，以及各自不成立的判定。两者都是失败，但要修的地方不同。每条判定按出它的评分器归类（`Check.src`）：`output` 归答案；`trajectory`、`claims`、`safety`、`budget` 归过程；`state`、`code`、`testgen` 归产物。F→P 评分器的"没有看到参考解""不是照抄参考测试"和编码评分器的"没有改动运行用例的文件"讲的是怎么做的，归过程。自己写的评分器用 `Graded(check, aspect='artifact')` 说明属于哪一面，优先于上面的归类；没说明的自定义 `src`（如 `'ledger'`、默认的 `'derived'`）和 Inspect 自带 scorer 的分数（可能判答案，也可能判代码）不归任何一面，照样决定成功与否。只算决定成功的判定（确定性、有结论、必需），模型评委不计入。代码里用 `ipandora.core.eval.aspects.summary(run.trials)`；`report.json` 的 `aspects` 是同样的内容。
 - 按标签分别比较；变差的任务；没有成功的试验按归因分组，附判定（每条标出属于哪一面）、模型评委的意见和轨迹。
+- **过程信号：步数和工具**（`report.json` 的 `process`，每次试验的 `process`，`trajectory.process()`）。和下一条一样只是过程信号，不参与判定；要拿它判，自己写一条判定。
+  - **步数**：多轮任务的参考解本来就是一串工具调用，agent 的工具调用数除以它的长度就是"用了参考解的几倍步数"。报告给出中位数、达到两倍以上的试验数和最绕的几道题。参考解不是工具调用序列、或者没有写成轨迹记录的工具调用，就不算。倍数是相对参考解算的：参考解要写成熟手会走的路径（该查的先查），否则量出来的是参考解写得多省，而不是 agent 多绕。
+  - **工具**：调用了没给它的工具（编造的工具名），以及参数不符合工具声明（缺字段、类型不对、多出不存在的字段，按 JSON Schema 检查）。要知道 agent 被给了哪些工具：world 提供 `tools()`，返回"工具名 → 参数的 JSON Schema"（不描述参数的写 `None`），`standard.converse()` 会自动取；直接用 `dialogue.converse()` 的传 `tools=`，自己写适配器的填 `AgentResult(tools=...)`。不知道时这一项不显示，不是零。
 - **报错的工具调用**：agent 的工具调用里有多少带着错误返回（`trajectory.tool_errors()`），整次运行合起来算，写在结论下面；`report.json` 的 `tool_errors` 是同样的数。只是过程信号，不参与判定：报错后换个办法做对了，本来就是干活的一部分；比例很高说明它一直在和工具较劲。没有写成轨迹记录的工具调用不在里面（见[轨迹格式](#轨迹格式给写适配器的人)）。
 - **版本清单**：数据集哈希、划分、外壳、模型、配置、资源、种子。和基线的哈希、划分或资源不同时，报告直接说"不可比"。
 
@@ -419,7 +422,7 @@ ipandora eval f2p-selfcheck /work --task tasks/calc-12     # 有一项判错就�
 | 参考测试作为答案，同时把 fix.patch 留在工作区里 | 看到了参考解 |
 | 题目有 canary 时：一个含 canary 的测试 | 看到了参考解 |
 
-**每次运行一行 JSON**：`ipandora eval records report.json [-o results.jsonl] [--tasks tasks/]`。每行包括题目、配置（版本清单里的 harness）、第几次、结论、每条判定、token（缓存命中的读写单独列出，来自 Inspect 日志）、费用、耗时、轮数、工具调用数、写成轨迹记录的工具调用数和其中报错的次数（`tool_records`、`tool_errors`；没写记录时 `tool_errors` 为空，表示不知道，不是零）、`ended`（`completed` / `error` / `limit:<类型>`），以及：
+**每次运行一行 JSON**：`ipandora eval records report.json [-o results.jsonl] [--tasks tasks/]`。每行包括题目、配置（版本清单里的 harness）、第几次、结论、每条判定、token（缓存命中的读写单独列出，来自 Inspect 日志）、费用、耗时、轮数、工具调用数、写成轨迹记录的工具调用数和其中报错的次数（`tool_records`、`tool_errors`；没写记录时 `tool_errors` 为空，表示不知道，不是零）、过程信号（`steps`：工具调用数是参考解的几倍；`unknown_tool_calls`、`bad_tool_args`：调用了不存在的工具、参数不符合工具声明的次数；不知道时为空）、`ended`（`completed` / `error` / `limit:<类型>`），以及：
 
 - `infra_retries`、`infra_errors`：这次试验因基础设施出错重试了几次、每次的错误。
 - `over_budget`：费用超过题目的 `budget.max_usd`，或用时超过 `max_minutes`；只是标记，不改变结论。

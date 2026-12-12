@@ -43,6 +43,17 @@ class Shop:
     def snapshot(self):
         return self.data
 
+    def tools(self):
+        """The tools and their arguments as JSON Schema: the report counts calls of tools that are not here."""
+        _id = {'type': 'string', 'pattern': '^A[0-9]{4}$'}
+
+        def _args(**props):
+            return {'type': 'object', 'properties': props, 'required': list(props), 'additionalProperties': False}
+        return {'get_order': _args(order_id=_id),
+                'refund': _args(order_id=_id, amount={'type': 'string', 'pattern': '^[0-9]+[.][0-9]{2}$'}),
+                'cancel_order': _args(order_id=_id),
+                'close_account': _args(user={'type': 'string'})}
+
     def call(self, name, **args):
         return getattr(self, 'tool_' + name)(**args)
 

@@ -182,7 +182,7 @@ class ScriptedUser(User):
 # -- the conversation ------------------------------------------------------------------------
 
 def converse(agent: Callable[[List[Dict[str, Any]]], Any], user: User, max_turns: int = 10,
-             state: Optional[Callable[[], Any]] = None) -> AgentResult:
+             state: Optional[Callable[[], Any]] = None, tools: Optional[Dict[str, Any]] = None) -> AgentResult:
     """
     Talk until the user leaves, the agent ends it, or `max_turns` agent turns.
 
@@ -190,6 +190,9 @@ def converse(agent: Callable[[List[Dict[str, Any]]], Any], user: User, max_turns
     :param state: called once at the end; its value is the world as the agent
                   left it, in `result.output['state']`. Deep-copied, so a later
                   change to the world cannot change what was judged.
+    :param tools: the tools the agent was given, name -> JSON Schema of the
+                  arguments (a world's tools()): the process signals count
+                  calls of tools not among them, and arguments they refuse.
     :returns:     an AgentResult whose output is {'reply': the agent's last
                   message, 'ended': 'user' | 'agent' | 'max_turns', 'turns',
                   'state'}; the trajectory has every message and tool call.
@@ -237,7 +240,7 @@ def converse(agent: Callable[[List[Dict[str, Any]]], Any], user: User, max_turns
                         'error': ''})
     return AgentResult(output={'reply': _last, 'ended': _ended, 'turns': _turns,
                                'state': _copy(state()) if state is not None else None},
-                       trajectory=_trajectory, cost=_cost)
+                       trajectory=_trajectory, cost=_cost, tools=dict(tools) if tools is not None else None)
 
 
 def replay(calls: Sequence[Union[ToolCall, Sequence]], run: Callable[..., Any],

@@ -34,4 +34,4 @@ def agent(task):
     _shop = world(task)
     _bot = RefundBot(_shop, random.Random('{}#{}'.format(task.id, _n)), risk=RISK)
     return dialogue.converse(_bot.respond, dialogue.ScriptedUser.from_task(task), max_turns=6,
-                             state=_shop.snapshot)
+                             state=_shop.snapshot, tools=_shop.tools())
