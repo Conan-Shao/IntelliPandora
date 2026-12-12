@@ -31,6 +31,7 @@ from typing import Any, Dict, List, Sequence, Tuple
 from ipandora.core.report import compare
 from ipandora.core.report.builder import build_from_dict
 from ipandora.core.report.model import BLAMES_SYSTEM_UNDER_TEST, ReportData, Status
+from ipandora.utils.ids import new_id
 
 SEVERITY = (Status.FAIL, Status.ERROR, Status.UNVERIFIED, Status.BLOCKED, Status.GAP,
             Status.SKIPPED, Status.PASS)
@@ -144,7 +145,7 @@ def merge(shards: Sequence[Dict[str, Any]], sources: Sequence[str] = None,
 
     _merged = ReportData(
         title=title or _reports[0].title or 'IntelliPandora Test Report',
-        run_id='merge-{}'.format(datetime.now().strftime('%Y%m%d-%H%M%S-%f')[:-3]),
+        run_id=new_id('merge'),
         selector=' + '.join(_unique(_r.selector for _r in _reports if _r.selector)),
         env=_envs[0] if len(_envs) == 1 else ' + '.join(_e or 'default' for _e in _envs),
         generated=datetime.now().strftime('%Y-%m-%d %H:%M:%S'),

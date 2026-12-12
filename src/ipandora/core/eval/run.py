@@ -409,8 +409,8 @@ def _reference_of(data: Dataset, task: Task):
 
 
 def new_run_id() -> str:
-    from datetime import datetime
-    return 'eval-{}'.format(datetime.now().strftime('%Y%m%d-%H%M%S-%f')[:-3])
+    from ipandora.utils.ids import new_id
+    return new_id('eval')
 
 
 def evaluate(dataset: Dataset, agent: Callable, grade: Callable, trials: int = 1,

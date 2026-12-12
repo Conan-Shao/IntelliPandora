@@ -271,6 +271,15 @@ class TestTheCaseNamesDoNotDependOnWhatExists:
         assert [_a for _a in _args if not _a.startswith('-')] == [], _args
         assert '-klogin' in _args and '--numprocesses=2' in _args and '--timeout=5' in _args
 
+    def test_auto_workers_and_a_timeout_written_this_way_still_reach_pytest(self, tmp_path):
+        _target = suite(tmp_path, '''
+            import os
+            def test_in_a_worker():
+                assert os.environ.get('PYTEST_XDIST_WORKER')
+        ''')
+        _result = run(_target, workers='auto', timeout=30, persist=False, quiet=True, baseline='')
+        assert _result.ok and [_c.outcome for _c in _result.cases] == ['passed'], _result.summary()
+
     def test_an_artifacts_folder_that_exists_changes_nothing(self, tmp_path, monkeypatch):
         pytest.importorskip('pytest_playwright')
         from ipandora.core import web
