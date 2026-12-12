@@ -12,7 +12,8 @@ number in a report can be regenerated from them by a script (E9).
 Each line: the task, the configuration (the manifest's harness), which
 attempt, the verdict and every check, tokens (cache hits apart), cost, time,
 turns, tool calls (and of those written as records, how many failed:
-tool_records, tool_errors), how the run ended, how often its infrastructure failed and
+tool_records, tool_errors), the process signals (steps: calls over the
+reference's; unknown_tool_calls, bad_tool_args -- trajectory.process), how the run ended, how often its infrastructure failed and
 was retried (infra_retries, infra_errors) -- and for test-generation tasks, the
 reason a run failed and what was flagged (testgen.failure_reason / flags),
 and the mutants its tests killed of those tried (mutation).
@@ -56,6 +57,11 @@ def records(run: EvalRun, budgets: Optional[Dict[str, Dict[str, float]]] = None)
         _calls = trajectory.tool_errors(_t.trajectory)
         _row['tool_records'] = _calls['calls']
         _row['tool_errors'] = _calls['errored'] if _calls['calls'] else None
+        # process signals (trajectory.process): None where they could not be known
+        _p = _t.process or {}
+        _row['steps'] = _p.get('steps')
+        _row['unknown_tool_calls'] = len(_p['unknown']) if _p.get('unknown') is not None else None
+        _row['bad_tool_args'] = len(_p['bad_args']) if _p.get('bad_args') is not None else None
         if _testgen:
             _row['reason'] = testgen.failure_reason(_t.checks, _t.status, _row['ended'], _over)
             _row['flags'] = testgen.flags(_t.checks, _over)

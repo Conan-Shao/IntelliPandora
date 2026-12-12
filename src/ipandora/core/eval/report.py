@@ -69,6 +69,48 @@ def tool_errors(run: EvalRun) -> Dict[str, Any]:
     return {'calls': _calls, 'errored': _errored, 'rate': (_errored / _calls) if _calls else None}
 
 
+STEPS_TOO_MANY = 2.0
+"""A trial that made at least this many times the reference's tool calls took the long way round."""
+
+
+def process(run: EvalRun) -> Dict[str, Any]:
+    """
+    The process signals over all trials (Trial.process, trajectory.process):
+    shown, never judged (docs/design/decisions/29 §3.4).
+
+    steps: over trials whose task has a reference written as tool calls --
+    the median of calls over the reference's, how many trials made at least
+    twice as many, and the tasks with the most, by their mean.
+    tools: over trials that were told their tools -- calls of a tool that
+    does not exist, by name, and calls whose arguments the tool's schema
+    refused, with the first few problems. None where nothing could be known.
+    """
+    from collections import Counter
+    _steps = [(_t.task_id, _t.process['steps']) for _t in run.trials if (_t.process or {}).get('steps') is not None]
+    _out: Dict[str, Any] = {'steps': None, 'tools': None}
+    if _steps:
+        _values = sorted(_v for _, _v in _steps)
+        _mid = len(_values) // 2
+        _by_task: Dict[str, List[float]] = {}
+        for _task, _v in _steps:
+            _by_task.setdefault(_task, []).append(_v)
+        _worst = sorted(((_task, sum(_v) / len(_v)) for _task, _v in _by_task.items()), key=lambda _x: -_x[1])
+        _out['steps'] = {'trials': len(_values),
+                         'median': _values[_mid] if len(_values) % 2 else (_values[_mid - 1] + _values[_mid]) / 2,
+                         'too_many': sum(1 for _v in _values if _v >= STEPS_TOO_MANY),
+                         'worst': [{'task': _task, 'steps': _v} for _task, _v in _worst[:5] if _v >= STEPS_TOO_MANY]}
+    _told = [_t.process for _t in run.trials if (_t.process or {}).get('unknown') is not None]
+    if _told:
+        _calls = sum(_p['calls'] for _p in _told)
+        _unknown = Counter(_n for _p in _told for _n in _p['unknown'])
+        _bad = [_b for _p in _told for _b in _p.get('bad_args') or []]
+        _out['tools'] = {'trials': len(_told), 'calls': _calls, 'unknown': sum(_unknown.values()),
+                         'unknown_rate': (sum(_unknown.values()) / _calls) if _calls else None,
+                         'unknown_names': [{'name': _n, 'calls': _c} for _n, _c in _unknown.most_common(5)],
+                         'bad_args': len(_bad), 'bad_examples': _bad[:5]}
+    return _out
+
+
 def context(run: EvalRun, comparison: Optional[Dict[str, Any]] = None,
             title: str = None, gate: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """`gate`: {'gate', 'reasons', 'saturation'} from the command that wrote the report."""
@@ -102,7 +144,7 @@ def context(run: EvalRun, comparison: Optional[Dict[str, Any]] = None,
         'generated': datetime.now().strftime('%Y-%m-%d %H:%M:%S'), 'pct': _pct,
         'category_label': CATEGORY_LABEL,
         'aspects': aspects.summary(run.trials), 'aspect_of': aspects.of, 'aspect_label': aspects.LABEL,
-        'tool_errors': tool_errors(run),
+        'tool_errors': tool_errors(run), 'process': process(run),
         'gate': (gate or {}).get('gate', ''), 'gate_reasons': (gate or {}).get('reasons') or [],
         'saturation_sentence': (gate or {}).get('saturation_sentence', ''),
     }
@@ -159,7 +201,7 @@ def to_dict(run: EvalRun, comparison: Optional[Dict[str, Any]] = None,
     """report.json for an evaluation: the run, plus the verdict, the comparison and the gate."""
     _out = redacted(run).to_dict()
     _out.update({'view': 'eval', 'verdict': verdict(run, comparison), 'aspects': aspects.summary(run.trials),
-                 'tool_errors': tool_errors(run),
+                 'tool_errors': tool_errors(run), 'process': process(run),
                  'comparison': comparison or {}, 'gate': gate or {}})
     return _out
 

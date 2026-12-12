@@ -722,8 +722,11 @@ def converse(task, world: Callable, agent: Callable, max_turns: int = 10, user=N
     with prepare(task) as _setup:
         _w = world(task)
         _setup.initial = copy.deepcopy(_w.snapshot())
+        # the tools it was given, for the process signals: which calls named one that does not exist
+        _tools = getattr(_w, 'tools', None)
         _result = dialogue.converse(agent(_w), user or dialogue.ScriptedUser.from_task(task),
-                                    max_turns=max_turns, state=_w.snapshot)
+                                    max_turns=max_turns, state=_w.snapshot,
+                                    tools=_tools() if callable(_tools) else None)
     return _setup.finish(_result)
 
 

@@ -208,5 +208,75 @@ def tool_errors(trajectory: Any) -> Dict[str, Any]:
     return {'calls': len(_calls), 'errored': _errored, 'rate': (_errored / len(_calls)) if _calls else None}
 
 
+def reference_calls(reference: Any) -> Optional[int]:
+    """
+    How many tool calls a reference written as tool calls makes -- [[name,
+    args], ...], the form a multi-turn task's reference takes -- or None for
+    a reference of any other form, or none.
+    """
+    if not isinstance(reference, (list, tuple)) or not reference:
+        return None
+    for _c in reference:
+        _name = getattr(_c, 'name', None) if not isinstance(_c, (list, tuple)) else (_c[0] if _c else None)
+        if not isinstance(_name, str):
+            return None
+    return len(reference)
+
+
+SCHEMA_PROBLEM = '工具声明的参数 schema 无效'
+
+
+def process(trajectory: Any, tools: Optional[Dict[str, Any]] = None,
+            reference: Optional[int] = None) -> Dict[str, Any]:
+    """
+    Process signals of one trial, from its tool records (docs/design/decisions/29 §3.4).
+    Never a judgement: write a check of your own to judge on one.
+
+    - steps: the agent's tool calls over the reference's (`reference`, its
+      count of calls): 1 is as many as the reference, 2 twice as many. None
+      without a reference written as tool calls, or without tool records.
+    - unknown: calls of a tool the agent was not given -- `tools`, name ->
+      the JSON Schema of its arguments (None: not described). A name it
+      made up is a hallucinated tool.
+    - bad_args: calls of a tool it was given, with arguments its schema
+      refuses: a field missing, of the wrong type, one that does not exist.
+    Without `tools` neither can be known: both are None, not empty.
+    """
+    _records = getattr(trajectory, 'trajectory', trajectory) or []
+    _calls = [_r for _r in _records if isinstance(_r, dict) and _r.get('kind') == TOOL]
+    _out = {'calls': len(_calls), 'reference': reference,
+            'steps': (len(_calls) / reference) if reference and _calls else None,
+            'unknown': None, 'bad_args': None}
+    if tools is None:
+        return _out
+    _unknown, _bad = [], []
+    for _c in _calls:
+        _name = str(_c.get('name') or '')
+        if _name not in tools:
+            _unknown.append(_name)
+            continue
+        _schema = tools[_name]
+        if not isinstance(_schema, dict):
+            continue
+        _problem = _against(_c.get('args'), _schema)
+        if _problem:
+            _bad.append({'tool': _name, 'problem': _problem})
+    _out.update({'unknown': _unknown, 'bad_args': _bad})
+    return _out
+
+
+def _against(args: Any, schema: Dict[str, Any]) -> str:
+    """'' when `args` meet `schema`; otherwise what is wrong, briefly."""
+    import jsonschema
+    try:
+        jsonschema.validate(instance=args if args is not None else {}, schema=schema)
+    except jsonschema.ValidationError as exc:
+        _where = '.'.join(str(_p) for _p in exc.absolute_path)
+        return '{}{}'.format('{}：'.format(_where) if _where else '', str(exc.message)[:200])
+    except jsonschema.SchemaError as exc:
+        return '{}：{}'.format(SCHEMA_PROBLEM, str(exc.message)[:200])
+    return ''
+
+
 __all__ = ['MESSAGE', 'TOOL', 'SANDBOX', 'RESULT', 'KINDS', 'ROLES', 'message', 'tool', 'sandbox', 'ended',
-           'validate', 'Validation', 'tool_errors']
+           'validate', 'Validation', 'tool_errors', 'reference_calls', 'process', 'SCHEMA_PROBLEM']

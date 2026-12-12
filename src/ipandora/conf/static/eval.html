@@ -60,6 +60,8 @@
       {%- if s.infra %}<li>{{ s.infra }} 次试验因基础设施问题没有结果，不计入成功率。</li>{% endif %}
       {%- if s.infra_attempts %}<li>基础设施错误率 {{ '%.1f' % (100 * s.infra_rate) }}%（{{ s.attempts }} 次尝试里 {{ s.infra_attempts }} 次{% if s.retried %}，{{ s.retried }} 次试验重试过{% endif %}）。重试只针对基础设施错误，agent 自己的失败不重试。</li>{% endif %}
       {%- if tool_errors.calls %}<li>agent 的工具调用 {{ tool_errors.calls }} 次里 {{ tool_errors.errored }} 次报错（{{ '%.1f' % (100 * tool_errors.rate) }}%）：只是过程信号，不参与判定。</li>{% endif %}
+      {%- if process.steps %}<li>步数：有参考解的 {{ process.steps.trials }} 次试验，工具调用次数是参考解的 {{ '%.1f'|format(process.steps.median) }} 倍（中位数）{% if process.steps.too_many %}，{{ process.steps.too_many }} 次达到两倍以上{% if process.steps.worst %}，最多的：{% for w in process.steps.worst %}{{ w.task }}（{{ '%.1f'|format(w.steps) }} 倍）{{ '、' if not loop.last }}{% endfor %}{% endif %}{% endif %}。只是过程信号，不参与判定。</li>{% endif %}
+      {%- if process.tools %}<li>工具：{{ process.tools.calls }} 次调用里，{{ process.tools.unknown }} 次调用了不存在的工具{% if process.tools.unknown_names %}（{% for u in process.tools.unknown_names %}{{ u.name }} {{ u.calls }} 次{{ '、' if not loop.last }}{% endfor %}）{% endif %}，{{ process.tools.bad_args }} 次参数不符合工具的声明{% if process.tools.bad_examples %}（{% for b in process.tools.bad_examples %}{{ b.tool }}：{{ b.problem }}{{ '；' if not loop.last }}{% endfor %}）{% endif %}。只是过程信号，不参与判定。</li>{% endif %}
       {%- set sc_fails = selfcheck|selectattr('kind', 'equalto', 'fails')|list %}
       {%- set sc_grader = selfcheck|selectattr('kind', 'equalto', 'grader')|list %}
       {%- set sc_missing = selfcheck|selectattr('kind', 'equalto', 'missing')|list %}

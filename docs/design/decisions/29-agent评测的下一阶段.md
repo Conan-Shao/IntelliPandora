@@ -156,3 +156,10 @@
 - **只支持 `eval run`**：Inspect 评分器的 claim 是 `inspect score <名字> >= <阈值>`，不含模型和提示，换了模型 claim 不变，旧的校准会被错用。
 - `AGENTS.md` 的"LLM 不参与判定"注明了这个唯一的例外；决策 03、13 末尾各追加了一段说明。
 - CR52：claim 加上了评委实际调用的模型（` on <模型>`），所以换模型就是换评委，旧的校准不会再计入；参考解自检也按声明标记评委判定。见 `docs/design/reviews/52-CR52.md`。
+
+## 附：3.4 已实现（2026-12-12）
+
+- `trajectory.process(trajectory, tools, reference)`：工具调用数，参考解的调用数和两者之比（`steps`），调用了不存在的工具（`unknown`），参数不符合 JSON Schema（`bad_args`）。不知道的项是 `None`，和 `tool_errors` 一样，不把"不知道"当成零。
+- **参考步数**不加新字段：多轮任务的参考解本来就是 `[[工具名, 参数], ...]`，`trajectory.reference_calls()` 数它的长度；参考解是别的形式时不算。
+- **工具清单**：world 可以选择性地提供 `tools()`。`standard.converse()` 会自动取，`dialogue.converse(tools=)`、`AgentResult(tools=)` 给其余场景用。示例里的 `Shop` 提供了 `tools()`。
+- **只是过程信号**：进每次试验的 `process`、报告的结论列表、`report.json` 和 `eval records`，不进成败、得分和门禁。在示例（`examples/agent/by_contract.py`，每题 3 次）上跑了一遍：步数中位数是参考解的 2.25 倍。`refund/delivered` 每次都是 3 倍，原因是它的参考解只写了一步 `refund`，而机器人每次都先查两次订单再退款。这说明倍数是相对参考解算的：参考解要写成熟手会走的路径，否则倍数衡量的是参考解写得多省，而不是 agent 多绕。
