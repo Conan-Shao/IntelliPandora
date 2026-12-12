@@ -10,7 +10,6 @@ import os
 import sys
 import time
 from contextlib import redirect_stderr, redirect_stdout
-from datetime import datetime
 from typing import List, Optional, Sequence
 
 from ipandora.core.runner import plugin as _plugin
@@ -64,7 +63,8 @@ EXIT_CODE_REASONS = {
 
 
 def new_run_id() -> str:
-    return 'run-{}'.format(datetime.now().strftime('%Y%m%d-%H%M%S-%f')[:-3])
+    from ipandora.utils.ids import new_id
+    return new_id('run')
 
 
 def _apply_env(env: str):
