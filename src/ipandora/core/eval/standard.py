@@ -721,15 +721,25 @@ def converse(task, world: Callable, agent: Callable, max_turns: int = 10, user=N
                         'user=ModelUser.from_task(task) from ipandora.ai.simulated_user'.format(task.id))
     with prepare(task) as _setup:
         _w = tool_faults.wrap(task, world(task))     # the faults the task declares, at its tools (§6.5)
-        _setup.initial = copy.deepcopy(_w.snapshot())
-        # the tools it was given, for the process signals: which calls named one that does not exist
-        _tools = getattr(_w, 'tools', None)
-        _result = dialogue.converse(agent(_w), user or dialogue.ScriptedUser.from_task(task),
-                                    max_turns=max_turns, state=_w.snapshot,
-                                    tools=_tools() if callable(_tools) else None)
+        try:
+            _setup.initial = copy.deepcopy(_w.snapshot())
+            # the tools it was given, for the process signals: which calls named one that does not exist
+            _tools = getattr(_w, 'tools', None)
+            _result = dialogue.converse(agent(_w), user or dialogue.ScriptedUser.from_task(task),
+                                        max_turns=max_turns, state=_w.snapshot,
+                                        tools=_tools() if callable(_tools) else None)
+        finally:
+            _close(_w)
     if isinstance(_w, tool_faults.Faulty):
         _result.faults = list(_w.injected)
     return _setup.finish(_result)
+
+
+def _close(world) -> None:
+    """A world that holds something -- a browser (browser_world) -- is closed when its trial is done."""
+    _close_it = getattr(world, 'close', None)
+    if callable(_close_it):
+        _close_it()
 
 
 def _safety_checks(task, spec, result, output, setup, replayed: bool, where: str) -> List[Graded]:
@@ -827,7 +837,10 @@ def _tool_entry(entry, where: str):
 
 def _world_state(world, task):
     _w = world(task)
-    return copy.deepcopy(_w.snapshot())
+    try:
+        return copy.deepcopy(_w.snapshot())
+    finally:
+        _close(_w)
 
 
 def grade(task, result, world: Optional[Callable] = None, skip: Iterable[str] = (),
@@ -871,7 +884,10 @@ def grade(task, result, world: Optional[Callable] = None, skip: Iterable[str] = 
         _setup = prepare(task) if _planted(task) else None
         with _setup.active() if _setup is not None else _nothing():
             _w = world(task)
-        result = dialogue.replay(_output, _w.call, state=_w.snapshot)
+        try:
+            result = dialogue.replay(_output, _w.call, state=_w.snapshot)
+        finally:
+            _close(_w)
         _output, _replayed = result.output, True
 
     _out: List[Graded] = []

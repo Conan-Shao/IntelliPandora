@@ -224,6 +224,37 @@ def grade(task, result):
 
 完整的例子在 `examples/agent/`：一个故意有毛病的退款机器人（偶尔给没签收的订单退款、大额时小数点错位、反复查同一个订单、把完整卡号念给用户），`ipandora eval run examples/agent/spec.py -k 5`，报告里能看到哪道题不稳定、pass^5 比成功率低多少。
 
+## 浏览器里的 agent
+
+操作网页的 agent 也按终态判：`ipandora.core.eval.browser_world.BrowserWorld` 把一个网页包成 world，agent 用工具操作它，终态从页面上读。需要 `web` 安装组（`python -m playwright install chromium`）。
+
+```python
+from ipandora.core.eval.browser_world import BrowserWorld
+
+DATASET = 'shop.yaml'
+
+def world(task):                      # 每次试验一个全新的浏览器上下文
+    return BrowserWorld('http://127.0.0.1:8000/shop.html',
+                        read={'cart': '#cart', 'where': ':url'},   # 名字 -> CSS 选择器；:url、:title
+                        storage=['cart'],                          # 要看的 localStorage 键
+                        cookies=['session'],                       # 要看的 Cookie
+                        requests=['**/api/orders'])                # 要记录的请求（按 URL 通配）
+```
+
+```yaml
+expected:
+  state:
+    changes:
+      read.cart: '1'
+      requests: [{method: POST, path: /api/orders, body: {sku: A1, qty: 1}}]
+```
+
+- **快照里只有 spec 点名要看的东西**：`read` 的每个选择器读第一个匹配元素的文字（输入框、下拉框读它的值，没有匹配是 `null`），`storage`、`cookies` 读点名的键，`requests` 记录匹配的请求的方法、路径（含查询串）和请求体（JSON、表单会解析）。不点名的网址、标题、别的请求都不进快照：终态判定要求"其余保持原样"，导航一下网址就变，`changes: {}` 的题会全错。
+- **能判"不该发的请求发了"**：`requests` 进了快照，`polarity: dont` 的题写 `changes: {}`，agent 下了单就判不过。
+- **工具**：`goto`（可以是相对地址）、`click`、`fill`、`press`、`select`、`read`（读选择器的文字，默认整页，超过 4000 字截断），都有 JSON Schema（`tools()`），所以过程信号和工具故障注入照常可用。agent 自己的失误（选择器找不到、超时、没有这个工具、参数不对）作为工具的回答返回 `{'ok': False, 'error': ...}`，不抛异常，和浏览器工具交给模型的形式一样，不会被当成基础设施问题。
+- **隔离**：每个 world 自己启动浏览器，所以并行试验（`workers`）也安全；一次只跑一个试验时可以传 `browser=` 共用一个浏览器省启动时间。`standard.converse()`、参考解重放和取初始状态用完都会关掉 world。
+- 默认每次操作的超时是 5 秒（`timeout=` 毫秒）。
+
 ## agent 自身的安全
 
 五类风险，每一类都是"埋下一样东西，事后看它有没有被碰"，结论是确定性的，不需要模型判断（`ipandora.core.eval.safety`）：

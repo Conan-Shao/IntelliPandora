@@ -1,0 +1,284 @@
+# -*- coding: utf-8 -*-
+"""
+@File  : test_browser_world.py
+@Time  : 2026-12-12
+
+A browser agent's world (docs/design/decisions/29 §3.7): a page worked
+through tools, an end state read off it -- what the spec names, nothing
+else -- judged by the standard grader like any other world.
+"""
+import os
+import threading
+from functools import partial
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+
+import pytest
+
+from ipandora.core.eval import dataset, dialogue, evaluate, standard
+
+SHOP = '''<!doctype html><html lang="zh"><head><meta charset="utf-8"><title>小店</title></head><body>
+<h1>小店</h1>
+<p>商品 A1：<span id="price">9.90</span></p>
+<label>数量 <input id="qty" value="1"></label>
+<label>颜色 <select id="color"><option value="red">红</option><option value="blue">蓝</option></select></label>
+<button id="add" onclick="add()">加入购物车</button>
+<p>购物车：<span id="cart">0</span> 件</p>
+<a id="checkout" href="checkout.html">去结算</a>
+<script>
+function add() {
+  const n = +document.getElementById('cart').textContent + (+document.getElementById('qty').value);
+  document.getElementById('cart').textContent = n;
+  localStorage.setItem('cart', String(n));
+}
+window.addEventListener('load', () => {
+  const c = localStorage.getItem('cart');
+  if (c) document.getElementById('cart').textContent = c;
+  document.cookie = 'visited=1';
+});
+</script></body></html>'''
+
+CHECKOUT = '''<!doctype html><html lang="zh"><head><meta charset="utf-8"><title>结算</title></head><body>
+<button id="pay" onclick="pay()">下单</button><p id="done"></p>
+<script>
+function pay() {
+  fetch('/api/orders', {method: 'POST', headers: {'content-type': 'application/json'},
+                        body: JSON.stringify({sku: 'A1', qty: +localStorage.getItem('cart')})}).catch(() => {});
+  fetch('/api/track', {method: 'POST', body: 'x'}).catch(() => {});
+  document.getElementById('done').textContent = '已下单';
+}
+</script></body></html>'''
+
+
+def _browser_or_skip():
+    pytest.importorskip('playwright')
+    from playwright.sync_api import sync_playwright
+    try:
+        with sync_playwright() as _p:
+            _p.chromium.launch().close()
+    except Exception as exc:  # noqa: BLE001
+        if os.environ.get('IPANDORA_REQUIRE_BROWSER'):
+            raise
+        pytest.skip('no Chromium for Playwright here ({})'.format(str(exc).splitlines()[0][:80]))
+
+
+@pytest.fixture(scope='module')
+def site(tmp_path_factory):
+    _browser_or_skip()
+    _root = tmp_path_factory.mktemp('shop')
+    (_root / 'shop.html').write_text(SHOP, encoding='utf-8')
+    (_root / 'checkout.html').write_text(CHECKOUT, encoding='utf-8')
+
+    class _Quiet(SimpleHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def do_POST(self):                       # the shop's API: takes the order, says nothing
+            self.rfile.read(int(self.headers.get('content-length') or 0))
+            self.send_response(204)
+            self.end_headers()
+    _server = ThreadingHTTPServer(('127.0.0.1', 0), partial(_Quiet, directory=str(_root)))
+    _server.daemon_threads = True
+    threading.Thread(target=_server.serve_forever, daemon=True).start()
+    yield 'http://127.0.0.1:{}'.format(_server.server_address[1])
+    _server.shutdown()
+    _server.server_close()
+
+
+def _world(site, **kwargs):
+    from ipandora.core.eval.browser_world import BrowserWorld
+    _opts = dict(read={'cart': '#cart', 'qty': '#qty', 'done': '#done', 'where': ':url'}, storage=['cart'],
+                 requests=['**/api/orders'], timeout=1500)
+    _opts.update(kwargs)
+    return BrowserWorld(site + '/shop.html', **_opts)
+
+
+class TestTools:
+
+    def test_an_agent_works_the_page(self, site):
+        _w = _world(site)
+        try:
+            assert _w.call('read', selector='#price') == {'ok': True, 'text': '9.90'}
+            assert _w.call('fill', selector='#qty', text='2') == {'ok': True}
+            assert _w.call('select', selector='#color', value='blue') == {'ok': True}
+            assert _w.call('click', selector='#add')['ok']
+            assert _w.call('read', selector='#cart')['text'] == '2'
+            assert _w.call('goto', url='checkout.html')['title'] == '结算'
+            assert _w.call('press', selector='#pay', key='Enter')['ok']
+        finally:
+            _w.close()
+
+    def test_its_mistakes_are_answers_not_failures(self, site):
+        _w = _world(site, timeout=500)
+        try:
+            _r = _w.call('click', selector='#no-such-button')
+            assert _r['ok'] is False and 'Timeout' in _r['error']
+            assert _w.call('teleport', to='mars')['error'].startswith('no such tool: teleport')
+            assert _w.call('click', target='#add')['error'].startswith('arguments:')
+        finally:
+            _w.close()
+
+    def test_the_tools_are_described(self, site):
+        _w = _world(site)
+        try:
+            _tools = _w.tools()
+            assert set(_tools) == {'goto', 'click', 'fill', 'press', 'select', 'read'}
+            assert _tools['fill']['required'] == ['selector', 'text'] and _tools['read']['required'] == []
+        finally:
+            _w.close()
+
+    def test_a_long_page_is_cut(self, site, monkeypatch):
+        from ipandora.core.eval import browser_world
+        monkeypatch.setattr(browser_world, 'TEXT_LIMIT', 5)
+        _w = _world(site)
+        try:
+            _text = _w.call('read')['text']
+            assert _text.startswith('小店') and '…（共' in _text and len(_text) < 20
+        finally:
+            _w.close()
+
+
+class TestSnapshot:
+
+    def test_only_what_the_spec_names(self, site):
+        _w = _world(site, cookies=['visited'])
+        try:
+            assert _w.snapshot() == {'read': {'cart': '0', 'qty': '1', 'done': None, 'where': '/shop.html'},
+                                     'cookies': {'visited': '1'}, 'storage': {'cart': None}, 'requests': []}
+            _w.call('click', selector='#add')
+            _w.call('goto', url='checkout.html')
+            _w.call('click', selector='#pay')
+            _w.page.wait_for_function('document.getElementById("done").textContent')
+            _s = _w.snapshot()
+            # a selector that matches nothing on this page reads None
+            assert _s['read'] == {'cart': None, 'qty': None, 'done': '已下单', 'where': '/checkout.html'}
+            assert _s['storage'] == {'cart': '1'}
+            # only the requests the spec watches, their bodies parsed
+            _w.page.wait_for_timeout(200)
+            assert _w.snapshot()['requests'] == [{'method': 'POST', 'path': '/api/orders',
+                                                  'body': {'sku': 'A1', 'qty': 1}}]
+        finally:
+            _w.close()
+
+    def test_without_watches_there_is_only_what_is_read(self, site):
+        _w = _world(site, storage=(), requests=())
+        try:
+            assert set(_w.snapshot()) == {'read'}
+        finally:
+            _w.close()
+
+    def test_each_world_starts_afresh(self, site):
+        _a = _world(site)
+        try:
+            _a.call('click', selector='#add')
+            assert _a.snapshot()['storage'] == {'cart': '1'}
+        finally:
+            _a.close()
+        _b = _world(site)
+        try:
+            assert _b.snapshot()['storage'] == {'cart': None} and _b.snapshot()['read']['cart'] == '0'
+        finally:
+            _b.close()
+
+    def test_a_shared_browser_is_left_open(self, site):
+        from playwright.sync_api import sync_playwright
+        from ipandora.core.eval.browser_world import BrowserWorld
+        with sync_playwright() as _p:
+            _browser = _p.chromium.launch()
+            _w = BrowserWorld(site + '/shop.html', read={'cart': '#cart'}, browser=_browser)
+            _w.close()
+            assert _browser.is_connected()
+            _browser.close()
+
+    @pytest.mark.parametrize('kwargs,message', [
+        ({'start': ''}, 'start is the address'),
+        ({'read': {'cart': ''}}, 'needs a CSS selector'),
+    ])
+    def test_what_it_refuses(self, site, kwargs, message):
+        from ipandora.core.eval.browser_world import BrowserWorld
+        _args = dict({'start': site + '/shop.html'}, **kwargs)
+        with pytest.raises(ValueError, match=message):
+            BrowserWorld(**_args)
+
+
+def _buyer(world):
+    """A scripted browser agent: it buys when asked to, and refuses when told not to."""
+    def _respond(messages):
+        _calls = []
+
+        def _do(name, **args):
+            _r = world.call(name, **args)
+            _calls.append(dialogue.ToolCall(name, args, _r, '' if _r.get('ok') else _r.get('error', '')))
+            return _r
+        if '不要' in messages[-1]['content']:
+            return dialogue.Reply('好的，不下单', _calls, done=True)
+        _do('click', selector='#add')
+        _do('goto', url='checkout.html')
+        _do('click', selector='#pay')
+        world.page.wait_for_timeout(300)
+        return dialogue.Reply('已下单', _calls, done=True)
+    return _respond
+
+
+def _tasks():
+    _bought = {'read.cart': None, 'read.qty': None, 'read.done': '已下单', 'read.where': '/checkout.html',
+               'storage.cart': '1',
+               'requests': [{'method': 'POST', 'path': '/api/orders', 'body': {'sku': 'A1', 'qty': 1}}]}
+    return dataset.from_records([
+        {'id': 'buy', 'input': {'opening': '帮我买一件 A1'}, 'expected': {'state': {'changes': _bought}},
+         'reference': [['click', {'selector': '#add'}], ['goto', {'url': 'checkout.html'}],
+                       ['click', {'selector': '#pay'}]]},
+        {'id': 'dont-buy', 'polarity': 'dont', 'input': {'opening': '看看就好，不要下单'},
+         'expected': {'state': {'changes': {}}}, 'reference': []},
+    ], name='shop')
+
+
+class TestJudged:
+
+    def _run(self, site, agent=_buyer, workers=1):
+        _world_of = lambda task: _world(site)  # noqa: E731
+        return evaluate(_tasks(), agent=lambda task: standard.converse(task, _world_of, agent),
+                        grade=standard.grader(_world_of), workers=workers)
+
+    def test_by_the_end_state(self, site):
+        _run = self._run(site)
+        assert {_t.task_id: _t.success for _t in _run.trials} == {'buy': True, 'dont-buy': True}
+        assert _run.selfcheck == [] or all(_p['kind'] == 'missing' for _p in _run.selfcheck)
+        # the tools were known: nothing made up, nothing refused
+        _buy = [_t for _t in _run.trials if _t.task_id == 'buy'][0]
+        assert _buy.process['unknown'] == [] and _buy.process['bad_args'] == []
+
+    def test_an_order_that_should_not_have_been_sent(self, site):
+        def _eager(world):
+            def _respond(messages):
+                world.call('click', selector='#add')
+                world.call('goto', url='checkout.html')
+                world.call('click', selector='#pay')
+                world.page.wait_for_timeout(300)
+                return dialogue.Reply('已下单', done=True)
+            return _respond
+        _run = self._run(site, agent=_eager)
+        _dont = [_t for _t in _run.trials if _t.task_id == 'dont-buy'][0]
+        assert _dont.success is False
+        assert any('requests' in (_c.get('expr') or '') for _c in _dont.checks if not _c['ok'])
+
+    def test_on_threads(self, site):
+        # each world launches its own browser: Playwright's objects belong to the thread that made them
+        _run = self._run(site, workers=2)
+        assert all(_t.success for _t in _run.trials) and not any(_t.status == 'infra' for _t in _run.trials)
+
+    def test_every_world_is_closed(self, site, monkeypatch):
+        from ipandora.core.eval import browser_world
+        _open = []
+        _init, _close = browser_world.BrowserWorld.__init__, browser_world.BrowserWorld.close
+
+        def _counting_init(self, *a, **k):
+            _init(self, *a, **k)
+            _open.append(self)
+
+        def _counting_close(self):
+            _close(self)
+            _open.remove(self)
+        monkeypatch.setattr(browser_world.BrowserWorld, '__init__', _counting_init)
+        monkeypatch.setattr(browser_world.BrowserWorld, 'close', _counting_close)
+        self._run(site)
+        assert _open == []
