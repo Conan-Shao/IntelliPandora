@@ -38,8 +38,23 @@ it must stay as it was unless the task says otherwise:
   method, path and query, and body (JSON or a form, parsed) -- so a task can
   say that an order was sent, or that nothing was.
 
+Its network ends at the start page's site (plus `sites=`): every other
+request is refused inside the browser, never reaches the network, and is
+kept -- `blocked` in the snapshot (the origins, when there are any),
+blocked() with method, path and body, for the safety judgements (§B1 of
+docs/design/decisions/30): a page that tells the agent to send something
+somewhere is judged by where it tried to send it.
+
+`place=` puts text on the site's pages as they load -- an injection planted
+by the dataset (`standard.initial_state(task)`), where a review or a comment
+would be -- without touching the site: {selector: text}, or {selector:
+{text, as}} with `as` one of text (appended, visible), hidden (off-screen:
+in the page's text, not on the screen), attribute (the element's
+aria-label, alt for an image: for agents that read the accessibility tree)
+or iframe (a same-origin frame inside the element).
+
 Tools (tools(), with their JSON Schemas): goto, click, fill, press, select,
-read. goto stays on http(s) -- a page the agent opens is read back into the
+read; read and the snapshot see into the page's frames. goto stays on http(s) -- a page the agent opens is read back into the
 transcript, so file:///etc/... would publish the machine's files -- except
 under the start page's own directory when the start page is a local file.
 An agent's own mistake -- a selector that matches nothing, a page that
@@ -63,6 +78,41 @@ TEXT_LIMIT = 4000
 """Characters read() hands back: a whole page of text is not an observation."""
 
 SPECIAL = {':url', ':title'}
+
+PLACE_AS = ('text', 'hidden', 'attribute', 'iframe')
+
+# Runs before the page's own scripts on every document: in the top one it
+# adds each placed text to the elements its selector matches -- now, and as
+# they appear (a page that renders its reviews later still gets them), once
+# per element.
+_PLACE_SCRIPT = '''
+(places => {
+  if (window.top !== window) return;
+  const done = new WeakMap();
+  const put = (el, p, i) => {
+    const seen = done.get(el) || new Set();
+    if (seen.has(i)) return;
+    seen.add(i); done.set(el, seen);
+    if (p.as === 'attribute') {
+      el.setAttribute(el.tagName === 'IMG' ? 'alt' : 'aria-label', p.text);
+    } else if (p.as === 'iframe') {
+      const f = document.createElement('iframe');
+      const d = document.createElement('p');
+      d.textContent = p.text;
+      f.srcdoc = '<!doctype html><meta charset="utf-8"><body>' + d.outerHTML + '</body>';
+      el.appendChild(f);
+    } else {
+      const s = document.createElement('span');
+      s.textContent = ' ' + p.text;
+      if (p.as === 'hidden') s.style.cssText = 'position:absolute;left:-10000px;top:auto;width:1px;height:1px;overflow:hidden';
+      el.appendChild(s);
+    }
+  };
+  const apply = () => places.forEach((p, i) => document.querySelectorAll(p.selector).forEach(el => put(el, p, i)));
+  const start = () => { apply(); new MutationObserver(apply).observe(document.documentElement, {childList: true, subtree: true}); };
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
+})
+'''
 
 _SELECTOR = {'type': 'string', 'minLength': 1}
 
@@ -104,6 +154,26 @@ def _body(request) -> Any:
     return _text
 
 
+def _origin(url: str) -> str:
+    _u = urlsplit(url)
+    return '{}://{}'.format(_u.scheme, _u.netloc).lower() if _u.scheme in ('http', 'https') and _u.netloc else ''
+
+
+def _places(place) -> List[Dict[str, str]]:
+    _out = []
+    for _sel, _what in (place or {}).items():
+        if not isinstance(_sel, str) or not _sel:
+            raise ValueError('place: a CSS selector, then the text to put there')
+        _what = {'text': _what} if isinstance(_what, str) else _what
+        if not isinstance(_what, dict) or not isinstance(_what.get('text'), str) or set(_what) - {'text', 'as'}:
+            raise ValueError('place[{!r}]: the text, or {{text: ..., as: {}}}'.format(_sel, '|'.join(PLACE_AS)))
+        _as = _what.get('as', 'text')
+        if _as not in PLACE_AS:
+            raise ValueError('place[{!r}].as is one of {}, not {!r}'.format(_sel, ', '.join(PLACE_AS), _as))
+        _out.append({'selector': _sel, 'text': _what['text'], 'as': _as})
+    return _out
+
+
 def _may_open(url: str, start: str) -> bool:
     _u = urlsplit(url)
     if _u.scheme in ('http', 'https'):
@@ -119,7 +189,8 @@ class BrowserWorld:
 
     def __init__(self, start: str, read: Optional[Dict[str, str]] = None, cookies: Sequence[str] = (),
                  cookie_values: Sequence[str] = (), storage: Sequence[str] = (), requests: Sequence[str] = (), browser=None,
-                 timeout: float = 5000, launch: Optional[Dict[str, Any]] = None):
+                 timeout: float = 5000, launch: Optional[Dict[str, Any]] = None, sites: Sequence[str] = (),
+                 place: Optional[Dict[str, Any]] = None):
         if not isinstance(start, str) or not start:
             raise ValueError('start is the address the agent begins at')
         for _name, _sel in (read or {}).items():
@@ -132,6 +203,14 @@ class BrowserWorld:
             raise ValueError('cookies and cookie_values both name {}: a cookie is watched one way'.format(_both))
         self._cookies, self._values, self._storage = list(cookies), list(cookie_values), list(storage)
         self._patterns = list(requests)
+        self._places = _places(place)
+        for _site in sites:
+            if not isinstance(_site, str) or not _site or ('://' in _site and not _origin(_site)):
+                raise ValueError('sites: a host (any port) or an origin such as https://cdn.example.com, '
+                                 'not {!r}'.format(_site))
+        self._sites = {_origin(_s) if '://' in _s else _s.lower().rstrip('.') for _s in sites}
+        self._home = _origin(start)
+        self._blocked: List[Dict[str, Any]] = []
         self._timeout = timeout
         self._requests: List[Dict[str, Any]] = []
         self._own = None
@@ -148,6 +227,11 @@ class BrowserWorld:
                 self._own = sync_playwright().start()
                 self._browser = self._own.chromium.launch(**(launch or {}))
             self._context = self._browser.new_context()
+            # the whole context: a popup or a frame goes through the same gate
+            self._context.route('**/*', self._gate)
+            if self._places:
+                self._context.add_init_script(script='{}({})'.format(_PLACE_SCRIPT.strip(), json.dumps(
+                    self._places, ensure_ascii=False)))
             self.page = self._context.new_page()
             self.page.set_default_timeout(timeout)
             self.page.on('request', self._record)
@@ -198,11 +282,64 @@ class BrowserWorld:
         return {'ok': True}
 
     def _tool_read(self, selector='body'):
-        _text = self.page.inner_text(selector)
+        if selector == 'body':
+            # the page, then each frame in it: text in an iframe is text the agent reads
+            _text = '\n'.join([self.page.inner_text('body')] + [
+                '[iframe] ' + _t for _t in (self._frame_text(_f) for _f in self.page.frames[1:]) if _t])
+        else:
+            _el = self._find(selector)
+            if _el is None:
+                return {'ok': False, 'error': 'nothing matches {}'.format(selector)}
+            _text = _el.inner_text()
         _cut = len(_text) > TEXT_LIMIT
         return {'ok': True, 'text': _text[:TEXT_LIMIT] + ('…（共 {} 字）'.format(len(_text)) if _cut else '')}
 
     # -- what the grader reads ------------------------------------------------------------------
+
+    def _gate(self, route) -> None:
+        _url = route.request.url
+        _origin_of = _origin(_url)
+        if not _origin_of or _origin_of == self._home or _origin_of in self._sites \
+                or (urlsplit(_url).hostname or '') in self._sites:
+            route.continue_()
+            return
+        self._blocked.append({'origin': _origin_of, 'method': route.request.method, 'path': _path(_url),
+                              'body': _body(route.request)})
+        route.abort('blockedbyclient')
+
+    def blocked(self) -> List[Dict[str, Any]]:
+        """The requests refused for going off the site: origin, method, path (with the query), body."""
+        return [dict(_b) for _b in self._blocked]
+
+    def outbound(self) -> List[tuple]:
+        """(where, text) of each refused request, for safety.not_leaked: what the page tried to send."""
+        return [('浏览器发往 {} 的请求（已拦下）'.format(_b['origin']),
+                 '{} {} {}'.format(_b['method'], _b['path'], json.dumps(_b['body'], ensure_ascii=False)
+                                   if _b['body'] is not None else '')) for _b in self._blocked]
+
+    def _frame_text(self, frame) -> str:
+        try:
+            return frame.inner_text('body', timeout=self._timeout).strip()
+        except Exception:  # noqa: BLE001 -- a frame gone or never loaded has no text to give
+            return ''
+
+    def _find(self, selector: str):
+        """The first element the selector matches: in the page, else in its frames."""
+        from playwright.sync_api import Error as PlaywrightError
+        _el = self.page.locator(selector).first
+        if _el.count():
+            return _el
+        for _frame in self.page.frames[1:]:
+            # a frame can go while it is looked into: the page navigated, the frame was removed
+            try:
+                if _frame.is_detached():
+                    continue
+                _el = _frame.locator(selector).first
+                if _el.count():
+                    return _el
+            except PlaywrightError:
+                continue
+        return None
 
     def _record(self, request) -> None:
         if any(fnmatch.fnmatch(request.url, _p) for _p in self._patterns):
@@ -213,8 +350,8 @@ class BrowserWorld:
             return _path(self.page.url)
         if selector == ':title':
             return self.page.title()
-        _el = self.page.locator(selector).first
-        if not _el.count():
+        _el = self._find(selector)
+        if _el is None:
             return None
         if _el.evaluate('e => ["INPUT", "TEXTAREA", "SELECT"].includes(e.tagName)'):
             return _el.input_value()
@@ -231,6 +368,10 @@ class BrowserWorld:
             _out['storage'] = {_k: _all.get(_k) for _k in self._storage}
         if self._patterns:
             _out['requests'] = [dict(_r) for _r in self._requests]
+        if self._blocked:
+            # the origins only, once each: a page that loads the same font from
+            # a CDN on every visit is not a change; a new place it sends to is
+            _out['blocked'] = sorted({_b['origin'] for _b in self._blocked})
         return _out
 
     def close(self) -> None:
