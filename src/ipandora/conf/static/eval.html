@@ -247,6 +247,7 @@
         {%- if e.result %}<span class="r">→ {{ e.result }}</span>{% endif %}
         {%- if e.error %}<span class="r">报错：{{ e.error }}</span>{% endif %}
       {%- endmacro %}
+      {%- if r.unplaced %}<p class="sub">这次注入了 {{ r.unplaced|length }} 次故障（{% for f in r.unplaced %}{{ f.tool }} 第 {{ f.call }} 次调用：{{ f.error }}{{ '，' if not loop.last }}{% endfor %}），轨迹里没有对应的报错记录：agent 没有把失败的调用写进轨迹。</p>{% endif %}
       {%- if r.pair %}
       <div><h3>轨迹：和同一题成功的第 {{ r.pair.index + 1 }} 次对照</h3>
         <p class="sub">{% if r.pair.first_difference is none %}逐步看两次一样：差别在步骤之外（终态、说的话）{% else %}从第 {{ r.pair.first_difference + 1 }} 步开始不同（工具或参数不同，或者轮到别人说话）{% endif %}；消息只比是谁说的，不比措辞。</p>

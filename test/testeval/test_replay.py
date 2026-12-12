@@ -16,7 +16,7 @@ from ipandora.core.eval.trial import Manifest, Trial
 
 def _trial(steps, index=0, ok=True, process=None, task='a'):
     return Trial(task_id=task, index=index, trajectory=steps, process=process or {},
-                 checks=[{'name': 'x', 'ok': ok, 'required': True}])
+                 checks=[{'name': 'x', 'ok': ok, 'required': True, 'weight': 1.0, 'src': 'output', 'expr': ''}])
 
 
 def _say(text, role='assistant'):
@@ -42,7 +42,7 @@ class TestSteps:
         assert len(_s['result']) < 400 and _s['result'].endswith('（共 1000 字）')
 
     def test_marks(self):
-        _steps = [_use('refund', {}), _use('refund', {}), _use('lookup', {})]
+        _steps = [_use('refund', {}), _use('refund', {}, None, error='429 Too Many Requests'), _use('lookup', {})]
         _process = {'faults': [{'tool': 'refund', 'call': 2, 'error': 'rate_limit'}], 'unknown': ['lookup']}
         _s = report.replay(_trial(_steps, process=_process))['steps']
         assert [_x['marks'] for _x in _s] == [[], ['注入：rate_limit'], ['不存在的工具']]
@@ -113,8 +113,8 @@ class TestOnThePage:
         assert 'class="replay"' in _html and '→ {&#34;ok&#34;: true}' in _html
 
     def test_an_injected_fault_is_marked(self):
-        _html = report.to_html(self._run(faults=[{'tool': 'refund', 'call': 1, 'error': 'timeout'}]))
-        assert '<span class="mark">注入：timeout</span>' in _html
+        _html = report.to_html(self._run(faults=[{'tool': 'get_order', 'call': 1, 'error': 'missing_field'}]))
+        assert '<span class="mark">注入：missing_field</span>' in _html
 
     def test_what_is_replayed_is_redacted(self):
         _html = report.to_html(self._run(leaky=True))
@@ -126,3 +126,53 @@ class TestOnThePage:
                         grade=lambda t, r: [Check('x', False)])
         _html = report.to_html(_run)
         assert 'class="replay"' not in _html and '<h3>轨迹</h3>' in _html
+
+
+class TestWhatCR55Found:
+
+    def test_a_fault_the_agent_did_not_write_down_is_not_put_on_another_step(self):
+        # the agent retried after the 429 and wrote down only the call that worked:
+        # the mark went on that call, which never failed
+        _t = _trial([_use('refund', {'amount': '1'}, {'ok': True})],
+                    process={'faults': [{'tool': 'refund', 'call': 1, 'error': 'rate_limit'}]})
+        _r = report.replay(_t)
+        assert _r['steps'][0]['marks'] == []
+        assert _r['unplaced'] == [{'tool': 'refund', 'call': 1, 'error': 'rate_limit'}]
+
+    def test_it_goes_on_the_call_that_failed(self):
+        _t = _trial([_use('refund', {}), _use('refund', {}, None, error='504'), _use('refund', {}, {'ok': True})],
+                    process={'faults': [{'tool': 'refund', 'call': 1, 'error': 'timeout'}]})
+        # the world counted a first call that is not in the trajectory; the failed one is the second record
+        assert [_s['marks'] for _s in report.replay(_t)['steps']] == [[], ['注入：timeout'], []]
+
+    def test_a_missing_field_goes_by_the_count(self):
+        _t = _trial([_use('get_order', {}), _use('get_order', {})],
+                    process={'faults': [{'tool': 'get_order', 'call': 2, 'error': 'missing_field'}]})
+        _r = report.replay(_t)
+        assert [_s['marks'] for _s in _r['steps']] == [[], ['注入：missing_field']] and _r['unplaced'] == []
+
+    def test_the_page_says_so(self):
+        from ipandora.core.eval import EvalRun
+        _t = _trial([_use('refund', {})], ok=False,
+                    process={'faults': [{'tool': 'refund', 'call': 1, 'error': 'rate_limit'}]})
+        _html = report.to_html(EvalRun(run_id='r', manifest=Manifest(), tasks=[{'id': 'a'}], trials=[_t]))
+        assert '轨迹里没有对应的报错记录' in _html and 'refund 第 1 次调用：rate_limit' in _html
+
+    def test_no_side_by_side_against_an_empty_trajectory(self):
+        _failed = _trial([_use('x', {})], ok=False)
+        assert report.replay(_failed, _trial([], index=1))['pair'] is None
+        assert report.replay(_trial([], ok=False), _trial([_use('x', {})], index=1))['pair'] is None
+
+    def test_a_missing_field_on_a_call_not_written_down(self):
+        _t = _trial([_use('get_order', {})], process={'faults': [{'tool': 'get_order', 'call': 3,
+                                                                    'error': 'missing_field'}]})
+        assert report.replay(_t)['unplaced'] == [{'tool': 'get_order', 'call': 3, 'error': 'missing_field'}]
+
+    def test_faults_go_on_in_the_order_of_the_calls_not_of_the_list(self):
+        _t = _trial([_use('refund', {}, None, error='429'), _use('refund', {}, None, error='504'),
+                     _use('refund', {}, None, error='500')],
+                    process={'faults': [{'tool': 'refund', 'call': 2, 'error': 'timeout'},
+                                        {'tool': 'refund', 'call': 1, 'error': 'rate_limit'},
+                                        {'tool': 'refund', 'call': 3, 'error': 'server_error'}]})
+        assert [_s['marks'] for _s in report.replay(_t)['steps']] == [
+            ['注入：rate_limit'], ['注入：timeout'], ['注入：server_error']]
