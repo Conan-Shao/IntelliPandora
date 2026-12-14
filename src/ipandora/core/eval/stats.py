@@ -475,6 +475,9 @@ def compare(base: Dict[str, List[float]], now: Dict[str, List[float]], noise: fl
 POWER = 0.8
 """The chance of calling a difference that is really there, when none is said."""
 
+_NOTHING = 1e-12
+"""A variance this small is rounding -- (0.6 + 0.6 + 0.6) / 3 is not 0.6 -- not a spread to plan by."""
+
 
 def _paired_rates(base: Dict[str, List[float]], now: Dict[str, List[float]]):
     _tasks = sorted(_t for _t in set(base) & set(now) if base[_t] and now[_t])
@@ -513,12 +516,24 @@ def detectable(base: Dict[str, List[float]], now: Dict[str, List[float]], level:
     _var = _sd([_n - _b for _b, _, _n, _ in _rates]) ** 2
     _tasks = [_t for _t in set(base) & set(now) if base[_t] and now[_t]]
     _var = max(_var, sum(_trial_noise(base[_t]) + _trial_noise(now[_t]) for _t in _tasks) / len(_tasks))
+    if _var <= _NOTHING:
+        # every task moved by exactly as much, every trial alike: nothing to measure a spread by --
+        # "smaller than 0 points" would be no answer (CR61)
+        return noise or None
     return max(_factor(level, power) * math.sqrt(_var / len(_rates)), noise)
 
 
-def _trial_variance(rate: float, k: int) -> Optional[float]:
-    """An unbiased estimate of p(1-p) -- one trial's variance -- from k trials; None from one."""
-    return rate * (1 - rate) * k / (k - 1) if k > 1 else None
+def _sample_variance(trials: Sequence[float]) -> Optional[float]:
+    """
+    One trial's variance, estimated from a task's trials without bias; None
+    from one trial. For 0/1 outcomes it is r(1-r) k/(k-1); for scores it is
+    what the scores did -- r(1-r) took a task scoring 0.5 every time for one
+    as noisy as a coin, and failed outright on a score above 1 (CR61).
+    """
+    if len(trials) < 2:
+        return None
+    _m = sum(trials) / len(trials)
+    return sum((_v - _m) ** 2 for _v in trials) / (len(trials) - 1)
 
 
 def plan(base: Dict[str, List[float]], now: Optional[Dict[str, List[float]]] = None,
@@ -554,14 +569,13 @@ def plan(base: Dict[str, List[float]], now: Optional[Dict[str, List[float]]] = N
         _tasks = [(_v, len(_v)) for _t, _v in sorted(base.items()) if _v]
         if len(_tasks) < 2:
             raise ValueError('planning needs a run with two or more decided tasks')
-        _each = [_trial_variance(sum(_v) / _k, _k) for _v, _k in _tasks]
+        _each = [_sample_variance(_v) for _v, _ in _tasks]
         if all(_w is not None for _w in _each):
             _per_trial = 2 * sum(_each) / len(_each)
         else:
-            # one trial per task: each task's rate is unknown, the pooled one is not (and is
-            # never smaller on average -- the estimate errs towards more tasks)
-            _p = sum(sum(_v) for _v, _ in _tasks) / sum(_k for _, _k in _tasks)
-            _per_trial = 2 * _p * (1 - _p) * len(_tasks) / (len(_tasks) - 1)
+            # one trial per task: each task's variance is unknown, that of all the trials
+            # pooled is not (and is never smaller on average -- the estimate errs towards more tasks)
+            _per_trial = 2 * _sample_variance([_x for _v, _ in _tasks for _x in _v])
         _between = 0.0
         _k_now = sum(_k for _, _k in _tasks) / len(_tasks)
         _out.update({'tasks': len(_tasks), 'assumption': 'floor'})
@@ -575,7 +589,8 @@ def plan(base: Dict[str, List[float]], now: Optional[Dict[str, List[float]]] = N
         _observed = max(_sd(_diffs) ** 2,
                         sum(_trial_noise(base[_t]) + _trial_noise(now[_t]) for _t in _shared) / len(_shared))
         _k_now = sum(_kb + _kn for _, _kb, _, _kn in _rates) / (2 * len(_rates))
-        _parts = [(_trial_variance(_b, _kb), _kb, _trial_variance(_n, _kn), _kn) for _b, _kb, _n, _kn in _rates]
+        _parts = [(_sample_variance(base[_t]), len(base[_t]), _sample_variance(now[_t]), len(now[_t]))
+                  for _t in sorted(_shared)]
         if all(_wb is not None and _wn is not None for _wb, _, _wn, _ in _parts):
             _now_within = sum(_wb / _kb + _wn / _kn for _wb, _kb, _wn, _kn in _parts) / len(_parts)
             _per_trial = _now_within * _k_now
@@ -600,9 +615,13 @@ def plan(base: Dict[str, List[float]], now: Optional[Dict[str, List[float]]] = N
         _out['detectable'] = detectable(base, now, level=level, power=power)
     else:
         _out['detectable'] = _z * math.sqrt(_variance(_k_now) / _out['tasks'])
+    if _variance(_k_now) <= _NOTHING:
+        # no spread and no trial noise at all: every task the same each time, and every task
+        # moved alike. Any number of tasks would "do", which is no answer (CR61)
+        _out['assumption'], _out['detectable'] = 'nothing-to-measure', None
     _rows = []
     for _k in trials:
-        if _out['assumption'] == 'one-trial' and _k != 1:
+        if _out['assumption'] == 'nothing-to-measure' or (_out['assumption'] == 'one-trial' and _k != 1):
             # how much of the spread is trial noise is unknown: what more trials would
             # change cannot be said until a pilot runs each task twice or more
             _rows.append({'trials': _k, 'detectable': None, 'tasks': {_d: None for _d in differences}})

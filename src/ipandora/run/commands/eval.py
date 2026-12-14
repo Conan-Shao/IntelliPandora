@@ -321,6 +321,10 @@ class Command(CommandBase):
             print(json.dumps(_p, ensure_ascii=False))
             return 0
         print('  基于 {} 道题{}'.format(_p['tasks'], '（两次运行逐题的差别）' if _p['paired'] else '（一次运行）'))
+        if _p['detectable'] is None:
+            print('  每道题每次的结果都一样{}：没有可以用来估计的波动，算不出要多少道题。用每题多跑几次、'
+                  '或者两个版本的试跑再算。'.format('，两次运行逐题的变化也完全一样' if _p['paired'] else ''))
+            return 0
         print('  现在能分辨的最小差别：{:.1f} 个百分点（{:.0f}% 置信，{:.0f}% 把握）'.format(
             100 * _p['detectable'], 100 * _p['level'], 100 * _p['power']))
         print('')
