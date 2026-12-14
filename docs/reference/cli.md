@@ -140,6 +140,19 @@ measure the infrastructure noise: runs of one configuration on the same tasks, a
 | `runs` |  | report.json of each run of the same configuration (two or more) |
 | `--json` |  | print the numbers as JSON |
 
+### `ipandora eval plan`
+
+how many tasks, run how many times each, a difference needs; and the smallest one these tasks can tell
+
+| 参数 | 默认值 | 说明 |
+|---|---|---|
+| `runs` |  | report.json of a pilot run, or of a baseline and a version |
+| `--difference` `RATE` |  | a difference to plan for, as a rate (0.05 for 5 points); repeat for several. Default: 0.05 and 0.1 |
+| `--trials` `K` |  | trials per task to plan for; repeat for several. Default: 1, 3, 5, 10 |
+| `--power` `POWER` | `0.8` | the chance of calling a real difference |
+| `--level` `LEVEL` | `0.95` | the confidence level the comparison uses |
+| `--json` |  | print the numbers as JSON |
+
 ### `ipandora eval records`
 
 one JSON line per run (tokens, cost, how it ended, failure reason)

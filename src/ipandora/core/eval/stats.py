@@ -14,6 +14,8 @@ trials always give the same numbers. See docs/design/decisions/13 §6.
     pass_hat_k(n, c, k) chance that all k tries succeed (tau-bench's pass^k)
     pass_k(outcomes, k) both, averaged over tasks, with their intervals
     compare(...)        paired comparison of two runs over the same tasks
+    detectable(...)     the smallest difference a comparison like that would call
+    plan(...)           how many tasks, and trials per task, a difference needs
 
 Two versions are compared task by task, because each task is its own
 difficulty: an unpaired test over pooled trials throws that away. With one
@@ -422,9 +424,174 @@ def compare(base: Dict[str, List[float]], now: Dict[str, List[float]], noise: fl
                                           level=level)
         _significant = _lo > 0 or _hi < 0
         _out.update({'test': 'paired_bootstrap', 'p': None})
-    _out.update({'difference': _mean, 'low': _lo, 'high': _hi})
+    _out.update({'difference': _mean, 'low': _lo, 'high': _hi,
+                 'detectable': detectable(base, now, level=level, noise=noise, continuous=continuous)})
     if _significant and abs(_mean) > noise:
         _out['verdict'] = BETTER if _mean > 0 else WORSE
     else:
         _out['verdict'] = INDISTINGUISHABLE
+    return _out
+
+
+# -- how large a difference the tasks can tell (docs/design/decisions/30 §B2) --------------------
+
+POWER = 0.8
+"""The chance of calling a difference that is really there, when none is said."""
+
+
+def _paired_rates(base: Dict[str, List[float]], now: Dict[str, List[float]]):
+    _tasks = sorted(_t for _t in set(base) & set(now) if base[_t] and now[_t])
+    return [(sum(base[_t]) / len(base[_t]), len(base[_t]), sum(now[_t]) / len(now[_t]), len(now[_t]))
+            for _t in _tasks]
+
+
+def _sd(values: Sequence[float]) -> float:
+    _m = sum(values) / len(values)
+    return math.sqrt(sum((_v - _m) ** 2 for _v in values) / (len(values) - 1))
+
+
+def _factor(level: float, power: float) -> float:
+    if not 0 < level < 1 or not 0 < power < 1:
+        raise ValueError('level and power are between 0 and 1')
+    return NormalDist().inv_cdf(1 - (1 - level) / 2) + NormalDist().inv_cdf(power)
+
+
+def _resampled_trials(rates) -> float:
+    """
+    The trial noise compare()'s bootstrap adds on top of the spread between
+    tasks: with several trials per task it redraws them too, so its interval
+    is wider than the tasks' spread alone -- by each task's plug-in trial
+    variance over its trials, on each side.
+    """
+    return sum(_b * (1 - _b) / _kb + _n * (1 - _n) / _kn for _b, _kb, _n, _kn in rates) / len(rates)
+
+
+def _mcnemar(base, now, continuous: bool) -> bool:
+    """Whether compare() takes these as one 0/1 trial a task (McNemar), as it decides."""
+    return not continuous and all(len(base[_t]) == 1 and len(now[_t]) == 1 and base[_t][0] in (0.0, 1.0)
+                                  and now[_t][0] in (0.0, 1.0) for _t in set(base) & set(now) if base[_t] and now[_t])
+
+
+def detectable(base: Dict[str, List[float]], now: Dict[str, List[float]], level: float = 0.95,
+               power: float = POWER, noise: float = 0.0, continuous: bool = False) -> Optional[float]:
+    """
+    The smallest difference in success rate that compare() on these tasks,
+    run this many times, would call better or worse with probability `power`
+    -- what "indistinguishable" can rule out: (z of the level + z of the
+    power) x the standard error of the mean per-task difference as compare()
+    measures it -- the spread of the per-task differences, plus the trial
+    noise its bootstrap redraws when a task has several trials -- and never
+    less than the noise, below which nothing is called. None with fewer than
+    two tasks. A normal approximation; how close it comes to compare()'s own
+    verdicts is checked by simulation in the tests.
+    """
+    _rates = _paired_rates(base, now)
+    if len(_rates) < 2:
+        return None
+    _var = _sd([_n - _b for _b, _, _n, _ in _rates]) ** 2
+    if not _mcnemar(base, now, continuous):
+        _var += _resampled_trials(_rates)
+    return max(_factor(level, power) * math.sqrt(_var / len(_rates)), noise)
+
+
+def _trial_variance(rate: float, k: int) -> Optional[float]:
+    """An unbiased estimate of p(1-p) -- one trial's variance -- from k trials; None from one."""
+    return rate * (1 - rate) * k / (k - 1) if k > 1 else None
+
+
+def plan(base: Dict[str, List[float]], now: Optional[Dict[str, List[float]]] = None,
+         differences: Sequence[float] = (0.05, 0.1), trials: Sequence[int] = (1, 3, 5, 10),
+         level: float = 0.95, power: float = POWER) -> Dict[str, object]:
+    """
+    How many tasks, run how many times each, a comparison needs to call a
+    difference of each size in `differences` with probability `power`; and
+    the smallest it can call now.
+
+    With two runs (`base`, `now` -- a baseline and a version, or a pilot of
+    each) the per-task differences are split into their two parts: how much
+    the change differs from task to task, which more trials do not shrink,
+    and each task's trial noise, which shrinks with 1/trials; and the trial
+    noise compare()'s bootstrap redraws on top is added, as it will be. With
+    one trial per task the two parts cannot be told apart: only one trial a
+    task is planned, and the other rows are None.
+
+    With one run, the two versions are taken to differ by the same amount on
+    every task: only the trial noise is left, so the numbers are a floor --
+    the fewest tasks it could take, never what it will take.
+    """
+    for _d in differences:
+        if not 0 < _d < 1:
+            raise ValueError('a difference is a rate between 0 and 1 (0.05 for 5 points), not {!r}'.format(_d))
+    for _k in trials:
+        if not isinstance(_k, int) or _k < 1:
+            raise ValueError('trials per task are whole numbers, 1 or more')
+    _z = _factor(level, power)
+    _out: Dict[str, object] = {'level': level, 'power': power, 'paired': now is not None}
+    # Two parts of what compare() will see at k trials a task: the spread of the per-task
+    # differences, between + per_trial / k; and, with k > 1, the trial noise its bootstrap
+    # redraws on top, redrawn * (k - 1) / k**2 (the plug-in variance of k trials, over k).
+    if now is None:
+        _tasks = [(_v, len(_v)) for _t, _v in sorted(base.items()) if _v]
+        if len(_tasks) < 2:
+            raise ValueError('planning needs a run with two or more decided tasks')
+        _each = [_trial_variance(sum(_v) / _k, _k) for _v, _k in _tasks]
+        if all(_w is not None for _w in _each):
+            _per_trial = 2 * sum(_each) / len(_each)
+        else:
+            # one trial per task: each task's rate is unknown, the pooled one is not (and is
+            # never smaller on average -- the estimate errs towards more tasks)
+            _p = sum(sum(_v) for _v, _ in _tasks) / sum(_k for _, _k in _tasks)
+            _per_trial = 2 * _p * (1 - _p) * len(_tasks) / (len(_tasks) - 1)
+        _between, _redrawn = 0.0, _per_trial
+        _k_now = sum(_k for _, _k in _tasks) / len(_tasks)
+        _out.update({'tasks': len(_tasks), 'assumption': 'floor'})
+    else:
+        _rates = _paired_rates(base, now)
+        if len(_rates) < 2:
+            raise ValueError('planning from two runs needs two or more tasks both decided')
+        _diffs = [_n - _b for _b, _, _n, _ in _rates]
+        _observed = _sd(_diffs) ** 2
+        _k_now = sum(_kb + _kn for _, _kb, _, _kn in _rates) / (2 * len(_rates))
+        _parts = [(_trial_variance(_b, _kb), _kb, _trial_variance(_n, _kn), _kn) for _b, _kb, _n, _kn in _rates]
+        if all(_wb is not None and _wn is not None for _wb, _, _wn, _ in _parts):
+            _now_within = sum(_wb / _kb + _wn / _kn for _wb, _kb, _wn, _kn in _parts) / len(_parts)
+            _per_trial = _now_within * _k_now
+            if _observed >= _now_within:
+                _between = _observed - _now_within
+            else:
+                # less spread than the trial noise alone accounts for -- chance: all of it is
+                # trial noise, scaled, so the row for the trials run gives back what was observed
+                _between, _per_trial = 0.0, _observed * _k_now
+            # what the bootstrap redraws now, as it will compute it, scaled to other trials
+            _redrawn = _resampled_trials(_rates) * _k_now ** 2 / (_k_now - 1)
+            _out['assumption'] = 'split'
+        else:
+            # one trial a task: the spread cannot be split; all of it is taken as between tasks.
+            # What a bootstrap over more trials would redraw is the pooled rates' noise.
+            _p = sum(_b + _n for _b, _, _n, _ in _rates) / (2 * len(_rates))
+            _per_trial, _between, _redrawn = 0.0, _observed, 2 * _p * (1 - _p)
+            _out['assumption'] = 'one-trial'
+        _out.update({'tasks': len(_rates), 'difference': sum(_diffs) / len(_diffs)})
+    _out['between'], _out['per_trial'], _out['redrawn'] = _between, _per_trial, _redrawn
+
+    def _variance(k: float) -> float:
+        _spread = _between + _per_trial / k if _out['assumption'] != 'one-trial' else _between
+        return _spread + (_redrawn * (k - 1) / k ** 2 if k > 1 else 0.0)
+
+    if now is not None:
+        _out['detectable'] = detectable(base, now, level=level, power=power)
+    else:
+        _out['detectable'] = _z * math.sqrt(_variance(_k_now) / _out['tasks'])
+    _rows = []
+    for _k in trials:
+        if _out['assumption'] == 'one-trial' and _k != 1:
+            # how much of the spread is trial noise is unknown: what more trials would
+            # change cannot be said until a pilot runs each task twice or more
+            _rows.append({'trials': _k, 'detectable': None, 'tasks': {_d: None for _d in differences}})
+            continue
+        _var = _variance(_k)
+        _rows.append({'trials': _k,
+                      'detectable': _z * math.sqrt(_var / _out['tasks']),
+                      'tasks': {_d: max(2, math.ceil((_z ** 2) * _var / (_d ** 2))) for _d in differences}})
+    _out['plans'] = _rows
     return _out

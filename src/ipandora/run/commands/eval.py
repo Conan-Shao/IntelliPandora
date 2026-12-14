@@ -42,6 +42,8 @@ class Command(CommandBase):
                 sys.exit(self._compare(options))
             if _action == 'noise':
                 sys.exit(self._noise(options))
+            if _action == 'plan':
+                sys.exit(self._plan(options))
             if _action == 'table':
                 sys.exit(self._table(options))
             if _action == 'figures':
@@ -260,9 +262,11 @@ class Command(CommandBase):
         _words = {stats.BETTER: '{b} 比 {a} 好', stats.WORSE: '{b} 比 {a} 差',
                   stats.INDISTINGUISHABLE: '没有可靠差异'}
         for _c in stats.pairwise({_n: _r.outcomes() for _n, _r in zip(_names, _runs)}):
-            print('  {} → {}  差 {:+.1f} 个点（{:.1f}% 区间 {:+.1f} – {:+.1f}），{} 道题：{}'.format(
+            print('  {} → {}  差 {:+.1f} 个点（{:.1f}% 区间 {:+.1f} – {:+.1f}），{} 道题：{}{}'.format(
                 _c['a'], _c['b'], 100 * _c['difference'], 100 * _c['level'], 100 * _c['low'],
-                100 * _c['high'], _c['tasks'], _words[_c['verdict']].format(a=_c['a'], b=_c['b'])))
+                100 * _c['high'], _c['tasks'], _words[_c['verdict']].format(a=_c['a'], b=_c['b']),
+                '（分辨不出小于 {:.1f} 个点的差别）'.format(100 * _c['detectable'])
+                if _c['verdict'] == stats.INDISTINGUISHABLE and _c.get('detectable') is not None else ''))
         return 1 if _problems else 0
 
     @staticmethod
@@ -301,6 +305,41 @@ class Command(CommandBase):
         print('  {}  ->  {}'.format(', '.join(_n + '.svg' for _n in _svgs), options.out))
         if _stale:
             print('  removed {}: these records do not make it'.format(', '.join(_stale)))
+        return 0
+
+    @staticmethod
+    def _plan(options) -> int:
+        import json
+        from ipandora.core.eval import EvalRun, stats
+        _runs = [EvalRun.load(_p) for _p in options.runs]
+        if len(_runs) > 2:
+            raise ValueError('plan reads one run (a pilot) or two (a baseline and a version)')
+        _p = stats.plan(_runs[0].outcomes(), _runs[1].outcomes() if len(_runs) == 2 else None,
+                        differences=options.difference or (0.05, 0.1), trials=options.trials or (1, 3, 5, 10),
+                        level=options.level, power=options.power)
+        if options.as_json:
+            print(json.dumps(_p, ensure_ascii=False))
+            return 0
+        print('  基于 {} 道题{}'.format(_p['tasks'], '（两次运行逐题的差别）' if _p['paired'] else '（一次运行）'))
+        print('  现在能分辨的最小差别：{:.1f} 个百分点（{:.0f}% 置信，{:.0f}% 把握）'.format(
+            100 * _p['detectable'], 100 * _p['level'], 100 * _p['power']))
+        print('')
+        _ds = sorted(_p['plans'][0]['tasks'])
+        print('  ' + '每题次数'.ljust(8) + ''.join('分辨 {:g} 个点'.format(100 * _d).rjust(14) for _d in _ds)
+              + '   这么多题能分辨'.rjust(10))
+        for _row in _p['plans']:
+            print('  ' + '{} 次'.format(_row['trials']).ljust(10)
+                  + ''.join(('{} 道题'.format(_row['tasks'][_d]) if _row['tasks'][_d] else '—').rjust(16)
+                            for _d in _ds)
+                  + ('{:.1f} 个点'.format(100 * _row['detectable']) if _row['detectable'] is not None
+                     else '—').rjust(16))
+        print('')
+        print('  ' + {'split': '题间的差别和每道题自己的试验噪声分开算：多跑几次只能减小后者。每题 2 次及以上时比较'
+                               '偏保守（把试验噪声又算了一遍），所以多跑几次省下的题比直觉上的少。',
+                      'one-trial': '每题只跑了 1 次，题间的差别和试验噪声分不开：多跑几次能分辨多少说不出来（—），'
+                                   '先每题跑 2 次以上再算。',
+                      'floor': '只有一次运行：假设两个版本在每道题上差得一样多，只剩试验噪声。这是下限，'
+                               '实际需要的题通常更多；有了两个版本的试跑，用两次运行重新算。'}[_p['assumption']])
         return 0
 
     @staticmethod
@@ -534,6 +573,18 @@ class Command(CommandBase):
         _figs.add_argument('records', nargs='+', help='JSONL files written by `ipandora eval records`')
         _figs.add_argument('--k', type=int, default=None, help='as for `eval table`')
         _figs.add_argument('-o', '--out', required=True, help='directory to write success.svg, cost.svg, failures.svg')
+
+        _plan = _sub.add_parser('plan', help='how many tasks, run how many times each, a difference needs; '
+                                              'and the smallest one these tasks can tell')
+        _plan.add_argument('runs', nargs='+', help='report.json of a pilot run, or of a baseline and a version')
+        _plan.add_argument('--difference', type=float, action='append', default=None, metavar='RATE',
+                           help='a difference to plan for, as a rate (0.05 for 5 points); repeat for several. '
+                                'Default: 0.05 and 0.1')
+        _plan.add_argument('--trials', type=int, action='append', default=None, metavar='K',
+                           help='trials per task to plan for; repeat for several. Default: 1, 3, 5, 10')
+        _plan.add_argument('--power', type=float, default=0.8, help='the chance of calling a real difference')
+        _plan.add_argument('--level', type=float, default=0.95, help='the confidence level the comparison uses')
+        _plan.add_argument('--json', dest='as_json', action='store_true', help='print the numbers as JSON')
 
         _noise = _sub.add_parser('noise', help='measure the infrastructure noise: runs of one configuration on '
                                                 'the same tasks, and how far apart they are -- the --noise to use')
