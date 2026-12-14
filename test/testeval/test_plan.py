@@ -106,8 +106,30 @@ class TestTheNumbers:
 
     def test_never_less_than_the_noise(self):
         _same = {'t{}'.format(_i): [1.0] * 5 for _i in range(30)}
-        assert stats.detectable(_same, _same) == 0.0
         assert stats.detectable(_same, _same, noise=0.03) == 0.03
+
+    def test_nothing_to_measure_is_no_answer(self):
+        # every trial alike and every task moved alike: "smaller than 0 points", or "2 tasks will
+        # do", would be no answer (CR61)
+        _same = {'t{}'.format(_i): [1.0] * 5 for _i in range(30)}
+        assert stats.detectable(_same, _same) is None
+        # scores whose mean is not exact in binary: rounding is not a spread
+        _tenth = {'t{}'.format(_i): [0.1] * 3 for _i in range(30)}
+        assert sum(_tenth['t0']) / 3 != 0.1                       # (0.1 + 0.1 + 0.1) / 3 is not 0.1
+        assert stats.detectable(_tenth, _tenth) is None and stats.plan(_tenth)['detectable'] is None
+        assert stats.compare(_same, _same)['detectable'] is None
+        for _p in (stats.plan(_same), stats.plan(_same, _same)):
+            assert _p['assumption'] == 'nothing-to-measure' and _p['detectable'] is None
+            assert all(_r['detectable'] is None and set(_r['tasks'].values()) == {None} for _r in _p['plans'])
+
+    def test_scores_are_their_own_noise(self):
+        # a task scoring 0.5 every time has no trial noise; r(1-r) took it for a coin (CR61)
+        _base = {'t{}'.format(_i): [0.5, 0.5, 0.5] for _i in range(30)}
+        _now = {'t{}'.format(_i): [0.6 if _i % 2 else 0.4] * 3 for _i in range(30)}
+        _p = stats.plan(_base, _now, trials=[3, 30])
+        assert _p['per_trial'] == pytest.approx(0.0, abs=1e-12) and _p['between'] == pytest.approx(0.0103448, rel=1e-4)
+        assert _p['plans'][0]['detectable'] == pytest.approx(_p['plans'][1]['detectable'])     # trials cannot help
+        assert stats.plan({'t{}'.format(_i): [2.0, 1.0, 2.0] for _i in range(10)})['per_trial'] == pytest.approx(2 / 3)
 
     def test_one_task_says_nothing(self):
         assert stats.detectable({'a': [1.0]}, {'a': [0.0]}) is None
@@ -131,6 +153,16 @@ class TestTheNumbers:
         assert _one['per_trial'] == pytest.approx(0.5, abs=0.03)
         _between = [stats.plan(_same(), _same())['between'] for _ in range(8)]
         assert sum(_between) / len(_between) < 0.02, _between
+
+    def test_each_side_its_own_trials(self):
+        # the baseline ran each task twice, the version six times: each task's noise from its own trials
+        _base = {'a': [1.0, 0.0], 'b': [1.0, 1.0], 'c': [0.0, 1.0]}
+        _now = {'a': [1.0] * 6, 'b': [1.0, 0.0, 1.0, 0.0, 1.0, 1.0], 'c': [0.0] * 6}
+        _var = lambda v: sum((_x - sum(v) / len(v)) ** 2 for _x in v) / (len(v) - 1)     # noqa: E731
+        _within = sum(_var(_base[_t]) / 2 + _var(_now[_t]) / 6 for _t in 'abc') / 3
+        _p = stats.plan(_base, _now)
+        assert _p['assumption'] == 'split'
+        assert _p['per_trial'] == pytest.approx(_within * 4, rel=1e-9)        # trials now: (2 + 6) / 2 = 4
 
     def test_more_trials_help_only_with_the_trial_noise(self):
         # every task changes by a different amount: the spread between tasks stays, however many trials
@@ -156,8 +188,11 @@ class TestTheNumbers:
         assert _one['assumption'] == 'floor' and _one['between'] == 0.0
         assert _one['plans'][1]['tasks'][0.05] > 0
         # one run at one trial per task: the pooled rate, never zero
+        _first = [_v[0] for _v in _base.values()]
         _once = stats.plan({_t: _v[:1] for _t, _v in _base.items()})
-        assert _once['per_trial'] > 0 and _once['plans'][0]['tasks'][0.1] > 2
+        _m = sum(_first) / len(_first)
+        assert _once['per_trial'] == pytest.approx(2 * sum((_x - _m) ** 2 for _x in _first) / (len(_first) - 1))
+        assert _once['plans'][0]['tasks'][0.1] > 2
         assert _two['paired'] and not _one['paired']
 
     def test_tasks_needed_grow_with_the_square_of_the_precision(self):
@@ -248,6 +283,13 @@ class TestWhereItShows:
     def test_eval_plan_from_one_run_says_it_is_a_floor(self, tmp_path):
         _done = command('plan', save(tmp_path, 'a', 1))
         assert _done.returncode == 0 and '这是下限' in _done.stdout and '（一次运行）' in _done.stdout
+
+    def test_eval_plan_says_when_there_is_nothing_to_measure(self, tmp_path):
+        _run = evaluate(DATA, lambda task: 'right', grade, trials=3, check_references=False,
+                        manifest={'harness': 'h', 'model': 'm'})
+        _done = command('plan', _run.save(str(tmp_path / 'same.json')))
+        assert _done.returncode == 0, _done.stderr
+        assert '算不出要多少道题' in _done.stdout and '现在能分辨' not in _done.stdout
 
     def test_eval_plan_refuses_three_runs(self, tmp_path):
         _done = command('plan', *[save(tmp_path, _n, _i) for _i, _n in enumerate('abc')])
