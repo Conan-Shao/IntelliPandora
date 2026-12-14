@@ -20,9 +20,11 @@ trials always give the same numbers. See docs/design/decisions/13 §6.
 Two versions are compared task by task, because each task is its own
 difficulty: an unpaired test over pooled trials throws that away. With one
 trial per task the outcomes are 0/1 and McNemar's exact test applies; with
-several, or with partial scores, the comparison is resampled at both levels
--- tasks, and the trials inside each task -- so a task's own trial noise is
-counted (paired, hierarchical bootstrap). A difference is only called better or worse when it is
+several, or with partial scores, the per-task differences are resampled
+over tasks (paired bootstrap). A task's own trial noise is already in its
+difference; the interval is never narrower than that noise alone allows,
+which is what keeps one task, or tasks that all moved alike, from a
+confident verdict. A difference is only called better or worse when it is
 outside the statistical error *and* larger than the infrastructure noise
 measured for the environment -- otherwise it is "indistinguishable".
 
@@ -289,7 +291,10 @@ def hierarchical_bootstrap(base: Dict[str, List[float]], now: Dict[str, List[flo
                            level: float = 0.95) -> Tuple[float, float]:
     """
     Interval for the mean per-task difference, resampling at both levels:
-    tasks, and the trials within each task on each side.
+    tasks, and the trials within each task on each side. compare() no longer
+    uses it: redrawing the trials counts their noise a second time, and the
+    interval comes out too wide (docs/design/decisions/30, appendix). Kept
+    for callers that want the conservative interval.
 
     Resampling tasks alone treats a task's success rate as known exactly. With
     5 trials it is not: a task that went from 5/5 to 3/5 is within what
@@ -308,28 +313,55 @@ def hierarchical_bootstrap(base: Dict[str, List[float]], now: Dict[str, List[flo
             _means[min(resamples - 1, int((1 + level) / 2 * resamples))])
 
 
+def _trial_noise(trials: Sequence[float]) -> float:
+    """The variance of one task's mean from its own trials alone (plug-in; 0 from one trial)."""
+    _n = len(trials)
+    _m = sum(trials) / _n
+    return sum((_v - _m) ** 2 for _v in trials) / _n / _n
+
+
+def _at_least_trial_noise(mean: float, low: float, high: float, noise: float, tasks: int,
+                          level: float, bounds: Tuple[float, float]) -> Tuple[float, float]:
+    """
+    The interval, widened if it is narrower than the tasks' own trial noise
+    allows, within `bounds` -- what the value can be at all. Resampling tasks
+    gives a zero-width interval to one task, or to tasks whose results all
+    moved alike -- a 5/5 that became 3/5 is within what chance alone does,
+    and was called worse with certainty.
+    """
+    _half = NormalDist().inv_cdf(1 - (1 - level) / 2) * math.sqrt(noise / tasks)
+    return (max(bounds[0], min(low, mean - _half)), min(bounds[1], max(high, mean + _half)))
+
+
+def _range(*outcomes: Dict[str, List[float]]) -> Tuple[float, float]:
+    """The smallest and largest a trial can score: 0 to 1, or wider if a score is."""
+    _all = [_v for _o in outcomes for _vs in _o.values() for _v in _vs]
+    return min([0.0] + _all), max([1.0] + _all)
+
+
 def task_mean(outcomes: Dict[str, List[float]], resamples: int = 2000, seed: int = 0,
               level: float = 0.95) -> Tuple[Optional[float], Optional[float], Optional[float]]:
     """
     The mean over tasks of each task's success rate, and its interval.
 
     Every task counts once, however many of its trials were decided. The
-    interval resamples tasks, and the trials within each task: the trials of
-    one task are not independent of each other -- an agent that cannot do a
-    task fails it five times -- so a Wilson interval over all trials pooled
-    is too narrow, by as much as the trials per task (a task-level question
-    with 30 tasks has 30 observations, not 150).
+    interval resamples tasks: the trials of one task are not independent of
+    each other -- an agent that cannot do a task fails it five times -- so a
+    Wilson interval over all trials pooled is too narrow, by as much as the
+    trials per task (a task-level question with 30 tasks has 30 observations,
+    not 150). Each task's rate already carries its trial noise, so the trials
+    are not redrawn as well -- that counted the noise twice: intervals came
+    out 99% for 95% (docs/design/decisions/30, appendix). The interval is
+    never narrower than the trial noise alone allows.
     """
     _tasks = [_t for _t, _v in sorted(outcomes.items()) if _v]
     if not _tasks:
         return None, None, None
-    _mean = sum(sum(outcomes[_t]) / len(outcomes[_t]) for _t in _tasks) / len(_tasks)
-    _each = [outcomes[_t] for _t in _tasks]
-    _means = _batched('task_mean', resamples, lambda: (_each, _tables(_each)), resamples, seed)
-    if _means is None:
-        _means = _task_mean(_each, resamples, seed)
-    return (_mean, _means[int((1 - level) / 2 * resamples)],
-            _means[min(resamples - 1, int((1 + level) / 2 * resamples))])
+    _rates = [sum(outcomes[_t]) / len(outcomes[_t]) for _t in _tasks]
+    _mean, _lo, _hi = paired_bootstrap(_rates, resamples=resamples, seed=seed, level=level)
+    _lo, _hi = _at_least_trial_noise(_mean, _lo, _hi, sum(_trial_noise(outcomes[_t]) for _t in _tasks) / len(_tasks),
+                                     len(_tasks), level, _range(outcomes))
+    return _mean, _lo, _hi
 
 
 def measure_noise(runs: List[Dict[str, List[float]]]) -> Dict[str, object]:
@@ -419,9 +451,14 @@ def compare(base: Dict[str, List[float]], now: Dict[str, List[float]], noise: fl
         _significant = _p < 1 - level
         _out.update({'test': 'mcnemar', 'p': _p})
     else:
-        _mean = sum(_diffs) / len(_diffs)
-        _lo, _hi = hierarchical_bootstrap(base, now, sorted(_rate), resamples=resamples, seed=seed,
-                                          level=level)
+        # over tasks: each task's difference already carries its trial noise. Redrawing the
+        # trials as well (hierarchical_bootstrap) counted it twice -- 2% false calls at 3 trials
+        # a task, 0.7% at 5, for 5% (docs/design/decisions/30, appendix)
+        _mean, _lo, _hi = paired_bootstrap(_diffs, resamples=resamples, seed=seed, level=level)
+        _low, _high = _range(base, now)
+        _lo, _hi = _at_least_trial_noise(
+            _mean, _lo, _hi, sum(_trial_noise(base[_t]) + _trial_noise(now[_t]) for _t in _rate) / len(_rate),
+            len(_rate), level, (_low - _high, _high - _low))
         _significant = _lo > 0 or _hi < 0
         _out.update({'test': 'paired_bootstrap', 'p': None})
     _out.update({'difference': _mean, 'low': _lo, 'high': _hi,
@@ -456,22 +493,6 @@ def _factor(level: float, power: float) -> float:
     return NormalDist().inv_cdf(1 - (1 - level) / 2) + NormalDist().inv_cdf(power)
 
 
-def _resampled_trials(rates) -> float:
-    """
-    The trial noise compare()'s bootstrap adds on top of the spread between
-    tasks: with several trials per task it redraws them too, so its interval
-    is wider than the tasks' spread alone -- by each task's plug-in trial
-    variance over its trials, on each side.
-    """
-    return sum(_b * (1 - _b) / _kb + _n * (1 - _n) / _kn for _b, _kb, _n, _kn in rates) / len(rates)
-
-
-def _mcnemar(base, now, continuous: bool) -> bool:
-    """Whether compare() takes these as one 0/1 trial a task (McNemar), as it decides."""
-    return not continuous and all(len(base[_t]) == 1 and len(now[_t]) == 1 and base[_t][0] in (0.0, 1.0)
-                                  and now[_t][0] in (0.0, 1.0) for _t in set(base) & set(now) if base[_t] and now[_t])
-
-
 def detectable(base: Dict[str, List[float]], now: Dict[str, List[float]], level: float = 0.95,
                power: float = POWER, noise: float = 0.0, continuous: bool = False) -> Optional[float]:
     """
@@ -479,18 +500,19 @@ def detectable(base: Dict[str, List[float]], now: Dict[str, List[float]], level:
     run this many times, would call better or worse with probability `power`
     -- what "indistinguishable" can rule out: (z of the level + z of the
     power) x the standard error of the mean per-task difference as compare()
-    measures it -- the spread of the per-task differences, plus the trial
-    noise its bootstrap redraws when a task has several trials -- and never
-    less than the noise, below which nothing is called. None with fewer than
-    two tasks. A normal approximation; how close it comes to compare()'s own
-    verdicts is checked by simulation in the tests.
+    measures it -- their spread, and never less than the tasks' own trial
+    noise -- and never less than the noise, below which nothing is called.
+    None with fewer than two tasks. A normal approximation; how close it
+    comes to compare()'s own verdicts is checked by simulation in the tests.
+    `continuous` is compare()'s, and changes nothing here: both of its
+    tests resample the same per-task differences.
     """
     _rates = _paired_rates(base, now)
     if len(_rates) < 2:
         return None
     _var = _sd([_n - _b for _b, _, _n, _ in _rates]) ** 2
-    if not _mcnemar(base, now, continuous):
-        _var += _resampled_trials(_rates)
+    _tasks = [_t for _t in set(base) & set(now) if base[_t] and now[_t]]
+    _var = max(_var, sum(_trial_noise(base[_t]) + _trial_noise(now[_t]) for _t in _tasks) / len(_tasks))
     return max(_factor(level, power) * math.sqrt(_var / len(_rates)), noise)
 
 
@@ -510,8 +532,7 @@ def plan(base: Dict[str, List[float]], now: Optional[Dict[str, List[float]]] = N
     With two runs (`base`, `now` -- a baseline and a version, or a pilot of
     each) the per-task differences are split into their two parts: how much
     the change differs from task to task, which more trials do not shrink,
-    and each task's trial noise, which shrinks with 1/trials; and the trial
-    noise compare()'s bootstrap redraws on top is added, as it will be. With
+    and each task's trial noise, which shrinks with 1/trials. With
     one trial per task the two parts cannot be told apart: only one trial a
     task is planned, and the other rows are None.
 
@@ -527,9 +548,8 @@ def plan(base: Dict[str, List[float]], now: Optional[Dict[str, List[float]]] = N
             raise ValueError('trials per task are whole numbers, 1 or more')
     _z = _factor(level, power)
     _out: Dict[str, object] = {'level': level, 'power': power, 'paired': now is not None}
-    # Two parts of what compare() will see at k trials a task: the spread of the per-task
-    # differences, between + per_trial / k; and, with k > 1, the trial noise its bootstrap
-    # redraws on top, redrawn * (k - 1) / k**2 (the plug-in variance of k trials, over k).
+    # What compare() will see at k trials a task: the spread of the per-task differences,
+    # between + per_trial / k -- more trials shrink only the second part.
     if now is None:
         _tasks = [(_v, len(_v)) for _t, _v in sorted(base.items()) if _v]
         if len(_tasks) < 2:
@@ -542,7 +562,7 @@ def plan(base: Dict[str, List[float]], now: Optional[Dict[str, List[float]]] = N
             # never smaller on average -- the estimate errs towards more tasks)
             _p = sum(sum(_v) for _v, _ in _tasks) / sum(_k for _, _k in _tasks)
             _per_trial = 2 * _p * (1 - _p) * len(_tasks) / (len(_tasks) - 1)
-        _between, _redrawn = 0.0, _per_trial
+        _between = 0.0
         _k_now = sum(_k for _, _k in _tasks) / len(_tasks)
         _out.update({'tasks': len(_tasks), 'assumption': 'floor'})
     else:
@@ -550,7 +570,10 @@ def plan(base: Dict[str, List[float]], now: Optional[Dict[str, List[float]]] = N
         if len(_rates) < 2:
             raise ValueError('planning from two runs needs two or more tasks both decided')
         _diffs = [_n - _b for _b, _, _n, _ in _rates]
-        _observed = _sd(_diffs) ** 2
+        _shared = [_t for _t in set(base) & set(now) if base[_t] and now[_t]]
+        # as compare() measures it: never less than the tasks' own trial noise
+        _observed = max(_sd(_diffs) ** 2,
+                        sum(_trial_noise(base[_t]) + _trial_noise(now[_t]) for _t in _shared) / len(_shared))
         _k_now = sum(_kb + _kn for _, _kb, _, _kn in _rates) / (2 * len(_rates))
         _parts = [(_trial_variance(_b, _kb), _kb, _trial_variance(_n, _kn), _kn) for _b, _kb, _n, _kn in _rates]
         if all(_wb is not None and _wn is not None for _wb, _, _wn, _ in _parts):
@@ -562,21 +585,16 @@ def plan(base: Dict[str, List[float]], now: Optional[Dict[str, List[float]]] = N
                 # less spread than the trial noise alone accounts for -- chance: all of it is
                 # trial noise, scaled, so the row for the trials run gives back what was observed
                 _between, _per_trial = 0.0, _observed * _k_now
-            # what the bootstrap redraws now, as it will compute it, scaled to other trials
-            _redrawn = _resampled_trials(_rates) * _k_now ** 2 / (_k_now - 1)
             _out['assumption'] = 'split'
         else:
-            # one trial a task: the spread cannot be split; all of it is taken as between tasks.
-            # What a bootstrap over more trials would redraw is the pooled rates' noise.
-            _p = sum(_b + _n for _b, _, _n, _ in _rates) / (2 * len(_rates))
-            _per_trial, _between, _redrawn = 0.0, _observed, 2 * _p * (1 - _p)
+            # one trial a task: the spread cannot be split; only one trial a task is planned
+            _per_trial, _between = 0.0, _observed
             _out['assumption'] = 'one-trial'
         _out.update({'tasks': len(_rates), 'difference': sum(_diffs) / len(_diffs)})
-    _out['between'], _out['per_trial'], _out['redrawn'] = _between, _per_trial, _redrawn
+    _out['between'], _out['per_trial'] = _between, _per_trial
 
     def _variance(k: float) -> float:
-        _spread = _between + _per_trial / k if _out['assumption'] != 'one-trial' else _between
-        return _spread + (_redrawn * (k - 1) / k ** 2 if k > 1 else 0.0)
+        return _between + _per_trial / k if _out['assumption'] != 'one-trial' else _between
 
     if now is not None:
         _out['detectable'] = detectable(base, now, level=level, power=power)

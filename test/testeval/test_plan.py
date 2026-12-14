@@ -86,17 +86,22 @@ class TestTheNumbers:
         _d = [0.0, 1.0, 0.5]
         _m = sum(_d) / 3
         _spread = sum((_x - _m) ** 2 for _x in _d) / 2
-        # two trials a task: compare()'s bootstrap redraws them, adding each side's p(1-p)/2
-        _redrawn = (0 + 0 + 0.25 / 2 + 0) / 3
         _z = 1.959963984540054 + 0.8416212335729143
-        assert stats.detectable(_base, _now) == pytest.approx(_z * math.sqrt((_spread + _redrawn) / 3), rel=1e-9)
+        assert stats.detectable(_base, _now) == pytest.approx(_z * math.sqrt(_spread / 3), rel=1e-9)
+
+    def test_never_less_than_the_trial_noise(self):
+        # every task moved alike: no spread at all, and the tasks' own trial noise is what is left
+        _base = {'a': [1.0, 0.0], 'b': [1.0, 0.0]}
+        _now = {'a': [1.0, 1.0], 'b': [1.0, 1.0]}
+        _noise = (0.25 / 2 + 0.25 / 2) / 2                 # each base task: p(1-p)/k = 0.25/2
+        assert stats.detectable(_base, _now) == pytest.approx(
+            (1.959963984540054 + 0.8416212335729143) * math.sqrt(_noise / 2), rel=1e-9)
 
     def test_the_formula_for_one_trial_a_task(self):
-        # McNemar: nothing is redrawn, only the spread of the differences counts
+        # one trial: no trial noise to floor it, only the spread of the differences counts
         _base, _now = {'a': [1.0], 'b': [0.0], 'c': [0.0]}, {'a': [1.0], 'b': [1.0], 'c': [1.0]}
         _sd = math.sqrt(sum((_x - 2 / 3) ** 2 for _x in [0.0, 1.0, 1.0]) / 2)
         assert stats.detectable(_base, _now) == pytest.approx((1.959963984540054 + 0.8416212335729143) * _sd / math.sqrt(3), rel=1e-9)
-        # the same values as scores: compare() bootstraps them, and redraws nothing either
         assert stats.detectable(_base, _now, continuous=True) == pytest.approx(stats.detectable(_base, _now))
 
     def test_never_less_than_the_noise(self):

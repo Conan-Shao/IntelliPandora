@@ -126,14 +126,14 @@ class TestSameNumbers:
     def test_task_mean_of_successes(self, monkeypatch, seed, tasks, resamples):
         # different numbers of trials per task: each draws one random number all the same
         _out = _binary(random.Random(seed), tasks, lambda r: r.randint(1, 6))
-        _calls = _used(monkeypatch, 'task_mean')
+        _calls = _used(monkeypatch, 'paired')        # each task's rate, resampled over tasks
         _fast, _slow = _both(monkeypatch, lambda: stats.task_mean(_out, resamples=resamples, seed=seed))
         assert _calls and _bits(_fast) == _bits(_slow)
 
     @pytest.mark.parametrize('seed,tasks,resamples', CASES)
     def test_task_mean_of_scores(self, monkeypatch, seed, tasks, resamples):
         _out = _scores(random.Random(seed), tasks, 1 + seed)
-        _calls = _used(monkeypatch, 'task_mean')
+        _calls = _used(monkeypatch, 'paired')        # each task's rate, resampled over tasks
         _fast, _slow = _both(monkeypatch, lambda: stats.task_mean(_out, resamples=resamples, seed=seed))
         assert _calls and _bits(_fast) == _bits(_slow)
 
@@ -188,9 +188,10 @@ class TestLeftToPython:
         {'a': [0.5, 1]},                             # an integer among scores
     ])
     def test_task_mean(self, monkeypatch, outcomes):
-        _calls = _used(monkeypatch, 'task_mean')
+        # the per-task rates are resampled, whatever the trials were: batched, and the same numbers
+        _calls = _used(monkeypatch, 'paired')
         _fast, _slow = _both(monkeypatch, lambda: stats.task_mean(outcomes, resamples=20))
-        assert not _calls and repr(_fast) == repr(_slow)
+        assert _calls and repr(_fast) == repr(_slow)
 
     def test_a_table_whose_sum_rounds_above_one_before_its_end(self, monkeypatch):
         # 1 success in 15: the running sum reaches 1.0000000000000002 at the
@@ -199,8 +200,8 @@ class TestLeftToPython:
         _table = stats._cdf([1.0] + [0.0] * 14)
         assert _table[-2] > 1.0 == _table[-1]
         _out = {'a': [1.0] + [0.0] * 14, 'b': [0.0, 1.0, 1.0]}
-        _calls = _used(monkeypatch, 'task_mean')
-        _fast, _slow = _both(monkeypatch, lambda: stats.task_mean(_out, resamples=300))
+        _calls = _used(monkeypatch, 'hierarchical')
+        _fast, _slow = _both(monkeypatch, lambda: stats.hierarchical_bootstrap(_out, _out, ['a', 'b'], resamples=300))
         assert _calls and _bits(_fast) == _bits(_slow)
 
     def test_a_table_that_is_not_one(self):
@@ -297,5 +298,6 @@ class TestProbe:
         _built = []
         _real = stats._cdf
         monkeypatch.setattr(stats, '_cdf', lambda o: _built.append(1) or _real(o))
-        stats.task_mean({'a': [1.0, 0.0], 'b': [1.0]}, resamples=5)
-        assert len(_built) == 2
+        _o = {'a': [1.0, 0.0], 'b': [1.0]}
+        stats.hierarchical_bootstrap(_o, _o, ['a', 'b'], resamples=5)
+        assert len(_built) == 4                          # each task, on each side
