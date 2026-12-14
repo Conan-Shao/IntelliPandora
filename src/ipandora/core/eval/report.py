@@ -50,7 +50,21 @@ def verdict(run: EvalRun, comparison: Optional[Dict[str, Any]]) -> Dict[str, Any
                                                             100.0 * comparison['high']))
     _what = {WORSE: '判为变差', BETTER: '判为变好', INDISTINGUISHABLE: '无法区分'}[_status]
     return {'status': _status, 'label': VERDICT_LABEL[_status],
-            'sentence': '成功率 {}，比基线 {}，{}（{}）。'.format(_rate, _diff, _what, _test)}
+            'sentence': '成功率 {}，比基线 {}，{}（{}）{}。'.format(_rate, _diff, _what, _test, _can_tell(comparison))}
+
+
+def _can_tell(comparison: Dict[str, Any]) -> str:
+    """
+    For "indistinguishable": what it rules out. Without it, 20 tasks run once
+    each read "no difference" -- when a 30-point change would have read the
+    same (docs/design/decisions/30 §B2).
+    """
+    _d = comparison.get('detectable')
+    if comparison.get('verdict') != INDISTINGUISHABLE or _d is None:
+        return ''
+    from ipandora.core.eval.stats import POWER
+    return '；这么多题分辨不出小于 {:.1f} 个百分点的差别（有 {:.0f}% 的把握分辨出这么大的差别）'.format(
+        100.0 * _d, 100 * POWER)
 
 
 def _bar(row: Dict[str, Any], span: float) -> Dict[str, float]:
