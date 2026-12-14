@@ -176,8 +176,9 @@ class TestOnlyWhereShown:
         from ipandora.core.eval import report
         _run = self._run()
         _calls = []
-        _real = stats.paired_bootstrap
-        monkeypatch.setattr(stats, 'paired_bootstrap', lambda *a, **k: _calls.append(1) or _real(*a, **k))
+        _real = stats.pass_k
+        monkeypatch.setattr(stats, 'pass_k',
+                            lambda *a, **k: (_calls.append(1) if k.get('intervals', True) else None) or _real(*a, **k))
         report.to_html(_run)
-        # the run's summary: pass@k and pass^k. Not again for the verdict, nor for each of the 4 tag rows
-        assert len(_calls) == 2
+        # the run's summary: pass@k and pass^k, once. Not again for the verdict, nor for each of the 4 tag rows
+        assert len(_calls) == 1
