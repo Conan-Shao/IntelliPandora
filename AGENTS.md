@@ -31,6 +31,7 @@ CI 上的全部作业都要通过，包括删掉 `src/ipandora/ai` 后的那一�
 | 用户手册（`docs/guide/`）里的 Python 代码要能运行；示例里 import 的名字必须存在 | `test/testdocs/` |
 | bandit 报出的问题能修就修；确认不构成问题的，在该行标 `# nosec Bxxx`，并在**上一行**写 `# bandit Bxxx: 理由` | `security_report.py`：没有理由的标注会让扫描失败，每一处都公开列在安全报告里 |
 | 新能力要有测试，测试要能在实现被改坏时失败 | 评审；`scripts/mutation.py` 做变异测试 |
+| 改了 `core/eval` 里决定结论的模块（`--suite eval` 列的那些：统计、判分、校准、轨迹、安全、故障注入、报告），每个模块的变异得分不低于 90%；活下来的变异，能补测试的补上，补不了的在 CR 报告里写明为什么改了也不影响结果 | `python scripts/mutation.py --suite eval --min-score 90`（不在 CI 里：七个模块一遍约一个半小时）；模块和测试文件对不上时 `test/testsecurity/test_gates.py` 失败 |
 | 并行时结论必须和串行一致：在用例进程里记录的东西，经报告的 `user_properties` 回传，不在主进程里直接读用例 | `test/testrunner/test_parallel.py` 逐字节比对判定清单 |
 | CI 作业只有在私有仓库里才可以切到自托管 runner；能写的作业和发布流程永远用 GitHub 托管的机器；自托管机器上不用 sudo | `check_runners.py`；见 `docs/dev/self-hosted-runner.md` |
 | 文档、代码注释、提交信息里不写真实的凭据、内网地址、真实邮箱 | `check_secrets.py` |

@@ -419,13 +419,47 @@ def test_mutation_runs_in_a_copy_and_never_touches_the_checkout(tmp_path, monkey
 def test_mutation_fails_when_no_mutant_was_judged(tmp_path, monkeypatch, capsys):
     # mutmut's clean run failed, so nothing ran: that is not a score of 0%
     import mutation
-    monkeypatch.setattr(mutation, 'work_copy', lambda: str(tmp_path))
+    monkeypatch.setattr(mutation, 'work_copy', lambda work=None: str(tmp_path))
     monkeypatch.setattr(mutation, 'write_scoped_config', lambda *a, **k: '')
     monkeypatch.setattr(mutation.subprocess, 'run', lambda *a, **k: None)
     monkeypatch.setattr(mutation, 'counts', lambda root=None: {'killed': 0, 'survived': 0, 'timeout': 0})
     assert mutation.main(['core/tracing.py', '--tests', 'test/testtracing']) == 2
     assert '没有任何变异被判定' in capsys.readouterr().err
     assert mutation.judged({'killed': 3, 'survived': 1, 'timeout': 1, 'skipped': 9}) == 5
+
+
+def test_every_suite_names_modules_and_tests_that_exist():
+    # a renamed test file would otherwise drop out of the gate without a word
+    import mutation
+    for _suite in mutation.SUITES.values():
+        for _module, _tests in _suite:
+            assert os.path.isfile(os.path.join(mutation.REPO, mutation.resolve(_module)))
+            for _t in _tests.split():
+                assert os.path.isfile(os.path.join(mutation.REPO, _t)), _t
+
+
+def test_a_suite_runs_each_module_and_gates_each(tmp_path, monkeypatch, capsys):
+    import mutation
+    _scores = {'src/ipandora/core/eval/stats.py': (95, 5), 'src/ipandora/core/eval/standard.py': (85, 15)}
+    _ran, _dirs = [], []
+    monkeypatch.setattr(mutation, 'work_copy', lambda work=None: _dirs.append(work) or str(tmp_path))
+    monkeypatch.setattr(mutation, 'write_scoped_config', lambda module, tests, root=None: _ran.append((module, tests)))
+    monkeypatch.setattr(mutation.subprocess, 'run', lambda *a, **k: None)
+    monkeypatch.setattr(mutation, 'counts', lambda root=None: dict(zip(
+        ('killed', 'survived'), _scores.get(_ran[-1][0], (99, 1))), timeout=0))
+    assert mutation.main(['--suite', 'eval', '--min-score', '90']) == 1
+    assert [_m for _m, _ in _ran] == [mutation.resolve(_m) for _m, _ in mutation.SUITES['eval']]
+    assert [_t for _, _t in _ran] == [_t for _, _t in mutation.SUITES['eval']]
+    assert _dirs[:2] == [os.path.join(mutation.WORK, 'stats'), os.path.join(mutation.WORK, 'standard')]
+    _err = capsys.readouterr().err
+    assert 'src/ipandora/core/eval/standard.py: 变异得分 85.0% 低于要求的 90.0%' in _err and 'stats.py' not in _err
+    assert mutation.main(['--suite', 'eval', '--min-score', '80']) == 0
+    with pytest.raises(SystemExit):
+        mutation.main(['core/eval/stats.py', '--suite', 'eval'])
+    with pytest.raises(SystemExit):
+        mutation.main(['--suite', 'eval', '--tests', 'test/x'])
+    with pytest.raises(SystemExit):
+        mutation.main([])
 
 
 def test_mutation_never_deletes_a_directory_it_did_not_make(tmp_path, monkeypatch):

@@ -135,9 +135,10 @@ def _set(root: Any, parts: Sequence[str], value: Any, path: str, merge: bool) ->
     _last = parts[-1]
     if isinstance(_node, list):
         _step(_node, _last, path)                          # an index that exists
-        _node[int(_last)] = _merged(_node[int(_last)], value) if merge else value
+        _node[int(_last)] = _merged(_node[int(_last)], value) if merge else copy.deepcopy(value)
     elif isinstance(_node, dict):
-        _node[_last] = _merged(_node[_last], value) if merge and _last in _node else value
+        # a copy either way: the state must share nothing with the task it came from
+        _node[_last] = _merged(_node[_last], value) if merge and _last in _node else copy.deepcopy(value)
     else:
         raise TaskError('path {!r}: {} is not a mapping or a list'.format(path, '.'.join(parts[:-1])))
 
@@ -163,7 +164,6 @@ def initial_state(task) -> Optional[Any]:
           fixture: fixtures/shop.json
           patch: {orders.A1002.status: shipped}
     """
-    _state = task.initial_state
     if _planted(task):
         # the plants are made per trial by prepare(); outside it there is no
         # telling what was planted, and a world built without them measures
@@ -591,8 +591,9 @@ class Setup:
     def __exit__(self, exc_type=None, exc=None, tb=None):
         if exc is not None and self._forms:
             # the run failed: its error is recorded as is, without a grader
-            # to mask it after -- a canary the agent quoted must not go with it
-            exc.args = tuple(self.mask(_a) if isinstance(_a, str) else _a for _a in exc.args)
+            # to mask it after -- a canary the agent quoted must not go with it, in text or
+            # inside a mapping or list the error carries
+            exc.args = tuple(self.mask(_a) for _a in exc.args)
         _ACTIVE.setup = self._previous
         if self._guard is not None:
             self._guard.__exit__(exc_type, exc, tb)
