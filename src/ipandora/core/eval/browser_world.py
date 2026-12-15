@@ -257,7 +257,7 @@ class BrowserWorld:
     def tools(self) -> Dict[str, Any]:
         return json.loads(json.dumps(TOOLS))
 
-    def call(self, name: str, **args) -> Any:
+    def call(self, name: str, /, **args) -> Any:
         """Run a tool. The agent's mistakes come back as {'ok': False, 'error': ...}."""
         from playwright.sync_api import Error as PlaywrightError
         _tool = getattr(self, '_tool_' + name, None) if name in TOOLS else None

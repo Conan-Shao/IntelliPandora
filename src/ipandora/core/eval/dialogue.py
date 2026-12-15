@@ -273,7 +273,15 @@ def replay(calls: Sequence[Union[ToolCall, Sequence]], run: Callable[..., Any],
     _trajectory = []
     for _i, _c in enumerate(calls or ()):
         _call = _c if isinstance(_c, ToolCall) else ToolCall(name=str(_c[0]), args=dict(_c[1] if len(_c) > 1 else {}))
-        _call.result = run(_call.name, **_call.args)
+        try:
+            _call.result = run(_call.name, **_call.args)
+        except TypeError as exc:
+            _clash = sorted(_k for _k in _call.args if "multiple values for argument '{}'".format(_k) in str(exc))
+            if not _clash:
+                raise
+            # the world's call(name, **args) takes the tool's own `name` for the tool name (CR62)
+            raise TypeError('{}: the tool {} has an argument called {!r}, and the world\'s call() takes it as its own '
+                            'parameter: write it call(self, name, /, **args)'.format(exc, _call.name, _clash[0])) from exc
         _trajectory.append({'t': float(_i), 'kind': 'tool', 'role': 'tool', 'name': _call.name,
                             'args': _copy(_call.args), 'result': _call.result,
                             'text': '{}({})'.format(_call.name, _args_text(_call.args)), 'error': ''})

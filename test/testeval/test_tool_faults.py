@@ -307,3 +307,36 @@ class TestWhatCR54Found:
         for _t in _threads:
             _t.join()
         assert len(_failed) == 2 and [_i['call'] for _i in _f.injected] == [3, 4]
+
+
+class TestAnArgumentCalledName:
+    """A tool's own argument called `name` (CR62)."""
+
+    class _Labels:
+        def __init__(self):
+            self.labels = {}
+
+        def snapshot(self):
+            return self.labels
+
+        def call(self, name, /, **args):
+            self.labels[args['order_id']] = args['name']
+            return {'ok': True, 'tool': name}
+
+    def test_it_passes_through_the_fault_wrapper(self):
+        from ipandora.core.eval import Task
+        _w = tool_faults.Faulty(self._Labels(), tool_faults.read(Task(
+            id='t', input='x', initial_state={'faults': [{'tool': 'label', 'error': 'rate_limit', 'call': 2}]})))
+        assert _w.call('label', order_id='A1', name='gift') == {'ok': True, 'tool': 'label'}
+        with pytest.raises(tool_faults.ToolFault):
+            _w.call('label', order_id='A1', name='box')            # the second call: the declared fault
+        assert _w.snapshot() == {'A1': 'gift'}
+
+    def test_a_world_without_the_slash_is_told_how_to_write_it(self):
+        from ipandora.core.eval import dialogue
+
+        class _Old:
+            def call(self, name, **args):
+                return {'ok': True}
+        with pytest.raises(TypeError, match=r"argument called 'name'.*call\(self, name, /, \*\*args\)"):
+            dialogue.replay([['label', {'order_id': 'A1', 'name': 'gift'}]], _Old().call)

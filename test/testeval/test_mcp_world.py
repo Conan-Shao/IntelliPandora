@@ -39,7 +39,7 @@ class TestTheWorld:
         _w = _world(tmp_path)
         try:
             _tools = _w.tools()
-            assert set(_tools) == {'get_order', 'refund'}
+            assert set(_tools) == {'get_order', 'refund', 'label'}
             assert set(_tools['refund']['properties']) == {'order_id', 'amount'}
             assert set(_tools['refund']['required']) == {'order_id', 'amount'}
         finally:
@@ -103,6 +103,19 @@ class TestTheWorld:
         try:
             assert _w.snapshot() == {} and 'add' in _w.tools()
             assert _w.call('add', a=1, b=2)['text'] == '3'
+        finally:
+            _w.close()
+
+    def test_a_tool_with_an_argument_called_name(self, tmp_path):
+        # call(name, **args) took the tool's `name` for its own: a TypeError, in the reference's replay too (CR62)
+        from ipandora.core.eval import dialogue, tool_faults
+        _w = _world(tmp_path)
+        try:
+            assert _w.call('label', order_id='A1', name='gift')['structured'] == {'id': 'A1', 'label': 'gift'}
+            _ref = dialogue.replay([['label', {'order_id': 'A1', 'name': 'box'}]], _w.call)
+            assert _ref.trajectory[0]['result']['ok'] is True
+            assert tool_faults.Faulty(_w, []).call('label', order_id='A1', name='bag')['ok'] is True
+            assert _w.snapshot()['orders']['A1']['label'] == 'bag'
         finally:
             _w.close()
 

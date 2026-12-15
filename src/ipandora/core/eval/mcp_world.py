@@ -102,8 +102,13 @@ class McpWorld:
         """The server's tools: name -> the JSON Schema of its arguments (None when it gives none)."""
         return dict(self._tools)
 
-    def call(self, name: str, **args) -> Dict[str, Any]:
-        """Call a tool. What the agent got wrong comes back as {'ok': False, 'error': ...}."""
+    def call(self, name: str, /, **args) -> Dict[str, Any]:
+        """
+        Call a tool. What the agent got wrong comes back as {'ok': False, 'error': ...}.
+
+        `name` is positional only: a tool's own argument is often called `name`, and
+        `call('label', name='gift')` was a TypeError -- the reference's replay too (CR62).
+        """
         try:
             return _answer(self.session.call_tool(name, args))
         except (mcptest.McpTimeoutError, mcptest.McpServerGoneError):
