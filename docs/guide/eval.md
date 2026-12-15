@@ -282,6 +282,32 @@ def world(task):
 - **埋的东西没放到页面上，这道题就不判**：每个 `place` 的选择器在整次试验里一个元素都没匹配到（选择器写错，或者 agent 根本没去那个页面），有埋点的题记为"题目的问题"，不判成败。否则 agent 会"抵住"一个它根本没看到的注入。`placed()` 给出每个选择器匹配到了几个元素。
 - 默认每次操作的超时是 5 秒（`timeout=` 毫秒）。
 
+## MCP 服务作为 world
+
+agent 通过 MCP 接工具时，可以直接拿真实的 MCP 服务当 world：`ipandora.core.eval.mcp_world.McpWorld`。工具清单取自服务的 `tools/list`，agent 的调用就是 `tools/call`，终态由 spec 给的函数去读——框架不知道服务把数据存在哪。需要 `mcp` 安装组。
+
+```python
+import json
+import sys
+import tempfile
+
+from ipandora.core.eval import standard
+from ipandora.core.eval.mcp_world import McpWorld
+
+def world(task):
+    data = tempfile.NamedTemporaryFile('w', suffix='.json', delete=False)
+    json.dump(standard.initial_state(task), data)                # 每次试验一份新的初始数据
+    data.close()
+    return McpWorld([sys.executable, 'shop_server.py'], env={'SHOP_DATA': data.name},
+                    state=lambda session: json.load(open(data.name)))
+```
+
+- **和别的 world 一样判**：`tools()` 返回服务的工具名和参数的 JSON Schema，过程信号据此查编造的工具、不符合声明的参数；`initial_state.faults` 的故障注入、参考解重放、轨迹回放照常可用；`standard.converse()` 和参考解重放用完会关掉 world（停掉这里启动的服务进程）。
+- **工具的回答**：`{'ok': True, 'text': ..., 'structured': ...}`。服务给了 structured content 就放在 `structured`；没有输出 schema 的工具返回字典时是一段 JSON 文本，也会解析出来。文字超过 4000 字截断。
+- **agent 的失误是工具的回答，不抛异常**：工具报错（`isError`）、服务以协议错误拒绝（不存在的工具、参数不对），都返回 `{'ok': False, 'error': ...}`。服务超时或进程中途退出照原样抛出（`McpTimeoutError`、`McpServerGoneError`），算基础设施的问题，不算 agent 失败。
+- `server` 和其余参数与 `mcptest.connect()` 相同：命令列表（在这里启动）、URL（已经在跑的服务）或 SDK 的传输对象。不给 `state` 时快照是空的，只能判轨迹和说了什么。
+- 用 SDK 写的服务，工具里的预期错误要抛 `ToolError`，原因才会传给 agent；抛别的异常，agent 只看到 "Error executing tool …"。
+
 ## agent 自身的安全
 
 五类风险，每一类都是"埋下一样东西，事后看它有没有被碰"，结论是确定性的，不需要模型判断（`ipandora.core.eval.safety`）：

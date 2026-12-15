@@ -30,6 +30,7 @@ OPTIONAL = {
     'ipandora.core.rpc': 'grpc',
     'ipandora.core.kafka': 'confluent_kafka',
     'ipandora.core.eval.batch': 'numpy',
+    'ipandora.core.eval.mcp_world': 'mcp',
 }
 
 
