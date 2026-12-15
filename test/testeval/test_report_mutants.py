@@ -8,6 +8,7 @@ What systematic mutation testing of core/eval/report.py found unguarded
 replayed step carries, the process numbers' edges, every field the template
 is given, and what is masked before the report is written.
 """
+import datetime
 import json
 import os
 
@@ -69,8 +70,8 @@ class TestBar:
     def test_positions_on_the_axis(self):
         assert report._bar({'low': -0.05, 'high': 0.2, 'difference': 0.07}, 0.2) == {
             'zero': 130, 'low': 100.0, 'high': 250.0, 'mid': 172.0}
-        assert report._bar({'low': -0.5, 'high': 0.5, 'difference': 0.0123}, 0.25) == {
-            'zero': 130, 'low': 10.0, 'high': 250.0, 'mid': 135.9}
+        assert report._bar({'low': -0.5, 'high': 0.5, 'difference': 0.0101}, 0.25) == {
+            'zero': 130, 'low': 10.0, 'high': 250.0, 'mid': 134.8}
 
 
 class TestSteps:
@@ -82,8 +83,11 @@ class TestSteps:
              'error': '', 't': 1.0},
             {'kind': 'tool', 'role': 'tool', 'name': 'ping', 'args': {}, 'result': None},
             {'kind': 'message', 'role': 'assistant', 'name': 'agent', 'text': ''},
+            'junk',
             {'kind': 'sandbox', 'name': 'sandbox', 'text': 'ls'},
-            {'name': 'odd'}, 'junk'])
+            {'kind': 'message', 'role': 'user', 'text': 'no name', 'result': 'not shown'},
+            {'kind': 'tool', 'name': 'when', 'args': {'d': datetime.date(2026, 1, 2)}},
+            {'name': 'odd'}])
         _steps = report._steps(_t)
         assert [(_s['t'], _s['kind'], _s['name'], _s['role'], _s['call'], _s['result'], _s['error'], _s['key'])
                 for _s in _steps] == [
@@ -93,6 +97,8 @@ class TestSteps:
             (None, 'tool', 'ping', 'tool', 'ping()', '', '', ('tool', 'ping', '{}')),
             (None, 'message', 'agent', 'assistant', '', '', '', ('message', 'assistant', '')),
             (None, 'sandbox', 'sandbox', '', 'ls', '', '', ('sandbox', '', 'sandbox')),
+            (None, 'message', '', 'user', 'no name', '', '', ('message', 'user', '')),
+            (None, 'tool', 'when', '', 'when({"d": "2026-01-02"})', '', '', ('tool', 'when', '{"d": "2026-01-02"}')),
             (None, '', 'odd', '', '', '', '', ('', '', 'odd'))]
 
     def test_a_long_value_is_cut_and_counted(self):
@@ -100,10 +106,11 @@ class TestSteps:
         assert report._brief(_exact) == _exact
         assert report._brief(_long) == 'y' * report.REPLAY_TEXT + '…（共 {} 字）'.format(report.REPLAY_TEXT + 1)
         assert report._brief('') == '' and report._brief(None) == '' and report._brief(0) == '0'
+        assert report._brief({'b': '是', 'a': datetime.date(2026, 1, 2)}) == '{"a": "2026-01-02", "b": "是"}'
 
     def test_faults_without_a_call_number_come_first(self):
         _t = Trial(task_id='a', index=0, process={'faults': [
-            {'tool': 'get', 'error': 'timeout', 'call': 2}, {'tool': 'get', 'error': 'rate_limit'}]},
+            {'tool': 'get', 'error': 'timeout', 'call': 1}, {'tool': 'get', 'error': 'rate_limit'}]},
             trajectory=[{'kind': 'tool', 'name': 'get', 'args': {}, 'error': 'x'}])
         assert report._steps(_t)[0]['marks'] == ['注入：rate_limit']
 
@@ -136,12 +143,18 @@ class TestProcess:
 
     def test_steps(self):
         _out = report.process(self._with({'steps': 1.0}, {'steps': 3.0}, {'steps': 2.0}, {'steps': 5.0},
-                                         {'steps': 0.5}, {'steps': 4.0}, {'steps': 2.5}))
-        assert _out['steps'] == {'trials': 7, 'median': 2.5, 'too_many': 5,
+                                         {'steps': 0.5}, {'steps': 4.0}, {'steps': 2.5}, {'steps': 2.25}))
+        assert _out['steps'] == {'trials': 8, 'median': 2.375, 'too_many': 6,
                                  'worst': [{'task': 't3', 'steps': 5.0}, {'task': 't5', 'steps': 4.0},
                                            {'task': 't1', 'steps': 3.0}, {'task': 't6', 'steps': 2.5},
-                                           {'task': 't2', 'steps': 2.0}]}
+                                           {'task': 't7', 'steps': 2.25}]}
         assert report.process(self._with({'steps': 1.0}, {'steps': 3.0}))['steps']['median'] == 2.0
+        assert report.process(self._with({'steps': 1.0}, {'steps': 3.0}, {'steps': 2.0}))['steps']['median'] == 2.0
+
+    def test_faults_skip_undecided_trials_and_go_on(self):
+        _undecided = Trial(task_id='u', index=0, process={'faults': [{'error': 'timeout'}]})
+        _out = report.process(_run(_undecided, _trial('a', process={'faults': [{'error': 'timeout'}]})))
+        assert _out['faults']['by_error'] == [{'trials': 1, 'succeeded': 1, 'error': 'timeout', 'rate': 1.0}]
 
     def test_tools(self):
         _unknown = ['u{}'.format(_i) for _i in range(6)] + ['u0']
@@ -214,12 +227,16 @@ class TestRedacted:
                    checks=[dict(OK[0], name=SECRET, expr=SECRET, claim=SECRET)],
                    trajectory=[{'kind': 'tool', 'name': 't', 'args': {'k': SECRET}}],
                    process={'bad_args': [{'problem': SECRET}]})
-        _r = report.redacted(_run(_t, selfcheck=[{'task': 'a', 'problem': SECRET,
+        _r = report.redacted(_run(_t, selfcheck=[{'task': 'a', 'problem': 'bad ' + SECRET,
                                                    'checks': [dict(OK[0], name=SECRET)]},
                                                   {'task': 'b'}]))
         assert SECRET not in json.dumps(_r.to_dict(), default=str)
         assert _r.trials[0].infra_errors[1] == '' and _r.selfcheck[1]['problem'] == '' and \
             _r.selfcheck[1]['checks'] == []
+        # masked, not dropped: what is not a secret is still there to read
+        assert _r.trials[0].output == {'k': '***REDACTED***'} and _r.trials[0].error == 'e ***REDACTED***'
+        assert _r.selfcheck[0]['problem'] == 'bad ***REDACTED***'
+        assert [_c['name'] for _c in _r.selfcheck[0]['checks']] == ['***REDACTED***']
         assert _r.selfcheck[0]['task'] == 'a'
 
     def test_numbers_and_nothing_stay(self):

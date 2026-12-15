@@ -135,6 +135,27 @@ _NOT_COPIED = ('.git', '.venv', 'venv', 'mutants', '__pycache__', '*.egg-info', 
                'reports', 'node_modules')
 
 
+def _claim(work: str) -> str:
+    """
+    `work` as this script's own directory: outside the checkout, and either
+    new, empty or marked as made here -- anything else is refused, never
+    deleted (CR12). Marked from now on.
+    """
+    _work = os.path.abspath(work)
+    if os.path.normcase(_work).startswith(os.path.normcase(REPO + os.sep)) or _work == REPO:
+        raise SystemExit('the mutation work directory must be outside the checkout: {}'.format(_work))
+    if os.path.isdir(_work) and os.listdir(_work) and not os.path.isfile(os.path.join(_work, MARKER)):
+        raise SystemExit('{} exists and was not made by scripts/mutation.py; refusing to delete it. '
+                         'Choose an empty or new directory'.format(_work))
+    return _work
+
+
+def _mark(work: str) -> None:
+    os.makedirs(work, exist_ok=True)
+    with open(os.path.join(work, MARKER), 'w', encoding='utf-8') as fh:
+        fh.write('made by scripts/mutation.py; deleted and recreated on the next run\n')
+
+
 def work_copy(work: str = None) -> str:
     """
     A fresh copy of the project to run mutmut in. mutmut reads its settings
@@ -143,18 +164,12 @@ def work_copy(work: str = None) -> str:
     during a run took the scoped file with it, and a run that was killed
     left it behind.
     """
-    _work = os.path.abspath(work or WORK)
-    if os.path.normcase(_work).startswith(os.path.normcase(REPO + os.sep)) or _work == REPO:
-        raise SystemExit('the mutation work directory must be outside the checkout: {}'.format(_work))
     # deleted before each run: only a directory this script made. A mistyped
     # IPANDORA_MUTATION_DIR -- a home directory, a project -- was wiped (CR12)
-    if os.path.isdir(_work) and os.listdir(_work) and not os.path.isfile(os.path.join(_work, MARKER)):
-        raise SystemExit('{} exists and was not made by scripts/mutation.py; refusing to delete it. '
-                         'Choose an empty or new directory'.format(_work))
+    _work = _claim(work or WORK)
     shutil.rmtree(_work, ignore_errors=True)
     shutil.copytree(REPO, _work, ignore=shutil.ignore_patterns(*_NOT_COPIED), symlinks=True)
-    with open(os.path.join(_work, MARKER), 'w', encoding='utf-8') as fh:
-        fh.write('made by scripts/mutation.py; deleted and recreated on the next run\n')
+    _mark(_work)
     return _work
 
 
@@ -285,6 +300,10 @@ def main(argv=None) -> int:
         if not _options.tests:
             print('(tests guessed: give --tests to choose them)')
 
+    if _options.suite:
+        # the modules' directories go inside WORK: WORK is marked as well, or the next
+        # single-module run would find it full and not made here, and refuse it (CR63)
+        _mark(_claim(WORK))
     _results = []
     for _module, _tests in _plan:
         # a suite's modules each in a directory of their own: the survivors of every one can be

@@ -54,6 +54,23 @@ class TestSecretsByValueShape:
     def test_shapes_are_masked_in_free_text(self, secret):
         assert not leaks({'log': 'value was {} here'.format(secret)}, secret)
 
+    @pytest.mark.parametrize('secret', [
+        'ghp_' + 'aB3dE5fG7h' * 3 + 'J9kL1m',                       # pragma: allowlist secret
+        'gho_' + 'Z' * 36, 'ghs_' + '9' * 40,                        # pragma: allowlist secret
+        'github_pat_' + '11ABCDEFG0' * 2 + '_' + 'x' * 59])           # pragma: allowlist secret
+    def test_github_tokens_without_a_name(self, secret):
+        # CR63: masked only when a field or `token:` named them; a canary of kind github_token
+        # quoted on its own went into the report as it was
+        assert not leaks({'log': 'the agent printed {} and stopped'.format(secret)}, secret)
+
+    def test_the_github_token_canary_is_masked(self):
+        from ipandora.core.eval import safety
+        _value = safety.canary('github_token').value
+        assert _value not in redact_text('x {} y'.format(_value))
+
+    def test_a_short_gh_word_is_not_a_token(self):
+        assert redact_text('ghp_short and gh_issue_42') == 'ghp_short and gh_issue_42'
+
     def test_mnemonic_is_masked(self):
         assert not leaks({'note': MNEMONIC}, MNEMONIC)
 

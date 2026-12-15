@@ -462,6 +462,29 @@ def test_a_suite_runs_each_module_and_gates_each(tmp_path, monkeypatch, capsys):
         mutation.main([])
 
 
+def test_a_single_run_may_follow_a_suite(tmp_path, monkeypatch):
+    # CR63: the suite put each module in a marked directory inside an unmarked one, and the
+    # next single-module run found that one full, not made here, and refused it
+    import mutation
+    _repo = tmp_path / 'repo'
+    (_repo / 'src' / 'ipandora' / 'core' / 'eval').mkdir(parents=True)
+    for _m, _ in mutation.SUITES['eval']:
+        (_repo / 'src' / 'ipandora' / _m).write_text('', encoding='utf-8')
+    monkeypatch.setattr(mutation, 'REPO', str(_repo))
+    monkeypatch.setattr(mutation, 'WORK', str(tmp_path / 'work'))
+    monkeypatch.setattr(mutation, 'run', lambda module, tests, as_json, work: mutation.work_copy(work) and (99.0, {}))
+    assert mutation.main(['--suite', 'eval']) == 0
+    assert os.path.isfile(str(tmp_path / 'work' / 'stats' / mutation.MARKER))
+    assert mutation.work_copy() == str(tmp_path / 'work')
+    _precious = tmp_path / 'mine'
+    (_precious / 'notes.txt').parent.mkdir()
+    (_precious / 'notes.txt').write_text('keep me', encoding='utf-8')
+    monkeypatch.setattr(mutation, 'WORK', str(_precious))
+    with pytest.raises(SystemExit, match='refusing to delete it'):
+        mutation.main(['--suite', 'eval'])
+    assert (_precious / 'notes.txt').read_text(encoding='utf-8') == 'keep me'
+
+
 def test_mutation_never_deletes_a_directory_it_did_not_make(tmp_path, monkeypatch):
     import mutation
     _repo = tmp_path / 'repo'
