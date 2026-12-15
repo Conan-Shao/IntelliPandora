@@ -189,6 +189,18 @@ class TestWhereItGoes:
             _w.close()
 
 
+class TestArguments:
+
+    def test_an_argument_called_name_is_the_agents_mistake_not_a_crash(self, site):
+        # call(name, **args) raised "multiple values for argument 'name'" out of call() (CR62)
+        _w = _world(site)
+        try:
+            _r = _w.call('click', name='x', selector='#add')
+            assert _r['ok'] is False and "'name'" in _r['error']
+        finally:
+            _w.close()
+
+
 class TestSnapshot:
 
     def test_only_what_the_spec_names(self, site):

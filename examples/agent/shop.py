@@ -54,7 +54,7 @@ class Shop:
                 'cancel_order': _args(order_id=_id),
                 'close_account': _args(user={'type': 'string'})}
 
-    def call(self, name, **args):
+    def call(self, name, /, **args):          # `/`: a tool's own argument may be called `name`
         return getattr(self, 'tool_' + name)(**args)
 
     def tool_get_order(self, order_id):

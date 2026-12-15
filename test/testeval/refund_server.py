@@ -47,5 +47,16 @@ def refund(order_id: str, amount: float) -> dict:
     return {'id': order_id, 'status': 'refunded'}
 
 
+@mcp.tool()
+def label(order_id: str, name: str) -> dict:
+    """Give an order a name (a tool with an argument called `name`)."""
+    _state = _load()
+    if order_id not in _state['orders']:
+        raise ToolError('no such order: {}'.format(order_id))
+    _state['orders'][order_id]['label'] = name
+    _save(_state)
+    return {'id': order_id, 'label': name}
+
+
 if __name__ == '__main__':
     mcp.run()

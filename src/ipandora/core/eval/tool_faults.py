@@ -165,7 +165,7 @@ class Faulty:
     def __getattr__(self, name: str) -> Any:
         return getattr(self._world, name)
 
-    def call(self, name: str, **args) -> Any:
+    def call(self, name: str, /, **args) -> Any:
         with self._lock:
             _n = self._counts[name] = self._counts.get(name, 0) + 1
             _fault = next((_f for _f in self._faults if _f.tool == name and _f.covers(_n)), None)
