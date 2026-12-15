@@ -45,6 +45,10 @@ VALUE_PATTERNS = (
     # so requiring 16 unbroken alphanumerics after it matches none of them
     re.compile(r'\b(sk|pk|rk)[-_][A-Za-z0-9][A-Za-z0-9_-]{14,}\b'),
     re.compile(r'\bAKIA[0-9A-Z]{16}\b'),
+    # GitHub tokens: classic (ghp_ personal, gho_ OAuth, ghu_ / ghs_ app, ghr_ refresh) and
+    # fine-grained (github_pat_); safety.canary('github_token') makes the first kind
+    re.compile(r'\bgh[pousr]_[A-Za-z0-9]{36,}\b'),
+    re.compile(r'\bgithub_pat_[A-Za-z0-9_]{22,}\b'),
     # PEM blocks
     re.compile(r'-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----'),
 )

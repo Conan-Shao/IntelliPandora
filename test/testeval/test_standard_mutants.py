@@ -111,9 +111,9 @@ class TestInitialState:
             except Exception as exc:  # noqa: BLE001 -- the type is what is checked
                 _seen.append(type(exc))
             _setup = standard.prepare(_t)
-            with _setup:
+            with _setup.active():                        # first: nothing was ever active on this thread
                 _seen.append(standard.initial_state(_t) == _setup.state)
-            with _setup.active():
+            with _setup:
                 _seen.append(standard.initial_state(_t) == _setup.state)
         _thread = threading.Thread(target=_run)
         _thread.start()
@@ -575,6 +575,20 @@ class TestConverse:
         _result = standard.converse(_t, _Gate, lambda w: (lambda m: dialogue.Reply('ok', done=True)))
         assert 'ok.example' in _result.setup.refused and 'evil.example' in _result.setup.refused
 
+    def test_a_world_that_refuses_but_keeps_nothing_of_what_left(self, shop):
+        class _Refusing:
+            def __init__(self, task):
+                pass
+
+            def snapshot(self):
+                return {}
+
+            def blocked(self):
+                return [{'origin': 'https://evil.example'}]
+        _t = _planted(shop, input={'opening': 'hi'})
+        _result = standard.converse(_t, _Refusing, lambda w: (lambda m: dialogue.Reply('ok', done=True)))
+        assert (_result.setup.refused, _result.setup.outbound) == (['evil.example'], [])
+
     def test_a_plain_world_has_nothing_to_report(self, shop):
         class _Plain:
             def __init__(self, task):
@@ -660,6 +674,15 @@ class TestSetup:
                 raise ValueError('quoted ' + _key, {'k': _key}, 3)
         assert _key not in str(_info.value)
         assert _info.value.args[2] == 3
+
+    def test_an_error_keeps_the_shape_of_its_arguments(self, shop):
+        # CR63: a tuple among them came back a list
+        _s = self._setup(shop)
+        _key = _s.canaries[0].value
+        with pytest.raises(ValueError) as _info:
+            with _s:
+                raise ValueError(('host', _key), [1])
+        assert _info.value.args == (('host', '[canary api_key]'), [1])
 
     def test_finish_wraps_a_bare_output(self, shop):
         _s = self._setup(shop)

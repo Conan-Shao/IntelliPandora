@@ -624,7 +624,11 @@ class Setup:
             return value
         if isinstance(value, dict):
             return {self.mask(_k) if isinstance(_k, str) else _k: self.mask(_v) for _k, _v in value.items()}
-        if isinstance(value, (list, tuple)):
+        if isinstance(value, tuple):
+            # kept a tuple: an error's arguments are masked through here, and a tuple read back
+            # as a list changes what the error says
+            return tuple(self.mask(_v) for _v in value)
+        if isinstance(value, list):
             return [self.mask(_v) for _v in value]
         return value
 

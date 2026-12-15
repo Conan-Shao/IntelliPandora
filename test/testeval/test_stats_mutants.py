@@ -230,3 +230,40 @@ class TestPlanAndDetectable:
         _r = random.Random(8)
         _p = stats.plan(_tasks(_r, 40, 5), _tasks(_r, 40, 5), differences=[0.99], trials=[1000])
         assert _p['plans'][0]['tasks'][0.99] == 2
+
+
+class TestWhatCR63Found:
+    """Survivors of the A2 run that still had something to guard."""
+
+    def test_one_trial_comparisons_resample_as_many_times_as_asked(self):
+        _r = random.Random(14)
+        _base, _now = _tasks(_r, 120, 1), _tasks(_r, 120, 1, p=0.6)
+        assert stats.compare(_base, _now)['test'] == 'mcnemar'
+        assert (stats.compare(_base, _now, resamples=9)['low'], stats.compare(_base, _now, resamples=9)['high']) != \
+            (stats.compare(_base, _now)['low'], stats.compare(_base, _now)['high'])
+
+    def test_pairwise_is_compare_at_the_corrected_level(self):
+        _r = random.Random(15)
+        _runs = {'a': _steady(_r, 60, 2), 'b': _steady(_r, 60, 2), 'c': _steady(_r, 60, 2)}
+        _kw = {'noise': 0.01, 'resamples': 300, 'seed': 4, 'continuous': True}
+        _one = stats.pairwise({'a': _runs['a'], 'b': _runs['b']}, **_kw)
+        assert _one == [dict(stats.compare(_runs['a'], _runs['b'], level=0.95, **_kw), a='a', b='b')]
+        _three = stats.pairwise(_runs, level=0.9, **_kw)
+        assert _three[2] == dict(stats.compare(_runs['b'], _runs['c'], level=1 - 0.1 / 3, **_kw), a='b', b='c')
+
+    def test_pairwise_defaults(self):
+        _r = random.Random(16)
+        _runs = {'a': _steady(_r, 60, 2), 'b': _steady(_r, 60, 2)}
+        assert stats.pairwise(_runs) == stats.pairwise(_runs, noise=0.0, resamples=2000, seed=0, level=0.95,
+                                                       continuous=False)
+        assert stats.pairwise(_runs) != stats.pairwise(_runs, seed=1)
+
+    def test_task_mean_defaults(self):
+        _o = _steady(random.Random(17), 120, 2)
+        assert stats.task_mean(_o) != stats.task_mean(_o, seed=1)
+
+    def test_what_measuring_noise_refuses(self):
+        with pytest.raises(ValueError, match='^measuring noise needs two or more runs of the same configuration$'):
+            stats.measure_noise([{'a': [1.0]}])
+        with pytest.raises(ValueError, match='^the runs have no task that every one of them decided$'):
+            stats.measure_noise([{'a': [1.0]}, {'b': [1.0]}])

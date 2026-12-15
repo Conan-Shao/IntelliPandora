@@ -87,6 +87,7 @@ python scripts/check_runners.py                # 每个 CI 作业只在允许的
 python scripts/check_docs.py                   # 文档链接有效，参考文档与代码一致
 python scripts/check_packaging.py              # 必需的数据文件进了 wheel
 python scripts/mutation.py core/report/junit.py --tests test/testreport/test_junit.py   # 变异测试
+python scripts/mutation.py --suite eval --min-score 90   # 改了 core/eval 的判分和统计：七个模块，约一个半小时
 python scripts/flakes.py                       # 找偶发失败：打乱顺序跑 2 轮、4 个进程并行跑 1 轮
 ```
 
