@@ -329,7 +329,14 @@ def _at_least_trial_noise(mean: float, low: float, high: float, noise: float, ta
     moved alike -- a 5/5 that became 3/5 is within what chance alone does,
     and was called worse with certainty.
     """
-    _half = NormalDist().inv_cdf(1 - (1 - level) / 2) * math.sqrt(noise / tasks)
+    # level 1 asks for every value the noise allows -- all of `bounds` -- and level 0 for none;
+    # NormalDist has no quantile for either, and both were accepted before the floor (A1)
+    if noise <= 0 or level <= 0:
+        _half = 0.0
+    elif level >= 1:
+        _half = math.inf
+    else:
+        _half = NormalDist().inv_cdf(1 - (1 - level) / 2) * math.sqrt(noise / tasks)
     return (max(bounds[0], min(low, mean - _half)), min(bounds[1], max(high, mean + _half)))
 
 
@@ -462,7 +469,9 @@ def compare(base: Dict[str, List[float]], now: Dict[str, List[float]], noise: fl
         _significant = _lo > 0 or _hi < 0
         _out.update({'test': 'paired_bootstrap', 'p': None})
     _out.update({'difference': _mean, 'low': _lo, 'high': _hi,
-                 'detectable': detectable(base, now, level=level, noise=noise, continuous=continuous)})
+                 # a planning figure: none at a level it has no quantile for, and the comparison stands
+                 'detectable': detectable(base, now, level=level, noise=noise, continuous=continuous)
+                 if 0 < level < 1 else None})
     if _significant and abs(_mean) > noise:
         _out['verdict'] = BETTER if _mean > 0 else WORSE
     else:
