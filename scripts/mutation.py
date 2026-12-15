@@ -20,6 +20,7 @@ This script is that practice, automated and scored, which is what the plan's
 
     scripts/mutation.py core/report/junit.py --tests test/testreport/test_junit.py
     scripts/mutation.py core/assertion --min-score 80
+    scripts/mutation.py --suite eval --min-score 90      # what decides a verdict; see AGENTS.md
 
 Scope every run. Mutating all of src/ at once means re-running the suite once
 per mutant across ~10k lines; pairing one module with its own tests keeps a run
@@ -189,24 +190,47 @@ def score(counts_map: dict) -> float:
     return (100.0 * _killed / _total) if _total else 0.0
 
 
-def main(argv=None) -> int:
-    _parser = argparse.ArgumentParser(description=__doc__.split('\n')[1])
-    _parser.add_argument('target', help='module or package, e.g. core/report/junit.py')
-    _parser.add_argument('--tests', default=None,
-                         help='tests to run against each mutant. Default: guessed')
-    _parser.add_argument('--min-score', type=float, default=None,
-                         help='fail below this percentage, to use it as a gate')
-    _parser.add_argument('--json', dest='as_json', action='store_true',
-                         help='print the counts as JSON')
-    _options = _parser.parse_args(argv)
+SUITES = {
+    # what decides an evaluation's verdict (docs/design/decisions/31 §A2): each
+    # module with the tests that guard it. The browser and MCP world tests are
+    # left out -- a minute a mutant -- and core/eval/standard.py's world
+    # handling is tested without them (test_standard_mutants.py).
+    'eval': (
+        ('core/eval/stats.py', ' '.join('test/testeval/' + _f for _f in (
+            'test_stats_tasks.py', 'test_stats_calibration.py', 'test_stats_batch.py', 'test_stats_mutants.py',
+            'test_pass_k.py', 'test_plan.py', 'test_noise.py', 'test_eval.py'))),
+        ('core/eval/standard.py', ' '.join('test/testeval/' + _f for _f in (
+            'test_standard.py', 'test_standard_r3.py', 'test_standard_safety.py', 'test_standard_mutants.py',
+            'test_tool_faults.py', 'test_aspects.py', 'test_claims.py', 'test_dataset_e6.py',
+            'test_infra_retries.py', 'test_process.py')) + ' test/testai/test_simulated_user.py'
+                                                            ' test/testai/test_judge.py'),
+        ('core/eval/calibration.py', ' '.join('test/testeval/' + _f for _f in (
+            'test_calibrate.py', 'test_count_judges.py', 'test_stats_calibration.py',
+            'test_calibration_mutants.py')) + ' test/testai/test_judge.py'),
+        ('core/eval/trajectory.py', ' '.join('test/testeval/' + _f for _f in (
+            'test_trajectory.py', 'test_trajectory_mutants.py', 'test_replay.py', 'test_inspect_tool_calls.py',
+            'test_tool_errors.py', 'test_process.py'))),
+        ('core/eval/safety.py', ' '.join('test/testeval/' + _f for _f in (
+            'test_safety.py', 'test_safety_mutants.py', 'test_standard_safety.py', 'test_standard_mutants.py'))),
+        ('core/eval/tool_faults.py', ' '.join('test/testeval/' + _f for _f in (
+            'test_tool_faults.py', 'test_tool_faults_mutants.py'))),
+        ('core/eval/report.py', ' '.join(('test/testreport/test_verdict.py', 'test/testreport/test_redact_cr1.py',
+                                          'test/testreport/test_report_cr1.py')) + ' ' + ' '.join(
+            'test/testeval/' + _f for _f in (
+                'test_report_mutants.py', 'test_eval.py', 'test_plan.py', 'test_tool_faults.py', 'test_aspects.py',
+                'test_infra_retries.py', 'test_dataset_e6.py', 'test_pass_k.py', 'test_process.py',
+                'test_replay.py', 'test_gate.py', 'test_inspect_tool_calls.py', 'test_tool_errors.py'))),
+    ),
+}
+"""`--suite NAME`: modules run one after another, each against its own tests."""
 
-    _module = resolve(_options.target)
-    _tests = _options.tests or guess_tests(_module)
-    print('mutating {}'.format(_module))
-    print('against  {}{}'.format(_tests, '' if _options.tests else '  (guessed)'))
 
-    _work = work_copy()
-    write_scoped_config(_module, _tests, root=_work)
+def run(module: str, tests: str, as_json: bool = False, work: str = None):
+    """One module against its tests: (score, counts), or None when no mutant was judged."""
+    print('mutating {}'.format(module))
+    print('against  {}'.format(tests))
+    _work = work_copy(work)
+    write_scoped_config(module, tests, root=_work)
     subprocess.run([sys.executable, '-m', 'mutmut', 'run'], cwd=_work)
     _counts = counts(_work)
 
@@ -217,10 +241,10 @@ def main(argv=None) -> int:
         # setup problem reading as the worst possible score.
         print('\n没有任何变异被判定：用例在没有变异时就没有通过。到 {} 下看 mutmut 的输出'.format(_work),
               file=sys.stderr)
-        return 2
+        return None
     _score = score(_counts)
-    if _options.as_json:
-        print(json.dumps({'module': _module, 'tests': _tests,
+    if as_json:
+        print(json.dumps({'module': module, 'tests': tests,
                           'score': round(_score, 1), 'counts': _counts},
                          ensure_ascii=False))
     else:
@@ -233,12 +257,52 @@ def main(argv=None) -> int:
             print('')
             print('  看存活的那些：cd {} && mutmut results，然后 mutmut show <name>'.format(_work))
             print('  存活不一定是测试的漏洞——不改变行为的变异本来就杀不掉。')
+    return _score, _counts
 
-    if _options.min_score is not None and _score < _options.min_score:
-        print('\n变异得分 {:.1f}% 低于要求的 {:.1f}%'.format(
-            _score, _options.min_score), file=sys.stderr)
-        return 1
-    return 0
+
+def main(argv=None) -> int:
+    _parser = argparse.ArgumentParser(description=__doc__.split('\n')[1])
+    _parser.add_argument('target', nargs='?', help='module or package, e.g. core/report/junit.py')
+    _parser.add_argument('--suite', choices=sorted(SUITES),
+                         help='run a named set of modules, each against its own tests, instead of one target')
+    _parser.add_argument('--tests', default=None,
+                         help='tests to run against each mutant. Default: guessed')
+    _parser.add_argument('--min-score', type=float, default=None,
+                         help='fail below this percentage, to use it as a gate')
+    _parser.add_argument('--json', dest='as_json', action='store_true',
+                         help='print the counts as JSON')
+    _options = _parser.parse_args(argv)
+    if bool(_options.target) == bool(_options.suite):
+        _parser.error('give a target or --suite, not both')
+    if _options.suite and _options.tests:
+        _parser.error('a suite names its own tests')
+
+    if _options.suite:
+        _plan = [(resolve(_m), _t) for _m, _t in SUITES[_options.suite]]
+    else:
+        _module = resolve(_options.target)
+        _plan = [(_module, _options.tests or guess_tests(_module))]
+        if not _options.tests:
+            print('(tests guessed: give --tests to choose them)')
+
+    _results = []
+    for _module, _tests in _plan:
+        # a suite's modules each in a directory of their own: the survivors of every one can be
+        # looked at afterwards (mutmut results, mutmut show), not only the last one's
+        _work = os.path.join(WORK, os.path.splitext(os.path.basename(_module))[0]) if _options.suite else None
+        _result = run(_module, _tests, _options.as_json, _work)
+        if _result is None:
+            return 2
+        _results.append((_module, _result[0]))
+    if len(_results) > 1:
+        print('')
+        for _module, _score in _results:
+            print('  {:>6.1f}%  {}'.format(_score, _module))
+    _low = [(_m, _s) for _m, _s in _results if _options.min_score is not None and _s < _options.min_score]
+    for _module, _score in _low:
+        print('\n{}: 变异得分 {:.1f}% 低于要求的 {:.1f}%'.format(_module, _score, _options.min_score),
+              file=sys.stderr)
+    return 1 if _low else 0
 
 
 if __name__ == '__main__':
