@@ -213,7 +213,8 @@ SUITES = {
     'eval': (
         ('core/eval/stats.py', ' '.join('test/testeval/' + _f for _f in (
             'test_stats_tasks.py', 'test_stats_calibration.py', 'test_stats_batch.py', 'test_stats_mutants.py',
-            'test_stats_levels.py', 'test_pass_k.py', 'test_plan.py', 'test_noise.py', 'test_eval.py'))),
+            'test_stats_levels.py', 'test_stats_b4.py', 'test_pass_k.py', 'test_plan.py', 'test_noise.py',
+            'test_eval.py'))),
         ('core/eval/standard.py', ' '.join('test/testeval/' + _f for _f in (
             'test_standard.py', 'test_standard_r3.py', 'test_standard_safety.py', 'test_standard_mutants.py',
             'test_tool_faults.py', 'test_world_call.py', 'test_aspects.py', 'test_claims.py', 'test_dataset_e6.py',
