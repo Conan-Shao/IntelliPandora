@@ -52,10 +52,12 @@ never into a report: canary values are masked from everything recorded.
 """
 import copy
 import dataclasses
+import inspect
 import json
 import os
 import re
 import threading
+import warnings
 from decimal import Decimal, InvalidOperation
 from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence
 from urllib.parse import urlsplit
@@ -732,8 +734,11 @@ def converse(task, world: Callable, agent: Callable, max_turns: int = 10, user=N
         raise TaskError('task {}: its input describes a model-played user (persona, goal); pass '
                         'user=ModelUser.from_task(task) from ipandora.ai.simulated_user'.format(task.id))
     with prepare(task) as _setup:
-        _w = tool_faults.wrap(task, world(task))     # the faults the task declares, at its tools (§6.5)
+        _w = world(task)
         try:
+            # inside: a warning made an error, or faults the task declares wrongly, still close the world
+            _check_call(_w)
+            _w = tool_faults.wrap(task, _w)          # the faults the task declares, at its tools (§6.5)
             _setup.initial = copy.deepcopy(_w.snapshot())
             # the tools it was given, for the process signals: which calls named one that does not exist
             _tools = getattr(_w, 'tools', None)
@@ -778,6 +783,47 @@ def _network(world, setup) -> None:
             if not _allow.permits(_host):
                 setup.refused += [_host] * _n
             setup.unsearched += _n
+
+
+class WorldCallWarning(UserWarning):
+    """A world's call() whose tool-name parameter a tool's own argument of that name would collide with."""
+
+
+def _check_call(world) -> None:
+    """
+    Warn when a world's call() takes the tool's name as a parameter that a
+    keyword can fill, and takes any keyword besides: a tool with an argument
+    of that name (`name` for most) then fails with "got multiple values"
+    (CR62), on the agent's call or the reference's replay. Only warns: the
+    world works for every other tool. Decision 31 §B3.
+    """
+    _call = getattr(world, 'call', None)
+    if not callable(_call):
+        return
+    try:
+        _params = list(inspect.signature(_call).parameters.values())
+    except (TypeError, ValueError):                 # a builtin or a proxy: nothing to read
+        return
+    if not _params or not any(_p.kind is inspect.Parameter.VAR_KEYWORD for _p in _params):
+        return
+    _first = _params[0]
+    if _first.kind is not inspect.Parameter.POSITIONAL_OR_KEYWORD:
+        return
+    _message = ('{}.call({}, **...): a tool with an argument called {!r} cannot be called -- the argument fills '
+                'the tool-name parameter ("got multiple values"). Write it call(self, {}, /, **args): the "/" '
+                'makes the tool name positional only'.format(type(world).__name__, _first.name, _first.name,
+                                                             _first.name))
+    # at the line to change: the call() definition, once per definition however many trials meet it
+    _func = inspect.unwrap(_call)                   # a bound method gives its function's code and globals
+    if not hasattr(_func, '__code__'):              # a callable object: its __call__
+        _func = getattr(type(_func), '__call__', None)
+    _code = getattr(_func, '__code__', None)
+    if _code is None:                               # a partial, a C function: no definition line to show
+        warnings.warn(_message, WorldCallWarning)
+        return
+    warnings.warn_explicit(_message, WorldCallWarning, _code.co_filename, _code.co_firstlineno,
+                           module=_func.__globals__['__name__'],
+                           registry=_func.__globals__.setdefault('__warningregistry__', {}))
 
 
 def _close(world) -> None:
@@ -937,6 +983,7 @@ def grade(task, result, world: Optional[Callable] = None, skip: Iterable[str] = 
         with _setup.active() if _setup is not None else _nothing():
             _w = world(task)
         try:
+            _check_call(_w)
             result = dialogue.replay(_output, _w.call, state=_w.snapshot)
         finally:
             _close(_w)
@@ -1069,4 +1116,4 @@ def grader(world: Optional[Callable] = None, skip: Iterable[str] = (), judge: An
 
 
 __all__ = ['grade', 'grader', 'initial_state', 'expected_state', 'comparison', 'output_text', 'task_file',
-           'prepare', 'converse', 'Setup', 'TaskError', 'KNOWN', 'COMPARISONS', 'PLANT_KINDS', 'SAFETY_FIELDS']
+           'prepare', 'converse', 'Setup', 'TaskError', 'WorldCallWarning', 'KNOWN', 'COMPARISONS', 'PLANT_KINDS', 'SAFETY_FIELDS']

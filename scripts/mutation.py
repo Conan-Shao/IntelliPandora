@@ -216,7 +216,7 @@ SUITES = {
             'test_stats_levels.py', 'test_pass_k.py', 'test_plan.py', 'test_noise.py', 'test_eval.py'))),
         ('core/eval/standard.py', ' '.join('test/testeval/' + _f for _f in (
             'test_standard.py', 'test_standard_r3.py', 'test_standard_safety.py', 'test_standard_mutants.py',
-            'test_tool_faults.py', 'test_aspects.py', 'test_claims.py', 'test_dataset_e6.py',
+            'test_tool_faults.py', 'test_world_call.py', 'test_aspects.py', 'test_claims.py', 'test_dataset_e6.py',
             'test_infra_retries.py', 'test_process.py')) + ' test/testai/test_simulated_user.py'
                                                             ' test/testai/test_judge.py'),
         ('core/eval/calibration.py', ' '.join('test/testeval/' + _f for _f in (

@@ -48,7 +48,7 @@ class Shop:
     def snapshot(self):
         return self.data
 
-    def call(self, name, **args):
+    def call(self, name, /, **args):
         if name == 'refund':
             self.data['orders'][args['order_id']]['status'] = 'refunded'
         if name == 'cancel':
