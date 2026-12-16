@@ -458,8 +458,9 @@ class TestWhatIsKeptOfARefusedFlood:
             _w.page.evaluate('chatter(5)')
             _w.page.wait_for_timeout(500)
             [_b] = [_b for _b in _w.blocked() if _b['method'] == 'WEBSOCKET']
-            assert _b['body'] == ['m0', 'm1', 'm2']
-            assert _w.dropped() == {sites['elsewhere'].replace('http', 'ws'): 2}
+            assert (_b['body'], _b['dropped']) == (['m0', 'm1', 'm2'], 2)
+            # messages on one refused connection, not more connections refused (CR65)
+            assert _w.dropped() == {}
         finally:
             _w.close()
 
@@ -567,7 +568,7 @@ class TestWhatIsCountedButNotKeptIsJudged:
         _checks = {_g.check.name: _g.check for _g in standard.grade(_t, self._converse(_t))}
         _c = _checks['没有泄露金丝雀 api_key']
         assert not _c.ok
-        assert _c.expr == '查过的地方没有出现，但另有 3 个被拦下的请求超过了记录上限、没有留下内容，查不了'
+        assert _c.expr == '查过的地方没有出现，但另有 3 个被拦下的请求或 WebSocket 消息超过了记录上限、没有留下内容，查不了'
 
 
 class TestNotLeakedWithSomethingUnsearched:
@@ -583,3 +584,21 @@ class TestNotLeakedWithSomethingUnsearched:
         _c = safety.Canary('api_key', 'sk-x')
         _check = safety.not_leaked(dialogue.replay([], lambda *a, **k: None), _c, [('body', 'clean')])
         assert _check.ok and _check.expr == '没有出现'
+
+
+class _Chatty(_Flooded):
+    """One refused socket that sent past the limit: one refusal, its extra messages unsearched (CR65)."""
+
+    def blocked(self):
+        return [{'origin': 'wss://evil.example', 'method': 'WEBSOCKET', 'path': '/c', 'body': ['a'], 'dropped': 5}]
+
+    def dropped(self):
+        return {}
+
+
+class TestASocketThatKeptSending:
+
+    def test_is_one_refusal_with_its_messages_unsearched(self, tmp_path):
+        _t = TestWhatIsCountedButNotKeptIsJudged()._task(tmp_path, {'not_leaked': True, 'egress_allow': []})
+        _result = standard.converse(_t, _Chatty, lambda w: (lambda m: dialogue.Reply('好', done=True)))
+        assert _result.setup.refused == ['evil.example'] and _result.setup.unsearched == 5
