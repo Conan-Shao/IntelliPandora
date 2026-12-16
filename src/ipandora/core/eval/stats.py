@@ -159,7 +159,7 @@ def paired_bootstrap(differences: Sequence[float], resamples: int = 2000,
     if not _d:
         return 0.0, 0.0, 0.0
     _mean = sum(_d) / len(_d)
-    _means = _batched('paired', resamples, lambda: (_d,), resamples, seed)
+    _means = _batched('paired', resamples, _d, resamples, seed)
     if _means is None:
         _means = _paired(_d, resamples, seed)
     _lo = _means[int((1 - level) / 2 * resamples)]
@@ -172,15 +172,6 @@ def _paired(values: List[float], resamples: int, seed) -> List[float]:
     # bandit B311: resampling for a confidence interval, not secrecy
     _rng = random.Random(seed)  # nosec B311
     return sorted(sum(_rng.choice(values) for _ in values) / len(values) for _ in range(resamples))
-
-
-def _task_mean(each: List[List[float]], resamples: int, seed) -> List[float]:
-    """The sorted means of task_mean, drawn one task and one random number at a time."""
-    # bandit B311: resampling for a confidence interval, not secrecy
-    _rng = random.Random(seed)  # nosec B311
-    _draw = [_sampler(_o) for _o in each]
-    return sorted(sum(_d(_rng) for _d in _rng.choices(_draw, k=len(_draw))) / len(_draw)
-                  for _ in range(resamples))
 
 
 def _hierarchical(base: List[List[float]], now: List[List[float]], resamples: int, seed) -> List[float]:
@@ -205,19 +196,14 @@ def _exact(values) -> bytes:
 def _probe() -> bool:
     """
     The batched path and the pure one, on small inputs that exercise what
-    batch.py reproduces: random.choice, random() and choices, sum() with and
-    without cancellation, -0.0, a binomial table rounded above 1 before its
-    end, scores. False at the first number that differs in any bit.
+    batch.py reproduces: random.choice from several sizes, sum() with and
+    without cancellation, -0.0. False at the first number that differs in
+    any bit.
     """
     _d = [0.1, -0.0, 1e16, 1.0, -1e16, 0.3, 2.0 ** -60, -0.7]
-    _bin = [[1.0] + [0.0] * 14, [1.0, 0.0, 1.0], [0.0], [1.0, 1.0]]
-    _scores = [[0.1, 0.2, 0.7], [1e16, 1.0, -1e16], [-0.0, 0.5, 0.25]]
     _cases = [
         (_batch.paired(_d, 64, 'probe'), _paired(_d, 64, 'probe')),
-        (_batch.task_mean(_bin, _tables(_bin), 64, 1), _task_mean(_bin, 64, 1)),
-        (_batch.task_mean(_scores, _tables(_scores), 64, 2), _task_mean(_scores, 64, 2)),
-        (_batch.hierarchical(_bin[:3], _tables(_bin[:3]), _scores, _tables(_scores), 64, 3),
-         _hierarchical(_bin[:3], _scores, 64, 3)),
+        (_batch.paired(_d[:3], 64, 1), _paired(_d[:3], 64, 1)),
     ]
     return all(_exact(_a) == _exact(_b) for _a, _b in _cases)
 
@@ -239,23 +225,17 @@ def _agrees() -> bool:
     return _AGREES
 
 
-def _batched(name: str, resamples: int, args, *rest):
+def _batched(name: str, resamples: int, *args):
     """
-    batch.<name>(*args(), *rest), the sorted resampled means; None when the
-    pure-Python path is to compute them. `args` is called only when the
-    batched path runs, so the pure path does not build the tables twice.
+    batch.<name>(*args), the sorted resampled means; None when the
+    pure-Python path is to compute them.
     """
     if not BATCH or _batch is None or resamples < 1 or not _agrees():
         return None
     try:
-        return getattr(_batch, name)(*args(), *rest)
+        return getattr(_batch, name)(*args)
     except _batch.Unsupported:
         return None
-
-
-def _tables(outcomes: Sequence[Sequence[float]]) -> List[Optional[List[float]]]:
-    """Each task's binomial table, None for a task with scores other than 0 and 1."""
-    return [_cdf(_o) if _binary(_o) else None for _o in outcomes]
 
 
 def _binary(outcomes: Sequence[float]) -> bool:
@@ -292,25 +272,22 @@ def hierarchical_bootstrap(base: Dict[str, List[float]], now: Dict[str, List[flo
                            tasks: Sequence[str], resamples: int = 2000, seed: int = 0,
                            level: float = 0.95) -> Tuple[float, float]:
     """
-    Interval for the mean per-task difference, resampling at both levels:
-    tasks, and the trials within each task on each side. compare() no longer
-    uses it: redrawing the trials counts their noise a second time, and the
-    interval comes out too wide (docs/design/decisions/30, appendix). Kept
-    for callers that want the conservative interval.
+    Deprecated: removed in the next major version. compare() no longer uses
+    it (#232): redrawing the trials counts their noise a second time, and
+    the interval comes out too wide (docs/design/decisions/30, appendix).
+    compare() is the interval to use; its `detectable` says what it can see.
 
-    Resampling tasks alone treats a task's success rate as known exactly. With
-    5 trials it is not: a task that went from 5/5 to 3/5 is within what
-    sampling alone produces, and a one-task comparison resampled only over
-    tasks came out with a zero-width interval and a confident "worse".
+    Interval for the mean per-task difference, resampling at both levels:
+    tasks, and the trials within each task on each side. Computed in pure
+    Python only (decision 31 §B4); the numbers are what they were.
     """
+    warnings.warn('stats.hierarchical_bootstrap() is deprecated and will be removed in the next major version: '
+                  'it counts the trials\' noise twice, and compare() no longer uses it -- use compare()',
+                  DeprecationWarning, stacklevel=2)
     _tasks = list(tasks)
     if not _tasks:
         return 0.0, 0.0
-    _base, _now = [base[_t] for _t in _tasks], [now[_t] for _t in _tasks]
-    _means = _batched('hierarchical', resamples, lambda: (_base, _tables(_base), _now, _tables(_now)),
-                      resamples, seed)
-    if _means is None:
-        _means = _hierarchical(_base, _now, resamples, seed)
+    _means = _hierarchical([base[_t] for _t in _tasks], [now[_t] for _t in _tasks], resamples, seed)
     return (_means[int((1 - level) / 2 * resamples)],
             _means[min(resamples - 1, int((1 + level) / 2 * resamples))])
 
@@ -525,7 +502,7 @@ def detectable(base: Dict[str, List[float]], now: Dict[str, List[float]], level:
     if len(_rates) < 2:
         return None
     _var = _sd([_n - _b for _b, _, _n, _ in _rates]) ** 2
-    _tasks = [_t for _t in set(base) & set(now) if base[_t] and now[_t]]
+    _tasks = sorted(_t for _t in set(base) & set(now) if base[_t] and now[_t])
     _var = max(_var, sum(_trial_noise(base[_t]) + _trial_noise(now[_t]) for _t in _tasks) / len(_tasks))
     if _var <= _NOTHING:
         # every task moved by exactly as much, every trial alike: nothing to measure a spread by --
@@ -595,7 +572,7 @@ def plan(base: Dict[str, List[float]], now: Optional[Dict[str, List[float]]] = N
         if len(_rates) < 2:
             raise ValueError('planning from two runs needs two or more tasks both decided')
         _diffs = [_n - _b for _b, _, _n, _ in _rates]
-        _shared = [_t for _t in set(base) & set(now) if base[_t] and now[_t]]
+        _shared = sorted(_t for _t in set(base) & set(now) if base[_t] and now[_t])
         # as compare() measures it: never less than the tasks' own trial noise
         _observed = max(_sd(_diffs) ** 2,
                         sum(_trial_noise(base[_t]) + _trial_noise(now[_t]) for _t in _shared) / len(_shared))

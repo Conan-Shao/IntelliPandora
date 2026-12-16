@@ -82,15 +82,12 @@ CASES = [(_seed, _tasks, _resamples)
 
 class TestStream:
 
-    def test_below_and_random_are_python_s_own_draws(self):
+    def test_below_is_python_s_own_choice(self):
         for _seed in (0, 1, 'text seed', 2 ** 70):
             _py = random.Random(_seed)
             _stream = batch.Stream(_seed)
             for _n in (1, 2, 3, 5, 7, 40, 1000, 2 ** 31 - 1):
                 assert _stream.below(_n, 300).tolist() == [_py.choice(range(_n)) for _ in range(300)]
-            # random() after choices: the buffered outputs are used first, in order
-            assert _bits(_stream.uniform(301).tolist()) == _bits([_py.random() for _ in range(301)])
-            assert _bits(_stream.uniform(64).tolist()) == _bits([_py.random() for _ in range(64)])
 
 
 class TestBuiltinSum:
@@ -135,16 +132,6 @@ class TestSameNumbers:
         _out = _scores(random.Random(seed), tasks, 1 + seed)
         _calls = _used(monkeypatch, 'paired')        # each task's rate, resampled over tasks
         _fast, _slow = _both(monkeypatch, lambda: stats.task_mean(_out, resamples=resamples, seed=seed))
-        assert _calls and _bits(_fast) == _bits(_slow)
-
-    @pytest.mark.parametrize('seed,tasks,resamples', CASES)
-    def test_hierarchical_bootstrap(self, monkeypatch, seed, tasks, resamples):
-        _rng = random.Random(seed)
-        _base = _binary(_rng, tasks, lambda r: r.randint(1, 6))
-        _now = _scores(_rng, tasks, 3) if seed % 2 else _binary(_rng, tasks, lambda r: 5)
-        _calls = _used(monkeypatch, 'hierarchical')
-        _fast, _slow = _both(monkeypatch, lambda: stats.hierarchical_bootstrap(
-            _base, _now, sorted(_base), resamples=resamples, seed=seed, level=0.9))
         assert _calls and _bits(_fast) == _bits(_slow)
 
     @pytest.mark.parametrize('seed', range(3))
@@ -193,30 +180,13 @@ class TestLeftToPython:
         _fast, _slow = _both(monkeypatch, lambda: stats.task_mean(outcomes, resamples=20))
         assert _calls and repr(_fast) == repr(_slow)
 
-    def test_a_table_whose_sum_rounds_above_one_before_its_end(self, monkeypatch):
-        # 1 success in 15: the running sum reaches 1.0000000000000002 at the
-        # second-to-last entry, then the last is set to 1.0 -- not sorted, and
-        # still batched: the entries below any random() come first all the same
-        _table = stats._cdf([1.0] + [0.0] * 14)
-        assert _table[-2] > 1.0 == _table[-1]
-        _out = {'a': [1.0] + [0.0] * 14, 'b': [0.0, 1.0, 1.0]}
-        _calls = _used(monkeypatch, 'hierarchical')
-        _fast, _slow = _both(monkeypatch, lambda: stats.hierarchical_bootstrap(_out, _out, ['a', 'b'], resamples=300))
-        assert _calls and _bits(_fast) == _bits(_slow)
 
-    def test_a_table_that_is_not_one(self):
-        # what batch.Tables relies on is checked, not assumed
-        with pytest.raises(batch.Unsupported):
-            batch.Tables([[0.5, 0.2, 1.0]])
-        with pytest.raises(batch.Unsupported):
-            batch.Tables([[0.5, 0.9]])
 
     def test_without_numpy(self, monkeypatch):
         _d = [0.1, -0.2, 0.3]
         _with = stats.paired_bootstrap(_d, resamples=40)
         monkeypatch.setattr(stats, '_batch', None)
         assert repr(stats.paired_bootstrap(_d, resamples=40)) == repr(_with)
-
 
 class TestFaster:
 
@@ -254,26 +224,16 @@ class TestProbe:
         _name, _change = broken
         monkeypatch.setattr(batch, _name, _change(getattr(batch, _name)))
         monkeypatch.setattr(stats, '_AGREES', None)
-        # cancelling scores: the broken batch.py gives other numbers on them
-        _out = {'a': [1e16, 1.0, -1e16], 'b': [0.1, 0.2, 0.7], 'c': [0.3, 1e16, -1e16]}
-        _broken = stats._tables([_out[_t] for _t in sorted(_out)])
-        _broken = batch.task_mean([_out[_t] for _t in sorted(_out)], _broken, 200, 0)
+        # cancelling differences: the broken batch.py gives other numbers on them
+        _d = [1e16, 1.0, -1e16, 0.1, 0.2, 0.7, 0.3]
+        _broken = batch.paired(_d, 200, 0)
         with pytest.warns(RuntimeWarning, match='computed without numpy'):
-            _got = stats.task_mean(_out, resamples=200)
+            _got = stats.paired_bootstrap(_d, resamples=200)
         assert stats._AGREES is False
         monkeypatch.setattr(stats, 'BATCH', False)
-        _pure = stats.task_mean(_out, resamples=200)
+        _pure = stats.paired_bootstrap(_d, resamples=200)
         assert _bits(_got) == _bits(_pure)
-        assert _bits(_broken) != _bits(stats._task_mean([_out[_t] for _t in sorted(_out)], 200, 0))
-
-    def test_a_wrong_random_stream_is_caught_too(self, monkeypatch):
-        _real = batch.Stream.uniform
-
-        def _shifted(self, count):
-            _u = _real(self, count + 1)
-            return _u[1:]
-        monkeypatch.setattr(batch.Stream, 'uniform', _shifted)
-        assert not stats._probe()
+        assert _bits(_broken) != _bits(stats._paired(_d, 200, 0))
 
     def test_a_wrong_choice_is_caught_too(self, monkeypatch):
         # rng.choice drawn from the wrong bits: only paired_bootstrap uses it
@@ -291,13 +251,3 @@ class TestProbe:
         for _ in range(3):
             stats.paired_bootstrap([0.1, 0.2], resamples=5)
         assert _runs == [1]
-
-    def test_the_pure_path_builds_no_batch_tables(self, monkeypatch):
-        # without the batched path the binomial tables are built once, by the sampler
-        monkeypatch.setattr(stats, 'BATCH', False)
-        _built = []
-        _real = stats._cdf
-        monkeypatch.setattr(stats, '_cdf', lambda o: _built.append(1) or _real(o))
-        _o = {'a': [1.0, 0.0], 'b': [1.0]}
-        stats.hierarchical_bootstrap(_o, _o, ['a', 'b'], resamples=5)
-        assert len(_built) == 4                          # each task, on each side

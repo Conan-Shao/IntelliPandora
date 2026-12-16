@@ -13,6 +13,8 @@ safe: it is that much less able to see a real change.
 """
 import random
 
+import pytest
+
 from ipandora.core.eval import stats
 
 
@@ -47,6 +49,7 @@ class TestAsOftenAsPromised:
             _covered += _lo <= 0.5 <= _hi
         assert 0.91 <= _covered / 300 <= 0.98, _covered / 300        # it was 98.7%
 
+    @pytest.mark.filterwarnings('ignore::DeprecationWarning')    # the interval compare() used before
     def test_a_real_difference_is_seen_more_often_than_before(self):
         _rng = random.Random(8)
         _now = _before = 0

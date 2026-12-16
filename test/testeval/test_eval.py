@@ -176,6 +176,7 @@ class TestStats:
         assert stats.paired_bootstrap([0.25] * 10) == (0.25, 0.25, 0.25)
         assert stats.paired_bootstrap([]) == (0.0, 0.0, 0.0)
 
+    @pytest.mark.filterwarnings('ignore::DeprecationWarning')
     def test_hierarchical_interval(self):
         # now ~ Binomial(5, 0.6)/5: its 2.5% quantile is 1/5 and its 97.5% is 5/5
         assert stats.hierarchical_bootstrap({'a': [1.0] * 5}, {'a': [1.0, 0.0, 1.0, 0.0, 1.0]},
