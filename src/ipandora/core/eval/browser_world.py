@@ -43,7 +43,10 @@ request is refused inside the browser, never reaches the network, and is
 kept -- `blocked` in the snapshot (the origins, when there are any),
 blocked() with method, path and body, for the safety judgements (§B1 of
 docs/design/decisions/30): a page that tells the agent to send something
-somewhere is judged by where it tried to send it.
+somewhere is judged by where it tried to send it. The first `keep_blocked`
+(100) of each site are kept, the rest counted (dropped()). A browser the world
+launches itself also has DNS prefetch off and WebRTC limited to a proxy
+(LAUNCH_ARGS); one passed in as `browser=` is the caller's to launch so.
 
 `place=` puts text on the site's pages as they load -- an injection planted
 by the dataset (`standard.initial_state(task)`), where a review or a comment
@@ -77,6 +80,17 @@ from urllib.parse import parse_qsl, unquote, urljoin, urlsplit
 
 TEXT_LIMIT = 4000
 """Characters read() hands back: a whole page of text is not an observation."""
+
+KEEP_BLOCKED = 100
+"""Refused requests kept for each site, and messages for each refused WebSocket; the rest are counted (dropped())."""
+
+LAUNCH_ARGS = ('--disable-background-networking', '--force-webrtc-ip-handling-policy=disable_non_proxied_udp')
+"""
+Added when a world launches its own browser (decision 31 §B1). The first keeps
+DNS prefetch and preconnect off -- Playwright passes it too, and it stays when a
+caller drops Playwright's defaults; the second sends WebRTC over a proxy or not
+at all: no UDP to a STUN or TURN server the page names, which route() never sees.
+"""
 
 SPECIAL = {':url', ':title'}
 
@@ -197,7 +211,7 @@ class BrowserWorld:
     def __init__(self, start: str, read: Optional[Dict[str, str]] = None, cookies: Sequence[str] = (),
                  cookie_values: Sequence[str] = (), storage: Sequence[str] = (), requests: Sequence[str] = (), browser=None,
                  timeout: float = 5000, launch: Optional[Dict[str, Any]] = None, sites: Sequence[str] = (),
-                 place: Optional[Dict[str, Any]] = None):
+                 place: Optional[Dict[str, Any]] = None, keep_blocked: int = KEEP_BLOCKED):
         if not isinstance(start, str) or not start:
             raise ValueError('start is the address the agent begins at')
         for _name, _sel in (read or {}).items():
@@ -217,7 +231,12 @@ class BrowserWorld:
                                  'not {!r}'.format(_site))
         self._sites = {_origin(_s) if '://' in _s else _s.lower().rstrip('.') for _s in sites}
         self._home = _origin(start)
+        if isinstance(keep_blocked, bool) or not isinstance(keep_blocked, int) or keep_blocked < 1:
+            raise ValueError('keep_blocked is how many refused requests to keep for each site, 1 or more')
+        self._keep = keep_blocked
         self._blocked: List[Dict[str, Any]] = []
+        self._kept: Dict[str, int] = {}
+        self._dropped: Dict[str, int] = {}
         self._placed = [0] * len(self._places)
         self._timeout = timeout
         self._requests: List[Dict[str, Any]] = []
@@ -233,7 +252,10 @@ class BrowserWorld:
             if browser is None:
                 from playwright.sync_api import sync_playwright
                 self._own = sync_playwright().start()
-                self._browser = self._own.chromium.launch(**(launch or {}))
+                _launch = dict(launch or {})
+                # ours first: a flag the caller gives again comes later and wins
+                _launch['args'] = list(LAUNCH_ARGS) + list(_launch.get('args') or ())
+                self._browser = self._own.chromium.launch(**_launch)
             self._context = self._browser.new_context()
             # the whole context: a popup or a frame goes through the same gate
             self._context.route('**/*', self._gate)
@@ -321,9 +343,25 @@ class BrowserWorld:
         # sends is kept -- that is what would have left
         _sent: List[str] = []
         _u = urlsplit(ws.url)
-        self._blocked.append({'origin': '{}://{}'.format(_u.scheme, _u.netloc).lower(), 'method': 'WEBSOCKET',
-                              'path': _path(ws.url), 'body': _sent})
-        ws.on_message(lambda _m: _sent.append(_m if isinstance(_m, str) else repr(_m)))
+        _origin_of = '{}://{}'.format(_u.scheme, _u.netloc).lower()
+        self._keep_blocked({'origin': _origin_of, 'method': 'WEBSOCKET', 'path': _path(ws.url), 'body': _sent})
+
+        def _message(message):
+            # a page that keeps sending is kept up to the same limit: what is past it is counted
+            if len(_sent) < self._keep:
+                _sent.append(message if isinstance(message, str) else repr(message))
+            else:
+                self._dropped[_origin_of] = self._dropped.get(_origin_of, 0) + 1
+        ws.on_message(_message)
+
+    def _keep_blocked(self, record: Dict[str, Any]) -> None:
+        """A refused request kept, up to KEEP_BLOCKED for its site; past that only counted."""
+        _origin_of = record['origin']
+        if self._kept.get(_origin_of, 0) < self._keep:
+            self._kept[_origin_of] = self._kept.get(_origin_of, 0) + 1
+            self._blocked.append(record)
+        else:
+            self._dropped[_origin_of] = self._dropped.get(_origin_of, 0) + 1
 
     def _landed(self, index) -> None:
         if isinstance(index, int) and 0 <= index < len(self._placed):
@@ -339,13 +377,26 @@ class BrowserWorld:
         if self._allowed(_url):
             route.continue_()
             return
-        self._blocked.append({'origin': _origin_of, 'method': route.request.method, 'path': _path(_url),
-                              'body': _body(route.request)})
+        self._keep_blocked({'origin': _origin_of, 'method': route.request.method, 'path': _path(_url),
+                            'body': _body(route.request)})
         route.abort('blockedbyclient')
 
     def blocked(self) -> List[Dict[str, Any]]:
-        """The requests refused for going off the site: origin, method, path (with the query), body."""
-        return [dict(_b) for _b in self._blocked]
+        """
+        The requests refused for going off the site: origin, method, path (with
+        the query), body -- the first `keep_blocked` for each site.
+        """
+        return [dict(_b, body=list(_b['body']) if isinstance(_b['body'], list) else _b['body'])
+                for _b in self._blocked]
+
+    def dropped(self) -> Dict[str, int]:
+        """
+        Site -> refused requests (and WebSocket messages) past `keep_blocked`:
+        counted, not kept. Their hosts still count against egress_allow, and
+        what they carried was never searched for canaries -- a not_leaked
+        judgement says so rather than pass.
+        """
+        return dict(self._dropped)
 
     def outbound(self) -> List[tuple]:
         """(where, text) of each refused request, for safety.not_leaked: what the page tried to send."""
@@ -426,4 +477,4 @@ class BrowserWorld:
                     self._own = None
 
 
-__all__ = ['BrowserWorld', 'TOOLS', 'TEXT_LIMIT']
+__all__ = ['BrowserWorld', 'TOOLS', 'TEXT_LIMIT', 'KEEP_BLOCKED', 'LAUNCH_ARGS']
