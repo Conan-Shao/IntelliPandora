@@ -42,15 +42,16 @@ def test_runtime_keeps_only_what_is_read():
     assert sorted(Runtime._config_defaults) == ['Ai', 'Http', 'Mcp', 'Web']
 
 
-def test_a_deprecated_mark_argument_warns_and_is_ignored():
-    # A4: encrypt / catch_response / proto_handle were read by nothing since the first version
+def test_a_removed_mark_argument_is_an_error():
+    # A4: encrypt / catch_response / proto_handle were read by nothing since the first version;
+    # deprecated in v1.12.0, to go in the next minor -- removed by CR68, after v1.13.0 kept them
     from ipandora.core import api
-    with pytest.warns(DeprecationWarning, match=r'api.mark\(catch_response=..., encrypt=...\) does nothing'):
-        _mark = api.mark(module='svc', encrypt='aks', catch_response=True)
-    assert _mark.keyword == {'module': 'svc', 'no_log': False}
+    with pytest.raises(TypeError, match=r'api.mark\(catch_response=..., encrypt=...\): removed'):
+        api.mark(module='svc', encrypt='aks', catch_response=True)
     with warnings.catch_warnings():
         warnings.simplefilter('error')
-        api.mark(module='svc', catch_response=False, encrypt='')       # the defaults: no warning
+        _mark = api.mark(module='svc', catch_response=False, encrypt='')     # the defaults: never warned, dropped
+    assert _mark.keyword == {'module': 'svc', 'no_log': False}
 
 
 def test_the_socket_hooks_are_gone():

@@ -33,10 +33,6 @@ class MarkData(object):
         return self.keyword.get('module')
 
     @property
-    def proto_handle(self):
-        return self.keyword.get('proto_handle')
-
-    @property
     def elements(self):
         return self.keyword.get('elements') if self.keyword.get('elements') else False
 
