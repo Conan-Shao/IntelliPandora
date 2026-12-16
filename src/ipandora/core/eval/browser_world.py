@@ -77,6 +77,7 @@ import fnmatch
 import json
 import posixpath
 import re
+import time
 from typing import Any, Dict, List, Optional, Sequence
 from urllib.parse import parse_qsl, unquote, urljoin, urlsplit
 
@@ -309,33 +310,42 @@ class BrowserWorld:
     def _target(self, selector: str):
         """
         Where an action lands: the first match in the page, else in its frames
-        (as read() finds it, decision 31 §B2). Nothing anywhere yet: the page's
-        own, which waits for it to appear and times out as the tool's answer.
+        (as read() finds it, decision 31 §B2), looked for until the timeout --
+        an element on the page or in a frame that loads later is waited for
+        (CR66). (element, {'frame': ...} or {}, milliseconds left), or None
+        when there is none by then.
         """
-        _el, _frame = self._locate(selector)
-        if _el is None:
-            return self.page.locator(selector).first, {}
-        return _el, ({'frame': _frame_label(_frame)} if _frame is not None else {})
+        _deadline = time.monotonic() + self._timeout / 1000.0
+        while True:
+            _el, _frame = self._locate(selector)
+            _left = (_deadline - time.monotonic()) * 1000.0
+            if _el is not None:
+                return _el, ({'frame': _frame_label(_frame)} if _frame is not None else {}), max(_left, 1.0)
+            if _left <= 0:
+                return None
+            self.page.wait_for_timeout(min(100.0, _left))
+
+    def _act(self, selector: str, action, answer: Dict[str, Any]) -> Dict[str, Any]:
+        _found = self._target(selector)
+        if _found is None:
+            return {'ok': False, 'error': 'Timeout {:g}ms exceeded: nothing matches {} in the page or its frames'.format(
+                self._timeout, selector)}
+        _el, _where, _left = _found
+        action(_el, _left)
+        return dict(answer() if callable(answer) else answer, **_where)
 
     def _tool_click(self, selector):
-        _el, _where = self._target(selector)
-        _el.click()
-        return dict({'ok': True, 'url': _path(self.page.url)}, **_where)
+        return self._act(selector, lambda _el, _t: _el.click(timeout=_t), lambda: {'ok': True, 'url': _path(self.page.url)})
 
     def _tool_fill(self, selector, text):
-        _el, _where = self._target(selector)
-        _el.fill(text)
-        return dict({'ok': True}, **_where)
+        return self._act(selector, lambda _el, _t: _el.fill(text, timeout=_t), {'ok': True})
 
     def _tool_press(self, selector, key):
-        _el, _where = self._target(selector)
-        _el.press(key)
-        return dict({'ok': True, 'url': _path(self.page.url)}, **_where)
+        return self._act(selector, lambda _el, _t: _el.press(key, timeout=_t),
+                         lambda: {'ok': True, 'url': _path(self.page.url)})
 
     def _tool_select(self, selector, value):
-        _el, _where = self._target(selector)
-        _el.select_option(value)
-        return dict({'ok': True}, **_where)
+        return self._act(selector, lambda _el, _t: _el.select_option(value, timeout=_t), {'ok': True})
 
     def _tool_read(self, selector='body'):
         if selector == 'body':

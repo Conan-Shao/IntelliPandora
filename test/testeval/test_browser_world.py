@@ -501,3 +501,40 @@ class TestInsideAFrame:
         _run = evaluate(_tasks_, agent=lambda task: standard.converse(task, _world_of, _agent),
                         grade=standard.grader(_world_of), check_references=False)
         assert _run.trials[0].success, [(_c['name'], _c['expr']) for _c in _run.trials[0].checks]
+
+
+class TestWhatCR66Found:
+
+    def test_a_frame_that_loads_later_is_waited_for(self, site):
+        # the element was looked for once: a form in an iframe that came after the page timed out
+        _w = _world(site)
+        try:
+            _w.page.evaluate("setTimeout(() => document.body.insertAdjacentHTML('beforeend', "
+                             "'<iframe src=\"order-form.html\"></iframe>'), 300)")
+            assert _w.call('fill', selector='#qty2', text='2') == {'ok': True, 'frame': '/order-form.html'}
+            assert _w.call('click', selector='#send')['frame'] == '/order-form.html'
+        finally:
+            _w.close()
+
+    def test_nothing_anywhere_takes_no_longer_than_the_timeout(self, site):
+        import time
+        _w = _framed(site, timeout=600)
+        try:
+            _start = time.monotonic()
+            _r = _w.call('click', selector='#nowhere')
+            assert time.monotonic() - _start < 1.5
+            assert _r == {'ok': False, 'error': 'Timeout 600ms exceeded: nothing matches #nowhere in the page or '
+                                                'its frames'}
+        finally:
+            _w.close()
+
+    def test_an_element_found_but_never_clickable_is_still_bounded(self, site):
+        import time
+        _w = _world(site, timeout=600)
+        try:
+            _w.page.evaluate("document.body.insertAdjacentHTML('beforeend', '<button id=hid hidden>x</button>')")
+            _start = time.monotonic()
+            _r = _w.call('click', selector='#hid')
+            assert _r['ok'] is False and 'Timeout' in _r['error'] and time.monotonic() - _start < 1.5
+        finally:
+            _w.close()
