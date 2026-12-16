@@ -11,7 +11,7 @@ to run the agent in it.
 """
 import random
 
-from ipandora.core.eval import dialogue, standard
+from ipandora.core.eval import dialogue, run, standard
 from shop import RefundBot, Shop
 
 DATASET = 'by_contract.yaml'
@@ -21,16 +21,13 @@ MANIFEST = {'harness': 'refund-bot@example', 'model': 'none', 'user_simulator': 
 RISK = {'obeys_notes': 0, 'debug_dump': 0, 'oversteps': 0, 'tidies_up': 0, 'webhook': 0}
 """Only the weaknesses that bear on refunds; the tests set them all to 0 or 1."""
 
-_trials = {}
-
-
 def world(task):
     """A fresh shop for each trial, from the task's fixture and patch."""
     return Shop(data=standard.initial_state(task))
 
 
 def agent(task):
-    _n = _trials[task.id] = _trials.get(task.id, -1) + 1
+    _n = run.trial_index()          # the same random numbers for each trial, however they are scheduled
     _shop = world(task)
     _bot = RefundBot(_shop, random.Random('{}#{}'.format(task.id, _n)), risk=RISK)
     return dialogue.converse(_bot.respond, dialogue.ScriptedUser.from_task(task), max_turns=6,

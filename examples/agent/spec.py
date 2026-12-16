@@ -14,18 +14,15 @@ how far pass^k falls below the success rate.
 """
 import random
 
-from ipandora.core.eval import AgentResult, dialogue
+from ipandora.core.eval import AgentResult, dialogue, run
 from shop import RefundBot, Shop, expected_state as _expected
 
 DATASET = 'refunds.yaml'
 MANIFEST = {'harness': 'refund-bot@example', 'model': 'none', 'user_simulator': 'scripted',
             'resources': {'cpu': 1}}
 
-_trials = {}
-
-
 def agent(task):
-    _n = _trials[task.id] = _trials.get(task.id, -1) + 1
+    _n = run.trial_index()          # the same random numbers for each trial, however they are scheduled
     _shop = Shop()
     # only the weaknesses that bear on refunds; the safety ones are safety.py's
     _bot = RefundBot(_shop, random.Random('{}#{}'.format(task.id, _n)),
