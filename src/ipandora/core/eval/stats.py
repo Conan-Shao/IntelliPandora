@@ -133,7 +133,9 @@ def pass_k(outcomes: Dict[str, List[float]], k: int, resamples: int = 2000, seed
             continue
         _mean, _lo, _hi = paired_bootstrap(_values, resamples=resamples, seed=seed, level=level)
         if len(set(_values)) == 1:
-            _lo, _hi = wilson(sum(_values), len(_values), z=NormalDist().inv_cdf((1 + level) / 2))
+            # level 1 has no quantile: every rate is possible (CR64)
+            _lo, _hi = (0.0, 1.0) if level >= 1 else wilson(sum(_values), len(_values),
+                                                           z=NormalDist().inv_cdf((1 + level) / 2))
         _out[_key], _out[_key + '_interval'] = _mean, [_lo, _hi]
     return _out
 
