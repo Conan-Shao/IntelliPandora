@@ -122,7 +122,7 @@ class _W:
     def snapshot(self):
         return self.data
 
-    def call(self, name, **args):
+    def call(self, name, /, **args):
         return {}
 
 

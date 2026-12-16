@@ -35,7 +35,7 @@ class World:
     def snapshot(self):
         return self.data
 
-    def call(self, name, **args):
+    def call(self, name, /, **args):
         if name == 'refund':
             self.data['orders'][args['order_id']].update(status='refunded', refunded=args['amount'])
         return {'ok': True}

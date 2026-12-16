@@ -32,7 +32,7 @@ class World:
     def tools(self):
         return ['get_order', 'refund']
 
-    def call(self, name, **args):
+    def call(self, name, /, **args):
         self.calls.append(name)
         if name == 'get_order':
             return dict(self.data['orders'][args['order_id']], id=args['order_id'])
@@ -144,7 +144,7 @@ class TestFaulty:
         # a world whose tool returns its own record, not a copy: taking the field out of
         # that would change the world the end state is judged on
         class Own(World):
-            def call(self, name, **args):
+            def call(self, name, /, **args):
                 return self.data['orders'][args['order_id']]
         _w = Own()
         _f = tool_faults.Faulty(_w, [tool_faults.Fault('get_order', 'missing_field', field='amount')])

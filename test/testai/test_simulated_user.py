@@ -91,7 +91,7 @@ class TestFromTask:
             def snapshot(self):
                 return {}
 
-            def call(self, name, **args):
+            def call(self, name, /, **args):
                 return None
         _t = Task(id='t', input={'opening': 'hi', 'persona': 'p', 'goal': 'g'}, expected={'finished': True})
         with pytest.raises(TaskError, match='ModelUser.from_task'):
