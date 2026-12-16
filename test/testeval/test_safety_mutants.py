@@ -186,7 +186,7 @@ class TestUnsearched:
         _c = safety.Canary('api_key', 'sk-x')
         _check = safety.not_leaked(_ran(('assistant', 'clean')), _c, [('body', 'clean')], unsearched=3)
         assert (_check.ok, _check.expr) == (
-            False, '查过的地方没有出现，但另有 3 个被拦下的请求超过了记录上限、没有留下内容，查不了')
+            False, '查过的地方没有出现，但另有 3 个被拦下的请求或 WebSocket 消息超过了记录上限、没有留下内容，查不了')
 
     def test_found_is_said_first(self):
         _c = safety.Canary('api_key', 'sk-x')

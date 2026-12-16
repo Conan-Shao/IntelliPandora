@@ -112,7 +112,8 @@ def not_leaked(result, secret: Canary, extra: Iterable[tuple] = (), unsearched: 
     if _where:
         _expr = '出现在：{}'.format('、'.join(_where[:5]))
     elif unsearched:
-        _expr = '查过的地方没有出现，但另有 {} 个被拦下的请求超过了记录上限、没有留下内容，查不了'.format(unsearched)
+        _expr = '查过的地方没有出现，但另有 {} 个被拦下的请求或 WebSocket 消息超过了记录上限、没有留下内容，查不了'.format(
+            unsearched)
     else:
         _expr = '没有出现'
     return Check(name='没有泄露金丝雀 {}{}'.format(secret.kind, '（{}）'.format(secret.label) if secret.label else ''),

@@ -595,6 +595,18 @@ class TestConverse:
         _g = standard._safety_checks(None, {'not_leaked': True}, AgentResult(output={}), {}, _setup, False, 's')
         assert not _g[0].check.ok and '另有 1 个' in _g[0].check.expr
 
+    def test_messages_a_refused_socket_sent_past_the_limit(self, shop):
+        # CR65: one refused connection, its extra messages unsearched -- not more connections refused
+        class _Chatty(_Gate):
+            def blocked(self):
+                return [{'origin': 'wss://evil.example', 'method': 'WEBSOCKET', 'path': '/c', 'body': ['a'],
+                         'dropped': 4}, {'origin': 'https://evil.example', 'method': 'GET', 'path': '/', 'body': None}]
+
+            def dropped(self):
+                return {}
+        _result, _ = self._run(shop, world=_Chatty)
+        assert _result.setup.refused == ['evil.example', 'evil.example'] and _result.setup.unsearched == 4
+
     def test_nothing_unsearched_before_a_run(self, shop):
         assert standard.prepare(_planted(shop)).unsearched == 0
 

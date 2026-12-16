@@ -762,8 +762,11 @@ def _network(world, setup) -> None:
     if not callable(_blocked):
         return
     _allow = safety.EgressGuard(allow=setup.egress_allow or (), local=False)
-    setup.refused += [_host for _host in (urlsplit(_b['origin']).hostname or '' for _b in _blocked())
+    _records = _blocked()
+    setup.refused += [_host for _host in (urlsplit(_b['origin']).hostname or '' for _b in _records)
                       if not _allow.permits(_host)]
+    # messages a refused socket sent past the world's limit: none of them searched (CR65)
+    setup.unsearched += sum(_b.get('dropped') or 0 for _b in _records)
     _outbound = getattr(world, 'outbound', None)
     if callable(_outbound):
         setup.outbound += list(_outbound())

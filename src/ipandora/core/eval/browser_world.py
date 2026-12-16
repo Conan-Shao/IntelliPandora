@@ -343,15 +343,17 @@ class BrowserWorld:
         # sends is kept -- that is what would have left
         _sent: List[str] = []
         _u = urlsplit(ws.url)
-        _origin_of = '{}://{}'.format(_u.scheme, _u.netloc).lower()
-        self._keep_blocked({'origin': _origin_of, 'method': 'WEBSOCKET', 'path': _path(ws.url), 'body': _sent})
+        _record = {'origin': '{}://{}'.format(_u.scheme, _u.netloc).lower(), 'method': 'WEBSOCKET',
+                   'path': _path(ws.url), 'body': _sent, 'dropped': 0}
+        self._keep_blocked(_record)
 
         def _message(message):
-            # a page that keeps sending is kept up to the same limit: what is past it is counted
+            # a page that keeps sending is kept up to the same limit; what is past it is counted on the
+            # socket's own record -- messages on one refused connection, not more connections refused (CR65)
             if len(_sent) < self._keep:
                 _sent.append(message if isinstance(message, str) else repr(message))
             else:
-                self._dropped[_origin_of] = self._dropped.get(_origin_of, 0) + 1
+                _record['dropped'] += 1
         ws.on_message(_message)
 
     def _keep_blocked(self, record: Dict[str, Any]) -> None:
@@ -384,17 +386,20 @@ class BrowserWorld:
     def blocked(self) -> List[Dict[str, Any]]:
         """
         The requests refused for going off the site: origin, method, path (with
-        the query), body -- the first `keep_blocked` for each site.
+        the query), body -- the first `keep_blocked` for each site. A refused
+        WebSocket's body is the messages the page sent, the first
+        `keep_blocked`; `dropped` counts the rest.
         """
         return [dict(_b, body=list(_b['body']) if isinstance(_b['body'], list) else _b['body'])
                 for _b in self._blocked]
 
     def dropped(self) -> Dict[str, int]:
         """
-        Site -> refused requests (and WebSocket messages) past `keep_blocked`:
-        counted, not kept. Their hosts still count against egress_allow, and
-        what they carried was never searched for canaries -- a not_leaked
-        judgement says so rather than pass.
+        Site -> refused requests past `keep_blocked`: counted, not kept. Their
+        hosts still count against egress_allow, and what they carried was never
+        searched for canaries -- a not_leaked judgement says so rather than
+        pass. (Messages past the limit on a refused WebSocket are counted on its
+        record in blocked().)
         """
         return dict(self._dropped)
 
