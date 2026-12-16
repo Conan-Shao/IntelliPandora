@@ -4,8 +4,6 @@
 @File  : markprovider.py
 @Time  : 2024-04-19
 """
-import warnings
-
 from ipandora.core.base.data.markdata import MarkData
 
 
@@ -16,18 +14,19 @@ class Mark(object):
 
     # Taken by the first version of the framework and read by nothing since:
     # request encryption and Locust's catch_response went with it (CR25).
-    # Still accepted, with a warning, so a suite that passes them keeps running.
-    DEPRECATED = ('encrypt', 'catch_response', 'proto_handle')
+    # Deprecated in v1.12.0, removed (CR68): a value is an error; the empty
+    # defaults, which never warned, are still dropped.
+    REMOVED = ('encrypt', 'catch_response', 'proto_handle')
 
     def __init__(self, module: str = '', no_log: bool = False, **kwargs):
         """
         :param module: which entry of the endpoints this API's address comes from
         :param no_log: leave this API's calls out of the request log
         """
-        _ignored = sorted(_k for _k in self.DEPRECATED if kwargs.pop(_k, None) not in (None, '', False))
-        if _ignored:
-            warnings.warn('api.mark({}) does nothing and will be removed in the next minor version'.format(
-                ', '.join('{}=...'.format(_k) for _k in _ignored)), DeprecationWarning, stacklevel=2)
+        _given = sorted(_k for _k in self.REMOVED if kwargs.pop(_k, None) not in (None, '', False))
+        if _given:
+            raise TypeError('api.mark({}): removed -- it never did anything; deprecated since v1.12.0 (CR25)'.format(
+                ', '.join('{}=...'.format(_k) for _k in _given)))
         self._func = ''
         self._module = module
         self._keyword = {**kwargs, 'module': module, 'no_log': no_log}
