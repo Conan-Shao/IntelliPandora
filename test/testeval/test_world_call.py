@@ -15,9 +15,10 @@ import warnings
 import pytest
 
 from ipandora.core.eval import dialogue, standard
-from ipandora.core.eval.dataset import Task
+from ipandora.core.eval.dataset import Dataset, Task
+from ipandora.core.eval.run import TASK, evaluate
 from ipandora.core.eval.standard import WorldCallWarning
-from ipandora.core.eval.trial import AgentResult
+from ipandora.core.eval.trial import NO_VERDICT, AgentResult, TaskError
 
 
 class _Clashing:
@@ -179,10 +180,64 @@ class TestWarned:
             return _made[-1]
         with warnings.catch_warnings():
             warnings.simplefilter('error', WorldCallWarning)
-            with pytest.raises(WorldCallWarning):
+            with pytest.raises(TaskError) as _raised:
                 _converse(_world)
+        assert isinstance(_raised.value.__cause__, WorldCallWarning)
+        assert str(_raised.value).startswith('_Clashing.call(name, **...)')
         assert _made[0].closed
 
+    def test_made_an_error_it_is_the_tasks_not_retried(self):
+        # CR67: as an error it was any exception from the agent -- infrastructure, retried
+        def _agent(task):
+            return standard.converse(task, _Clashing, lambda w: (lambda m: dialogue.Reply('好', done=True)))
+        _ds = Dataset(name='d', version='1', tasks=[Task(id='t', input={'opening': 'hi'}, expected={'state': {}})])
+        with warnings.catch_warnings():
+            warnings.simplefilter('error', WorldCallWarning)
+            _run = evaluate(_ds, _agent, standard.grade, trials=1, infra_retries=2, check_references=False)
+        [_trial] = _run.trials
+        assert (_trial.status, _trial.category, _trial.infra_errors) == (NO_VERDICT, TASK, [])
+        assert _trial.error.startswith("the task cannot be run: _Clashing.call(name, **...)")
+
+    def test_made_an_error_on_the_references_replay_it_is_the_tasks(self):
+        _t = Task(id='t', expected={'called': ['refund']})
+        with warnings.catch_warnings():
+            warnings.simplefilter('error', WorldCallWarning)
+            with pytest.raises(TaskError):
+                standard.grade(_t, AgentResult(output=[['refund', {}]], is_reference=True), world=_Clashing)
+
+    def test_a_world_from_code_without_a_module_name(self):
+        # CR67: exec() into a bare dict leaves no __name__; looking it up raised KeyError and failed the trial
+        _globals = {}
+        exec(compile('class Bare:\n'
+                     '    def call(self, name, **args):\n'
+                     '        return {}\n', 'bare.py', 'exec'), _globals)
+        with warnings.catch_warnings(record=True) as _seen:
+            warnings.simplefilter('always')
+            warnings.filterwarnings('ignore', category=WorldCallWarning, module='bare')
+            standard._check_call(_globals['Bare']())
+        [_w] = [_w for _w in _seen if issubclass(_w.category, WorldCallWarning)]
+        assert (_w.filename, _w.lineno) == ('bare.py', 2)
+        # the module warnings.warn() would give it, not one made from the file name
+        with warnings.catch_warnings(record=True) as _seen:
+            warnings.simplefilter('always')
+            warnings.filterwarnings('ignore', category=WorldCallWarning, module='<string>')
+            standard._check_call(_globals['Bare']())
+        assert [_w for _w in _seen if issubclass(_w.category, WorldCallWarning)] == []
+
+    def test_code_without_globals_is_warned_about_where_it_is_checked(self):
+        class _Coded:
+            __code__ = _dispatch.__code__
+
+            def __call__(self, name, **args):
+                return {}
+
+        class _World(_Clashing):
+            call = _Coded()
+        with warnings.catch_warnings(record=True) as _seen:
+            warnings.simplefilter('always')
+            standard._check_call(_World())
+        [_w] = [_w for _w in _seen if issubclass(_w.category, WorldCallWarning)]
+        assert _w.filename == standard.__file__
 
 class TestNotWarned:
 

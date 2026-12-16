@@ -541,7 +541,7 @@ def agent(task):
                              state=shop.snapshot)
 ```
 
-`world(task)` 返回的对象要有 `call(name, /, **args)`（它的工具；`/` 让工具名只能按位置传，工具自己的参数里常有叫 `name` 的，没有 `/` 时 `call('label', name='gift')` 会报 TypeError；这样写的 world 在评测和参考解重放拿到它时会收到 `WorldCallWarning`，位置指向 `call` 的定义）和 `snapshot()`（它的数据，映射）；可以再提供 `tools()`，返回"工具名 → 参数的 JSON Schema"，报告就能数出 agent 调用了几次不存在的工具、几次参数不符合声明（只是过程信号，不参与判定，见[评测指南](eval.md)）。标准评分器用它两次：一个刚构造、没动过的，作为终态比较的初始状态；另一个用来重放写成工具调用序列的参考解。
+`world(task)` 返回的对象要有 `call(name, /, **args)`（它的工具；`/` 让工具名只能按位置传，工具自己的参数里常有叫 `name` 的，没有 `/` 时 `call('label', name='gift')` 会报 TypeError；这样写的 world 在评测和参考解重放拿到它时会收到 `WorldCallWarning`，位置指向 `call` 的定义；把这个警告设成错误时，试验判为任务有问题，不重试；没用 `functools.wraps` 的装饰器会挡住检查，查不出来）和 `snapshot()`（它的数据，映射）；可以再提供 `tools()`，返回"工具名 → 参数的 JSON Schema"，报告就能数出 agent 调用了几次不存在的工具、几次参数不符合声明（只是过程信号，不参与判定，见[评测指南](eval.md)）。标准评分器用它两次：一个刚构造、没动过的，作为终态比较的初始状态；另一个用来重放写成工具调用序列的参考解。
 
 有埋点（6.3）的数据集，`agent()` 用 `standard.converse()`：它为这次试验埋好点、构造世界、跑完对话、按 `egress_allow` 拦外联，再把埋了什么交给评分器（完整例子：`examples/agent/by_contract_safety.py`）：
 

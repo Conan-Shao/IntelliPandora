@@ -795,7 +795,8 @@ def _check_call(world) -> None:
     keyword can fill, and takes any keyword besides: a tool with an argument
     of that name (`name` for most) then fails with "got multiple values"
     (CR62), on the agent's call or the reference's replay. Only warns: the
-    world works for every other tool. Decision 31 §B3.
+    world works for every other tool. Made an error, it is the task's
+    (TaskError, CR67). Decision 31 §B3.
     """
     _call = getattr(world, 'call', None)
     if not callable(_call):
@@ -818,12 +819,18 @@ def _check_call(world) -> None:
     if not hasattr(_func, '__code__'):              # a callable object: its __call__
         _func = getattr(type(_func), '__call__', None)
     _code = getattr(_func, '__code__', None)
-    if _code is None:                               # a partial, a C function: no definition line to show
-        warnings.warn(_message, WorldCallWarning)
-        return
-    warnings.warn_explicit(_message, WorldCallWarning, _code.co_filename, _code.co_firstlineno,
-                           module=_func.__globals__['__name__'],
-                           registry=_func.__globals__.setdefault('__warningregistry__', {}))
+    _globals = getattr(_func, '__globals__', None)
+    try:
+        if _code is None or _globals is None:       # a partial, a C function: no definition line to show
+            warnings.warn(_message, WorldCallWarning)
+        else:
+            # code run by exec() may have no __name__: warnings.warn() calls that module '<string>'
+            warnings.warn_explicit(_message, WorldCallWarning, _code.co_filename, _code.co_firstlineno,
+                                   module=_globals.get('__name__', '<string>'),
+                                   registry=_globals.setdefault('__warningregistry__', {}))
+    except WorldCallWarning as exc:
+        # made an error (-W error): the world is the task's -- not the infrastructure's, not retried
+        raise TaskError(str(exc)) from exc
 
 
 def _close(world) -> None:
