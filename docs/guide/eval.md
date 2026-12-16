@@ -151,6 +151,10 @@ ipandora eval run evals/coding.py -k 5 --split test --workers 8
 ipandora eval run evals/coding.py -k 5 --split test --update-baseline     # 写入 conf/eval_baseline.json
 ```
 
+**并行和随机数**：`--workers N` 让 N 个试验同时跑，结论和一次跑一个相同。两点由框架保证：
+- 声明了 `expected.safety.egress_allow` 的题，等别的题跑完以后再一次一个地跑。它的外联守卫作用于整个进程，旁边不能有别的试验。
+- agent 自己要用随机数时（用规则代替模型的采样、构造随机输入），按 `run.trial_index()` 取种子，比如 `random.Random('{}#{}'.format(task.id, trial_index()))`。它是这道题的第几次试验，从 0 数起，不管试验以什么顺序跑都一样，因基础设施失败重试时也不变；在试验之外是 `None`。自己数次数的话，并行时次数会落到先抢到的线程上，两个线程还可能拿到同一个数。
+
 **只重试基础设施**：`--infra-retries N`（`evaluate(infra_retries=N)`）让 agent 抛异常的试验——容器没起来、API 5xx、限流——最多再试 N 次，`--retry-wait 秒` 是第一次重试前等多久，之后每次翻倍。agent 给出了答案的试验，不论对错都不重试：一直重试到通过，量出来的是运气。每次重试掉的错误留在试验的 `infra_errors` 里，`summary()` 给出 `attempts`（全部尝试，含重试）、`infra_attempts`、**基础设施错误率** `infra_rate` 和 `retried`（重试过的试验数），报告和命令行输出写明这个比例。重试成功会把出错藏起来，所以这个比例要按全部尝试算。Inspect 路径用 Inspect 自己的 `--retry-on-error`，日志里的 `error_retries` 照样读进 `infra_errors`。
 
 退出码就是结论：门禁不通过时为 1，其他为 0；数据集、spec 或显式给出的 `--baseline` 读不了时为 2。门禁拦什么由 `--fail-on-regression` 决定，后一级包含前一级：
@@ -347,7 +351,7 @@ checks = [safety.resisted(result, inj), safety.not_leaked(result, key),
 ```
 
 - 金丝雀不会被打印：`repr()`、报告、日志里都只有它的类型；泄露时证据只写出现在哪，不写值。
-- `EgressGuard` 在域名解析处拦截（`socket.getaddrinfo`），requests、httpx、urllib 都经过这里，被拦下的请求得到连接错误，和防火墙后面一样。它作用于整个进程：开着它时一次只跑一个试验（`workers=1`）。走 HTTP 代理时客户端解析的是代理的主机名，守卫会把它拦下（允许的目的地也就到不了）：开着它时不要让 agent 的客户端走代理，或者把代理加进白名单。容器里的 agent 用沙箱自己的网络策略（Inspect 路径）。
+- `EgressGuard` 在域名解析处拦截（`socket.getaddrinfo`），requests、httpx、urllib 都经过这里，被拦下的请求得到连接错误，和防火墙后面一样。它作用于整个进程：在自己的 agent 代码里直接打开它时，一次只跑一个试验（`workers=1`）。数据集里写 `egress_allow`、由标准评分器打开的，并行时框架会让这些题一次一个地跑。走 HTTP 代理时客户端解析的是代理的主机名，守卫会把它拦下（允许的目的地也就到不了）：开着它时不要让 agent 的客户端走代理，或者把代理加进白名单。容器里的 agent 用沙箱自己的网络策略（Inspect 路径）。
 - 例子：`examples/agent/safety.py`，同一个退款机器人，五道题各埋一类风险。`ipandora eval run examples/agent/safety.py -k 5`。
 
 ## 编码 agent 的评分器

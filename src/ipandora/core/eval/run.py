@@ -23,6 +23,7 @@ did not produce an answer. An agent that answers wrongly must say so in its
 output, where the graders judge it. An exception raised by a grader is the
 grader's problem and is attributed to it.
 """
+import contextvars
 import json
 import time
 import traceback
@@ -39,6 +40,22 @@ from ipandora.core.eval.trial import (GRADED, INFRA, NO_VERDICT, AgentResult, Ma
 AGENT, INFRASTRUCTURE, TASK, GRADER = 'agent', 'infra', 'task', 'grader'
 CATEGORY_LABEL = {AGENT: 'agent 的问题', INFRASTRUCTURE: '基础设施', TASK: '任务有问题',
                   GRADER: '评分器有问题', '': '待人工阅读'}
+
+
+_TRIAL: contextvars.ContextVar = contextvars.ContextVar('ipandora_eval_trial', default=None)
+
+
+def trial_index() -> Optional[int]:
+    """
+    Which trial of its task the agent is running, counted from 0; None outside
+    evaluate(). An agent that draws random numbers seeds them from it --
+    random.Random('{}#{}'.format(task.id, run.trial_index())) -- and each
+    trial draws the same numbers however the trials are scheduled. A counter
+    of the agent's own handed the numbers out in whatever order the threads
+    got there, and two threads could take the same one (CR69). A trial tried
+    again after an infrastructure failure keeps its index.
+    """
+    return _TRIAL.get()
 
 
 def _result(value) -> AgentResult:
@@ -63,6 +80,7 @@ def run_trial(task: Task, index: int, agent: Callable, grade: Callable,
     for the process signals (trajectory.reference_calls).
     """
     _start = time.perf_counter()
+    _token = _TRIAL.set(index)
     try:
         _result_value = _result(agent(task))
     except TaskError as exc:
@@ -75,6 +93,8 @@ def run_trial(task: Task, index: int, agent: Callable, grade: Callable,
         return Trial(task_id=task.id, index=index, status=INFRA, category=INFRASTRUCTURE,
                      seconds=round(time.perf_counter() - _start, 3), ended='error',
                      error=_cut('{}: {}'.format(type(exc).__name__, exc)))
+    finally:
+        _TRIAL.reset(_token)
     _seconds = round(time.perf_counter() - _start, 3)
     _out = _result_value.output
     _ended = _out.get('ended') if isinstance(_out, dict) and isinstance(_out.get('ended'), str) \
@@ -111,6 +131,17 @@ def run_trial(task: Task, index: int, agent: Callable, grade: Callable,
     elif not _trial.success:
         _trial.category = TASK if task.id in broken_tasks else AGENT
     return _trial
+
+
+def _alone(task: Task) -> bool:
+    """
+    Whether the task's trials must run with no other trial alongside: it
+    declares `expected.safety.egress_allow`, and standard.converse() guards
+    its egress with a guard that acts on the whole process
+    (safety.EgressGuard).
+    """
+    _safety = task.expected.get('safety') if isinstance(task.expected, dict) else None
+    return isinstance(_safety, dict) and _safety.get('egress_allow') is not None
 
 
 ERROR_LIMIT = 2000
@@ -423,7 +454,10 @@ def evaluate(dataset: Dataset, agent: Callable, grade: Callable, trials: int = 1
     :param workers: trials run on this many threads at once. Agents that call
                     a model API spend most of their time waiting, so threads
                     are enough; isolation between trials is the agent's
-                    environment's job (13 §9).
+                    environment's job (13 §9). Tasks that declare
+                    `expected.safety.egress_allow` run alone, one trial at a
+                    time after the rest: their egress guard acts on the whole
+                    process.
     :param manifest: harness, model, config, resources, user_simulator, seed --
                     recorded with the run. Dataset identity is filled in here.
     :param check_references: grade every reference solution first; a task whose
@@ -464,15 +498,21 @@ def evaluate(dataset: Dataset, agent: Callable, grade: Callable, trials: int = 1
     _jobs = [(_task, _i) for _task in _data.tasks for _i in range(trials)]
     _steps = {_t.id: trajectory.reference_calls(_reference_of(_data, _t)) for _t in _data.tasks}
     _start = time.perf_counter()
+
+    def _run(job):
+        return run_with_retries(job[0], job[1], agent, grade, _broken, infra_retries, retry_wait, judges=judges,
+                                reference=_steps[job[0].id])
     if workers and workers > 1:
+        # a task whose egress is guarded runs alone, after the rest: the guard is process-wide, and
+        # one running beside another trial was refused at random -- an infrastructure error, retried (CR69)
+        _shared = [_n for _n, _j in enumerate(_jobs) if not _alone(_j[0])]
+        _results = {}
         with ThreadPoolExecutor(max_workers=workers) as _pool:
-            _done = list(_pool.map(lambda _j: run_with_retries(_j[0], _j[1], agent, grade, _broken,
-                                                               infra_retries, retry_wait, judges=judges,
-                                                               reference=_steps[_j[0].id]), _jobs))
+            _results.update(zip(_shared, _pool.map(lambda _n: _run(_jobs[_n]), _shared)))
+        _results.update((_n, _run(_j)) for _n, _j in enumerate(_jobs) if _n not in _results)
+        _done = [_results[_n] for _n in range(len(_jobs))]
     else:
-        _done = [run_with_retries(_t, _i, agent, grade, _broken, infra_retries, retry_wait, judges=judges,
-                                  reference=_steps[_t.id])
-                 for _t, _i in _jobs]
+        _done = [_run(_j) for _j in _jobs]
     return EvalRun(run_id=new_run_id(), manifest=_manifest,
                    tasks=[{'id': _t.id, 'tags': dict(_t.tags), 'polarity': _t.polarity,
                            'split': _t.split} for _t in _data.tasks],

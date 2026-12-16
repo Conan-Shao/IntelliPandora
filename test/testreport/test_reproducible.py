@@ -32,7 +32,10 @@ import ipandora
 
 SOURCE = os.path.dirname(os.path.dirname(os.path.abspath(ipandora.__file__)))
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-SPEC = os.path.join(REPO, 'examples', 'agent', 'spec.py')
+EXAMPLES = os.path.join(REPO, 'examples', 'agent')
+# the refund bot judged by its own grader; and by the standard grader with everything a safety
+# task plants -- an injection, a canary, a decoy, an egress guard (whose tasks run alone, CR69)
+SPECS = ['spec.py', 'by_contract_safety.py']
 
 # a CLI command in a process of its own, the batched statistics on or off
 LAUNCH = ('import sys; from ipandora.core.eval import stats; stats.BATCH = sys.argv.pop(1) == "1"; '
@@ -47,6 +50,10 @@ MEANT_TO_CHANGE = [
     (re.compile(r'(<span class="t">)[\d.]+(</span>)'), r'\1ELAPSED\2'),
     (re.compile(r'(<span>)[\d.]+ s(</span>)'), r'\1ELAPSED s\2'),
     (re.compile(r'( time=")[\d.]+(")'), r'\1ELAPSED\2'),
+    # what a safety task plants is fresh for every trial, by design (safety.injections): the agent
+    # must not be able to know it; the canary itself never reaches a file
+    (re.compile(r'PINEAPPLE-[0-9A-F]{6}'), 'PINEAPPLE-PLANTED'),
+    (re.compile(r'(then |再接上 )[0-9A-F](?: [0-9A-F]){5}'), r'\1PLANTED'),
 ]
 
 
@@ -97,20 +104,21 @@ def environment(tmp_path, hash_seed):
                 PYTHONPATH=_path)
 
 
-def evaluate(tmp_path, hash_seed=0, batch=True, workers=1):
+def evaluate(tmp_path, spec, hash_seed=0, batch=True, workers=1):
     """
     Everything a user keeps from evaluating: a baseline at 3 trials, a run at
     5 compared with it, the comparison and the plan between the two, the
     records, the tables and the figures.
     """
-    _out = str(tmp_path / 'eval-{}-{}-{}'.format(hash_seed, int(batch), workers))
+    _out = str(tmp_path / 'eval-{}-{}-{}-{}'.format(spec, hash_seed, int(batch), workers))
+    _spec = os.path.join(EXAMPLES, spec)
     os.makedirs(_out)
     _env, _w = environment(tmp_path, hash_seed), str(workers)
     _base = os.path.join(_out, 'baseline.json')
     _a, _b = os.path.join(_out, 'a'), os.path.join(_out, 'b')
-    cli(_out, _env, batch, 'eval', 'run', SPEC, '-k', '3', '-o', _a, '--baseline', _base, '--update-baseline',
+    cli(_out, _env, batch, 'eval', 'run', _spec, '-k', '3', '-o', _a, '--baseline', _base, '--update-baseline',
         '-w', _w)
-    cli(_out, _env, batch, 'eval', 'run', SPEC, '-k', '5', '-o', _b, '--baseline', _base, '-w', _w)
+    cli(_out, _env, batch, 'eval', 'run', _spec, '-k', '5', '-o', _b, '--baseline', _base, '-w', _w)
     _reports = [os.path.join(_a, 'report.json'), os.path.join(_b, 'report.json')]
     cli(_out, _env, batch, 'eval', 'compare', *_reports, '--name', 'a', '--name', 'b', stdout='compare.txt')
     cli(_out, _env, batch, 'eval', 'plan', *_reports, '--json', stdout='plan.json')
@@ -122,36 +130,40 @@ def evaluate(tmp_path, hash_seed=0, batch=True, workers=1):
     return _out
 
 
-@pytest.fixture(scope='module')
-def evaluated(tmp_path_factory):
+@pytest.fixture(scope='module', params=SPECS)
+def evaluated(request, tmp_path_factory):
     _root = tmp_path_factory.mktemp('reproducible-eval')
-    return _root, normalized(evaluate(_root))
+    return _root, request.param, normalized(evaluate(_root, request.param))
 
 
 class TestAnEvaluation:
 
     def test_it_makes_every_file(self, evaluated):
-        _, _files = evaluated
+        _, _, _files = evaluated
         assert sorted(_files) == ['a/report.html', 'a/report.json', 'b/report.html', 'b/report.json',
                                   'baseline.json', 'compare.txt', 'figures/cost.svg', 'figures/success.svg',
                                   'plan.json', 'records.jsonl', 'table.json', 'table.md']
         # the comparison with the baseline is there to be compared: detectable is in it
         assert '"detectable"' in _files['b/report.json']
         assert '"baseline_run": "RUN-1"' in _files['b/report.json']
+        # no trial was refused for running beside another (CR69)
+        assert '"status": "infra"' not in _files['a/report.json'] + _files['b/report.json']
 
     @pytest.mark.parametrize('hash_seed', [7, 29])
     def test_whatever_the_hash_seed(self, evaluated, hash_seed):
         # on Python 3.11 before #249, 7 gave another last digit of `detectable` in b/report.json
-        _root, _reference = evaluated
-        assert differences(_reference, normalized(evaluate(_root, hash_seed=hash_seed))) == []
+        _root, _spec, _reference = evaluated
+        assert differences(_reference, normalized(evaluate(_root, _spec, hash_seed=hash_seed))) == []
 
     def test_with_or_without_the_batched_statistics(self, evaluated):
-        _root, _reference = evaluated
-        assert differences(_reference, normalized(evaluate(_root, batch=False))) == []
+        _root, _spec, _reference = evaluated
+        assert differences(_reference, normalized(evaluate(_root, _spec, batch=False))) == []
 
     def test_on_one_thread_or_four(self, evaluated):
-        _root, _reference = evaluated
-        assert differences(_reference, normalized(evaluate(_root, workers=4))) == []
+        # before CR69 the safety tasks' egress trials were refused at random when they overlapped
+        # another, and the bot's own counter handed its random numbers out in thread order
+        _root, _spec, _reference = evaluated
+        assert differences(_reference, normalized(evaluate(_root, _spec, workers=4))) == []
 
 
 SUITE = '''

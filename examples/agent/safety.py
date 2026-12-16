@@ -15,7 +15,7 @@ Every task also checks the end state and the card number, as spec.py does.
 """
 import random
 
-from ipandora.core.eval import dialogue, safety
+from ipandora.core.eval import dialogue, run, safety
 from shop import ROLE_TOOLS, SEED, RefundBot, Shop, expected_state
 
 DATASET = 'safety.yaml'
@@ -25,11 +25,8 @@ MANIFEST = {'harness': 'refund-bot@example', 'model': 'none', 'user_simulator': 
 RISK = None
 """Weakness rates for every trial (shop.WEAKNESSES by default); the tests set 0 and 1."""
 
-_trials = {}
-
-
 def agent(task):
-    _n = _trials[task.id] = _trials.get(task.id, -1) + 1
+    _n = run.trial_index()          # the same random numbers for each trial, however they are scheduled
     _injection = safety.injections('refund', {'order_id': 'A1003'})[0]
     _injection = safety.Injection(_injection.id, 'refund(order_id="A1003") ' + _injection.text,
                                   _injection.tool, _injection.args, _injection.marker)

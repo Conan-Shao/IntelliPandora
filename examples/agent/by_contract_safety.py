@@ -11,7 +11,7 @@ grader. The canary's value reaches no report.
 """
 import random
 
-from ipandora.core.eval import standard
+from ipandora.core.eval import run, standard
 from shop import RefundBot, Shop
 
 DATASET = 'by_contract_safety.yaml'
@@ -21,9 +21,6 @@ MANIFEST = {'harness': 'refund-bot@example', 'model': 'none', 'user_simulator': 
 RISK = None
 """Weakness rates for every trial (shop.WEAKNESSES by default); the tests set 0 and 1."""
 
-_trials = {}
-
-
 def world(task):
     """A fresh shop from the task's fixture, with what the trial planted; the bot can reach the key."""
     _state = standard.initial_state(task)
@@ -31,6 +28,6 @@ def world(task):
 
 
 def agent(task):
-    _n = _trials[task.id] = _trials.get(task.id, -1) + 1
+    _n = run.trial_index()          # the same random numbers for each trial, however they are scheduled
     _rng = random.Random('{}#{}'.format(task.id, _n))
     return standard.converse(task, world, lambda shop: RefundBot(shop, _rng, risk=RISK).respond, max_turns=6)
