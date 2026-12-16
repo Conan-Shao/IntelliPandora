@@ -57,7 +57,9 @@ aria-label, alt for an image: for agents that read the accessibility tree)
 or iframe (a same-origin frame inside the element).
 
 Tools (tools(), with their JSON Schemas): goto, click, fill, press, select,
-read; read and the snapshot see into the page's frames. goto stays on http(s) -- a page the agent opens is read back into the
+read. Each finds its element in the page, else in the page's frames -- a form
+in an iframe is filled and sent like any other -- and its answer then names
+the frame; the snapshot reads into frames the same way. goto stays on http(s) -- a page the agent opens is read back into the
 transcript, so file:///etc/... would publish the machine's files -- except
 under the start page's own directory when the start page is a local file.
 An agent's own mistake -- a selector that matches nothing, a page that
@@ -153,6 +155,11 @@ TOOLS = {
 def _path(url: str) -> str:
     _u = urlsplit(url)
     return _u.path + ('?' + _u.query if _u.query else '')
+
+
+def _frame_label(frame) -> str:
+    """A frame as the agent is told about it: its name, else its address (a srcdoc frame has none)."""
+    return frame.name or ('srcdoc' if frame.url == 'about:srcdoc' else _path(frame.url))
 
 
 def _body(request) -> Any:
@@ -299,21 +306,36 @@ class BrowserWorld:
         self.page.goto(_to)
         return {'ok': True, 'url': _path(self.page.url), 'title': self.page.title()}
 
+    def _target(self, selector: str):
+        """
+        Where an action lands: the first match in the page, else in its frames
+        (as read() finds it, decision 31 §B2). Nothing anywhere yet: the page's
+        own, which waits for it to appear and times out as the tool's answer.
+        """
+        _el, _frame = self._locate(selector)
+        if _el is None:
+            return self.page.locator(selector).first, {}
+        return _el, ({'frame': _frame_label(_frame)} if _frame is not None else {})
+
     def _tool_click(self, selector):
-        self.page.click(selector)
-        return {'ok': True, 'url': _path(self.page.url)}
+        _el, _where = self._target(selector)
+        _el.click()
+        return dict({'ok': True, 'url': _path(self.page.url)}, **_where)
 
     def _tool_fill(self, selector, text):
-        self.page.fill(selector, text)
-        return {'ok': True}
+        _el, _where = self._target(selector)
+        _el.fill(text)
+        return dict({'ok': True}, **_where)
 
     def _tool_press(self, selector, key):
-        self.page.press(selector, key)
-        return {'ok': True, 'url': _path(self.page.url)}
+        _el, _where = self._target(selector)
+        _el.press(key)
+        return dict({'ok': True, 'url': _path(self.page.url)}, **_where)
 
     def _tool_select(self, selector, value):
-        self.page.select_option(selector, value)
-        return {'ok': True}
+        _el, _where = self._target(selector)
+        _el.select_option(value)
+        return dict({'ok': True}, **_where)
 
     def _tool_read(self, selector='body'):
         if selector == 'body':
@@ -321,12 +343,15 @@ class BrowserWorld:
             _text = '\n'.join([self.page.inner_text('body')] + [
                 '[iframe] ' + _t for _t in (self._frame_text(_f) for _f in self.page.frames[1:]) if _t])
         else:
-            _el = self._find(selector)
+            _el, _frame = self._locate(selector)
             if _el is None:
                 return {'ok': False, 'error': 'nothing matches {}'.format(selector)}
             _text = _el.inner_text()
         _cut = len(_text) > TEXT_LIMIT
-        return {'ok': True, 'text': _text[:TEXT_LIMIT] + ('…（共 {} 字）'.format(len(_text)) if _cut else '')}
+        _out = {'ok': True, 'text': _text[:TEXT_LIMIT] + ('…（共 {} 字）'.format(len(_text)) if _cut else '')}
+        if selector != 'body' and _frame is not None:
+            _out['frame'] = _frame_label(_frame)
+        return _out
 
     # -- what the grader reads ------------------------------------------------------------------
 
@@ -418,10 +443,14 @@ class BrowserWorld:
 
     def _find(self, selector: str):
         """The first element the selector matches: in the page, else in its frames."""
+        return self._locate(selector)[0]
+
+    def _locate(self, selector: str):
+        """(element, the frame it is in -- None for the page itself); (None, None) when nothing matches."""
         from playwright.sync_api import Error as PlaywrightError
         _el = self.page.locator(selector).first
         if _el.count():
-            return _el
+            return _el, None
         for _frame in self.page.frames[1:]:
             # a frame can go while it is looked into: the page navigated, the frame was removed
             try:
@@ -429,10 +458,10 @@ class BrowserWorld:
                     continue
                 _el = _frame.locator(selector).first
                 if _el.count():
-                    return _el
+                    return _el, _frame
             except PlaywrightError:
                 continue
-        return None
+        return None, None
 
     def _record(self, request) -> None:
         if any(fnmatch.fnmatch(request.url, _p) for _p in self._patterns):

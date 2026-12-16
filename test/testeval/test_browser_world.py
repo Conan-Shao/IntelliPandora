@@ -54,6 +54,27 @@ LOGIN = '''<!doctype html><html lang="zh"><head><meta charset="utf-8"><title>登
 <p id="who">未登录</p></body></html>'''
 
 
+FRAMED = '''<!doctype html><html lang="zh"><head><meta charset="utf-8"><title>订购</title></head><body>
+<h1>订购</h1><p id="note">主页面</p>
+<iframe src="order-form.html" title="订购表单"></iframe>
+<iframe name="help" srcdoc="<p id=tip>有问题找客服</p>"></iframe>
+</body></html>'''
+
+ORDER_FORM = '''<!doctype html><html lang="zh"><head><meta charset="utf-8"></head><body>
+<p id="note">表单里</p>
+<label>数量 <input id="qty2" value="1"></label>
+<label>颜色 <select id="color2"><option value="red">红</option><option value="blue">蓝</option></select></label>
+<button id="send" onclick="send()">提交</button><p id="sent"></p>
+<script>
+function send() {
+  fetch('/api/orders', {method: 'POST', headers: {'content-type': 'application/json'},
+        body: JSON.stringify({sku: 'A1', qty: +document.getElementById('qty2').value,
+                              color: document.getElementById('color2').value})}).catch(() => {});
+  document.getElementById('sent').textContent = '已提交';
+}
+</script></body></html>'''
+
+
 def _browser_or_skip():
     pytest.importorskip('playwright')
     from playwright.sync_api import sync_playwright
@@ -73,6 +94,8 @@ def site(tmp_path_factory):
     (_root / 'shop.html').write_text(SHOP, encoding='utf-8')
     (_root / 'checkout.html').write_text(CHECKOUT, encoding='utf-8')
     (_root / 'login.html').write_text(LOGIN, encoding='utf-8')
+    (_root / 'framed.html').write_text(FRAMED, encoding='utf-8')
+    (_root / 'order-form.html').write_text(ORDER_FORM, encoding='utf-8')
 
     class _Quiet(SimpleHTTPRequestHandler):
         def log_message(self, *args):
@@ -378,3 +401,103 @@ class TestJudged:
         monkeypatch.setattr(browser_world.BrowserWorld, 'close', _counting_close)
         self._run(site)
         assert _open == []
+
+
+# -- inside a frame (decision 31 §B2) --------------------------------------------------------------
+
+def _framed(site, **kwargs):
+    from ipandora.core.eval.browser_world import BrowserWorld
+    return BrowserWorld(site + '/framed.html', **dict(dict(read={'sent': '#sent'}, requests=['**/api/orders'],
+                                                          timeout=1500), **kwargs))
+
+
+class TestInsideAFrame:
+
+    def test_a_form_in_a_frame_is_filled_and_sent(self, site):
+        _w = _framed(site)
+        try:
+            _w.page.wait_for_timeout(300)
+            assert _w.call('fill', selector='#qty2', text='3') == {'ok': True, 'frame': '/order-form.html'}
+            assert _w.call('select', selector='#color2', value='blue') == {'ok': True, 'frame': '/order-form.html'}
+            assert _w.call('click', selector='#send') == {'ok': True, 'url': '/framed.html',
+                                                          'frame': '/order-form.html'}
+            _w.page.wait_for_timeout(300)
+            assert _w.snapshot()['requests'] == [
+                {'method': 'POST', 'path': '/api/orders', 'body': {'sku': 'A1', 'qty': 3, 'color': 'blue'}}]
+            assert _w.snapshot()['read'] == {'sent': '已提交'}
+        finally:
+            _w.close()
+
+    def test_press_too(self, site):
+        _w = _framed(site)
+        try:
+            _w.page.wait_for_timeout(300)
+            assert _w.call('press', selector='#send', key='Enter') == {'ok': True, 'url': '/framed.html',
+                                                                       'frame': '/order-form.html'}
+        finally:
+            _w.close()
+
+    def test_the_page_comes_first(self, site):
+        # the same selector in the page and in a frame: the page's, and the answer names no frame
+        _w = _framed(site)
+        try:
+            _w.page.wait_for_timeout(300)
+            assert _w.call('click', selector='#note') == {'ok': True, 'url': '/framed.html'}
+            assert _w.call('read', selector='#note') == {'ok': True, 'text': '主页面'}
+        finally:
+            _w.close()
+
+    def test_read_names_the_frame_too(self, site):
+        _w = _framed(site)
+        try:
+            _w.page.wait_for_timeout(300)
+            assert _w.call('read', selector='#qty2')['frame'] == '/order-form.html'
+            assert _w.call('read', selector='#tip') == {'ok': True, 'text': '有问题找客服', 'frame': 'help'}
+        finally:
+            _w.close()
+
+    def test_a_frame_without_a_name_or_an_address(self, site):
+        from ipandora.core.eval.browser_world import _frame_label
+
+        class _Frame:
+            name, url = '', 'about:srcdoc'
+        assert _frame_label(_Frame()) == 'srcdoc'
+
+    def test_nothing_anywhere_is_still_the_tools_answer(self, site):
+        _w = _framed(site, timeout=400)
+        try:
+            for _name, _args in (('click', {}), ('fill', {'text': 'x'}), ('press', {'key': 'Enter'}),
+                                 ('select', {'value': 'x'})):
+                _r = _w.call(_name, selector='#nowhere', **_args)
+                assert _r['ok'] is False and 'Timeout' in _r['error'] and 'frame' not in _r
+        finally:
+            _w.close()
+
+    def test_an_element_that_appears_later_on_the_page_is_waited_for(self, site):
+        _w = _world(site)
+        try:
+            _w.page.evaluate("setTimeout(() => document.body.insertAdjacentHTML('beforeend', "
+                             "'<button id=late>迟到</button>'), 200)")
+            assert _w.call('click', selector='#late')['ok']
+        finally:
+            _w.close()
+
+    def test_judged_by_the_end_state(self, site):
+        def _agent(world):
+            def _respond(messages):
+                world.page.wait_for_timeout(300)
+                world.call('fill', selector='#qty2', text='2')
+                world.call('click', selector='#send')
+                world.page.wait_for_timeout(300)
+                return dialogue.Reply('已提交', done=True)
+            return _respond
+        _tasks_ = dataset.from_records([{
+            'id': 'framed', 'input': {'opening': '订两件'},
+            'expected': {'state': {'changes': {
+                'read.sent': '已提交',
+                'requests': [{'method': 'POST', 'path': '/api/orders', 'body': {'sku': 'A1', 'qty': 2, 'color': 'red'}}]}}},
+            'reference': []}], name='framed')
+        _world_of = lambda task: _framed(site)  # noqa: E731
+        _run = evaluate(_tasks_, agent=lambda task: standard.converse(task, _world_of, _agent),
+                        grade=standard.grader(_world_of), check_references=False)
+        assert _run.trials[0].success, [(_c['name'], _c['expr']) for _c in _run.trials[0].checks]
