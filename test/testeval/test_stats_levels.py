@@ -46,3 +46,19 @@ def test_level_one_without_trial_noise_keeps_the_resampled_interval():
     _base, _now = {'a': [1.0, 1.0], 'b': [0.0, 0.0]}, {'a': [1.0, 1.0], 'b': [1.0, 1.0]}
     _out = stats.compare(_base, _now, level=1.0, resamples=50)
     assert (_out['low'], _out['high']) == (0.0, 1.0)
+
+
+@pytest.mark.parametrize('outcomes', [{'a': [1.0, 1.0], 'b': [1.0, 1.0]}, {'a': [1.0, 0.0, 1.0], 'b': [0.0, 1.0, 1.0]}])
+def test_pass_k_at_the_extreme_levels(outcomes):
+    # CR64: pass_k raised at level 1 when its estimates were all alike and it fell back to Wilson
+    _one, _zero = stats.pass_k(outcomes, 2, level=1.0, resamples=50), stats.pass_k(outcomes, 2, level=0.0, resamples=50)
+    for _key in ('pass_at_k', 'pass_hat_k'):
+        _lo, _hi = _one[_key + '_interval']
+        assert _lo <= _one[_key] <= _hi
+        _lo0, _hi0 = _zero[_key + '_interval']
+        assert _lo <= _lo0 <= _hi0 <= _hi
+
+
+def test_pass_k_at_level_one_with_all_alike_is_every_rate():
+    _out = stats.pass_k({'a': [1.0, 1.0], 'b': [1.0, 1.0]}, 2, level=1.0)
+    assert _out['pass_at_k_interval'] == [0.0, 1.0]
