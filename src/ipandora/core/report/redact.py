@@ -109,6 +109,13 @@ def _redact_colon_pairs(text: str) -> str:
             continue                            # the value is absent: only the expected one follows
         if text.startswith(DIFF_EXTRA, _at):
             _at += len(DIFF_EXTRA)              # `token：多出 'abc'`: the value comes after the word
+        # a value that is itself `key: value` -- `credentials: password: hunter2` -- is masked at the
+        # innermost value: the inner key was taken for the value and masked, and the secret after it
+        # shown (CR70). Only a key followed by a space: `user:pass` is one value, masked whole
+        _inner = COLON_KEY.match(text, _at)
+        while _inner is not None and _inner.group(0)[-1:] in (' ', '\t'):
+            _at = _inner.end()
+            _inner = COLON_KEY.match(text, _at)
         _value = COLON_VALUE.match(text, _at)
         if _value is None:
             continue

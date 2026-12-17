@@ -446,6 +446,26 @@ def test_every_suite_names_modules_and_tests_that_exist():
                 assert os.path.isfile(os.path.join(mutation.REPO, _t)), _t
 
 
+def test_modules_of_a_suite_have_work_directories_of_their_own():
+    # each module runs in WORK/<file name>: two modules of one suite with the same name would share it (CR70)
+    import mutation
+    for _name, _suite in mutation.SUITES.items():
+        _stems = [os.path.splitext(os.path.basename(_m))[0] for _m, _ in _suite]
+        assert len(_stems) == len(set(_stems)), _name
+
+
+@pytest.mark.parametrize('suite', ['eval', 'runner'])
+def test_every_suite_runs_each_of_its_modules(tmp_path, monkeypatch, suite):
+    import mutation
+    _ran = []
+    monkeypatch.setattr(mutation, 'work_copy', lambda work=None: str(tmp_path))
+    monkeypatch.setattr(mutation, 'write_scoped_config', lambda module, tests, root=None: _ran.append((module, tests)))
+    monkeypatch.setattr(mutation.subprocess, 'run', lambda *a, **k: None)
+    monkeypatch.setattr(mutation, 'counts', lambda root=None: {'killed': 95, 'survived': 5, 'timeout': 0})
+    assert mutation.main(['--suite', suite, '--min-score', '90']) == 0
+    assert _ran == [(mutation.resolve(_m), _t) for _m, _t in mutation.SUITES[suite]]
+
+
 def test_a_suite_runs_each_module_and_gates_each(tmp_path, monkeypatch, capsys):
     import mutation
     _scores = {'src/ipandora/core/eval/stats.py': (95, 5), 'src/ipandora/core/eval/standard.py': (85, 15)}

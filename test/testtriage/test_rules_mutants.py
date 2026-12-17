@@ -312,3 +312,32 @@ class TestWhereABranchStarts:
         assert classify('t.py::c', 'failed', '[FAIL] 订单 (schema) | x').check_sources == ['schema']
         assert classify('t.py::c', 'failed', '[FAIL] a (api) | 1\n[FAIL] b (db) | 2').check_sources == ['api', 'db']
         assert classify('t.py::c', 'failed', 'assert 1 == 2').check_sources == []
+
+
+class TestWhichLocatorFailure:
+    """
+    Of the selectors that found nothing, the one the failure names decides; failing that, the latest,
+    but only when no judgement failed for some other reason. Every case before had the named one last.
+    """
+    A = {'selector': '#cookie', 'verdict': 'stale_selector', 'identity': {'role': 'button', 'name': '同意'}}
+    B = {'selector': '#buy', 'verdict': 'missing', 'identity': {'role': 'button', 'name': '购买'}}
+
+    def test_the_one_named_even_when_another_came_later(self):
+        _f = classify('t.py::c', 'failed', "Timeout waiting for locator('#cookie')", locator_failures=[self.A, self.B])
+        assert (_f.category, _f.confidence) == (Category.HARNESS, 'high') and "'#cookie'" in _f.reason
+
+    def test_the_latest_when_none_is_named(self):
+        _f = classify('t.py::c', 'failed', 'Timeout', locator_failures=[self.A, self.B])
+        assert (_f.category, _f.confidence) == (Category.DEFECT, 'low') and "'#buy'" in _f.reason
+
+    def test_none_when_a_judgement_failed_and_none_is_named(self):
+        _f = classify('t.py::c', 'failed', 'assert total == 3', locator_failures=[self.A, self.B])
+        assert _f.reason == '一条普通 assert 不成立；改用 assert_all，失败时会带上实际值和请求证据'
+
+    def test_named_and_asserted(self):
+        _f = classify('t.py::c', 'failed', "assert '#cookie' is visible", locator_failures=[self.A, self.B])
+        assert _f.category == Category.HARNESS and "'#cookie'" in _f.reason
+
+    def test_a_record_without_a_selector(self):
+        _f = classify('t.py::c', 'failed', 'Timeout', locator_failures=[{'verdict': 'missing'}])
+        assert _f.reason.startswith("待确认：'?' 什么也没找到")

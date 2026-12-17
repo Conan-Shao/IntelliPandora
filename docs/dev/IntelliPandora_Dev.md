@@ -88,7 +88,7 @@ python scripts/check_docs.py                   # 文档链接有效，参考文�
 python scripts/check_packaging.py              # 必需的数据文件进了 wheel
 python scripts/mutation.py core/report/junit.py --tests test/testreport/test_junit.py   # 变异测试
 python scripts/mutation.py --suite eval --min-score 90   # 改了 core/eval 的判分和统计：七个模块，约一个半小时
-python scripts/mutation.py --suite runner --min-score 90 # 改了判定清单、运行结果、比较、合并、脱敏、失败归因：六个模块
+python scripts/mutation.py --suite runner --min-score 90 # 改了判定清单、运行结果、比较、合并、脱敏、失败归因：六个模块，约两个多小时
 python scripts/flakes.py                       # 找偶发失败：打乱顺序跑 2 轮、4 个进程并行跑 1 轮
 ```
 
