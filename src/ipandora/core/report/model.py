@@ -174,12 +174,12 @@ class ReportCase:
     """
     faults: List[Dict[str, Any]] = field(default_factory=list)
     """Faults the case injected on purpose (core/faults.py): what, on which proxy, from when to when."""
-    perf: List[Dict[str, Any]] = field(default_factory=list)
-    """App performance series (core/perf.py): metric, samples, median, range, spread, baseline, limit, device."""
-
     trace_id: str = ''
     """The case's own trace, sent by its browser pages (core/tracing.py); '' when only exchanges carry one."""
     trace_url: str = ''
+    # added after v1.13.0, so last: a call that passed the earlier fields by position still works
+    perf: List[Dict[str, Any]] = field(default_factory=list)
+    """App performance series (core/perf.py): metric, samples, median, range, spread, baseline, limit, device."""
 
     @property
     def traces(self) -> List[Dict[str, str]]:
