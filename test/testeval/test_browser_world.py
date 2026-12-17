@@ -10,6 +10,7 @@ else -- judged by the standard grader like any other world.
 import json
 import os
 import threading
+import time
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 
@@ -204,7 +205,14 @@ class TestWhereItGoes:
         _before = threading.active_count()
         with pytest.raises(PlaywrightError):
             BrowserWorld('http://127.0.0.1:1/nothing.html', timeout=1500)
-        assert threading.active_count() == _before
+        # On Python 3.11 asyncio reaps the driver's process in a thread of its own
+        # (ThreadedChildWatcher), which ends once the process has exited -- a moment
+        # after stop() returns, longer on a loaded machine (CR73). A driver left
+        # running keeps it alive, and that still fails here.
+        _deadline = time.monotonic() + 10
+        while threading.active_count() > _before and time.monotonic() < _deadline:
+            time.sleep(0.05)
+        assert threading.active_count() == _before, [_t.name for _t in threading.enumerate()]
         _w = _world(site)
         try:
             assert _w.snapshot()['read']['cart'] == '0'
