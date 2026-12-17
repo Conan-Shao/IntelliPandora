@@ -1,0 +1,53 @@
+{
+  "cases": {
+    "tests/test_a.py::test_breaks": {
+      "claims": [
+        "v == 2"
+      ],
+      "state": "passed"
+    },
+    "tests/test_a.py::test_loosened": {
+      "claims": [
+        "limit <= 5"
+      ],
+      "state": "passed"
+    },
+    "tests/test_a.py::test_signed_in": {
+      "claims": [
+        "url == 'https://tester:not-a-real-password@shop.example/api'"
+      ],
+      "state": "passed"
+    },
+    "tests/test_a.py::test_stable": {
+      "claims": [
+        "one == 1"
+      ],
+      "state": "passed"
+    },
+    "tests/test_b.py::test_dropped": {
+      "claims": [
+        "x == 1"
+      ],
+      "state": "passed"
+    },
+    "tests/test_b.py::test_param[1]": {
+      "claims": [
+        "n > 0"
+      ],
+      "state": "passed"
+    },
+    "tests/test_b.py::test_param[2]": {
+      "claims": [
+        "n > 0"
+      ],
+      "state": "passed"
+    },
+    "tests/test_b.py::test_skips": {
+      "claims": [],
+      "reason": "no data in this environment",
+      "state": "skipped"
+    }
+  },
+  "selector": "tests",
+  "version": 1
+}

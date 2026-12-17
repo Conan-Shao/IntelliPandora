@@ -1,0 +1,294 @@
+{
+  "run_id": "run-20261217-134720-674",
+  "selector": "tests",
+  "env": "",
+  "duration": 1.097212915,
+  "exit_code": 1,
+  "collect_error": "",
+  "deselected": [],
+  "narrowed": false,
+  "coverage": [],
+  "baseline": "",
+  "judgement_changes": [],
+  "against_baseline": {},
+  "totals": {
+    "total": 10,
+    "passed": 7,
+    "failed": 2,
+    "skipped": 1,
+    "error": 0
+  },
+  "cases": [
+    {
+      "nodeid": "tests/test_a.py::test_stable",
+      "outcome": "passed",
+      "duration": 0.0006381029999715793,
+      "message": "",
+      "detail": "",
+      "checks": [
+        {
+          "name": "one == 1",
+          "ok": true,
+          "kind": "assert",
+          "expr": "one = 1 (expected 1)",
+          "src": "derived",
+          "claim": "one == 1"
+        }
+      ],
+      "exchanges": [],
+      "dims": {},
+      "flaky": "",
+      "title": "",
+      "judgeable": true,
+      "artifacts": [],
+      "locators": {},
+      "locator_failures": [],
+      "faults": [],
+      "app_events": [],
+      "trace_id": ""
+    },
+    {
+      "nodeid": "tests/test_a.py::test_breaks",
+      "outcome": "passed",
+      "duration": 0.0003516859999308508,
+      "message": "",
+      "detail": "",
+      "checks": [
+        {
+          "name": "v == 2",
+          "ok": true,
+          "kind": "assert",
+          "expr": "v = 2 (expected 2)",
+          "src": "derived",
+          "claim": "v == 2"
+        }
+      ],
+      "exchanges": [],
+      "dims": {},
+      "flaky": "",
+      "title": "",
+      "judgeable": true,
+      "artifacts": [],
+      "locators": {},
+      "locator_failures": [],
+      "faults": [],
+      "app_events": [],
+      "trace_id": ""
+    },
+    {
+      "nodeid": "tests/test_a.py::test_recovers",
+      "outcome": "failed",
+      "duration": 0.0004771889999801715,
+      "message": "AssertionError: Assertion failed (1/1 checks failed)\n\n  [FAIL] v == 1 (derived) | v = 0 (expected 1)",
+      "detail": "def test_recovers():\n        v = 0\n>       assert_all(that(v, 'v') == 1)\n\ntests/test_a.py:15: \n_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ \n\nchecks = (Check(name='v == 1', ok=False, expr='v = 0 (expected 1)', src='derived', kind='assert', claim='v == 1'),)\n\n    def assert_all(*checks) -> List[Check]:\n        \"\"\"\n        Evaluate every check and fail once, listing all failures.\n    \n        Every check has already been computed by the time this is called -- this\n        only decides the verdict. That is the point: one run tells you everything\n        that is wrong, not just the first thing.\n    \n        Raises AssertionError (not a framework exception) so pytest and Robot\n        Framework both render it natively.\n        \"\"\"\n        _checks = _flatten(checks)\n        _record(_checks)\n        _failures = [_c for _c in _judged(_checks) if not _c.ok]\n        if _failures:\n>           raise AssertionError(_report(_checks, _failures, 'Assertion failed'))\nE           AssertionError: Assertion failed (1/1 checks failed)\nE           \nE             [FAIL] v == 1 (derived) | v = 0 (expected 1)\n\n../src/ipandora/core/assertion/collector.py:84: AssertionError",
+      "checks": [
+        {
+          "name": "v == 1",
+          "ok": false,
+          "kind": "assert",
+          "expr": "v = 0 (expected 1)",
+          "src": "derived",
+          "claim": "v == 1"
+        }
+      ],
+      "exchanges": [],
+      "dims": {},
+      "flaky": "",
+      "title": "",
+      "judgeable": true,
+      "artifacts": [],
+      "locators": {},
+      "locator_failures": [],
+      "faults": [],
+      "app_events": [],
+      "trace_id": ""
+    },
+    {
+      "nodeid": "tests/test_a.py::test_loosened",
+      "outcome": "passed",
+      "duration": 0.0007214340000132324,
+      "message": "",
+      "detail": "",
+      "checks": [
+        {
+          "name": "limit <= 5",
+          "ok": true,
+          "kind": "assert",
+          "expr": "limit = 5 (expected <= 5)",
+          "src": "derived",
+          "claim": "limit <= 5"
+        }
+      ],
+      "exchanges": [],
+      "dims": {},
+      "flaky": "",
+      "title": "",
+      "judgeable": true,
+      "artifacts": [],
+      "locators": {},
+      "locator_failures": [],
+      "faults": [],
+      "app_events": [],
+      "trace_id": ""
+    },
+    {
+      "nodeid": "tests/test_a.py::test_always_fails",
+      "outcome": "failed",
+      "duration": 0.0009565690000385985,
+      "message": "assert 1 == 2",
+      "detail": "def test_always_fails():\n        total = 1\n>       assert total == 2\nE       assert 1 == 2\n\ntests/test_a.py:24: AssertionError",
+      "checks": [
+        {
+          "name": "assert (failed)",
+          "ok": false,
+          "kind": "assert",
+          "expr": "assert 1 == 2",
+          "src": "assert",
+          "claim": "assert (failed)"
+        }
+      ],
+      "exchanges": [],
+      "dims": {},
+      "flaky": "",
+      "title": "",
+      "judgeable": true,
+      "artifacts": [],
+      "locators": {},
+      "locator_failures": [],
+      "faults": [],
+      "app_events": [],
+      "trace_id": ""
+    },
+    {
+      "nodeid": "tests/test_a.py::test_signed_in",
+      "outcome": "passed",
+      "duration": 0.0006524509999508155,
+      "message": "",
+      "detail": "",
+      "checks": [
+        {
+          "name": "url == 'https://tester:not-a-real-password@shop.example/api'",
+          "ok": true,
+          "kind": "assert",
+          "expr": "url = 'https://tester:not-a-real-password@shop.example/api' (expected 'https://tester:not-a-real-password@shop.example/api')",
+          "src": "derived",
+          "claim": "url == 'https://tester:not-a-real-password@shop.example/api'"
+        }
+      ],
+      "exchanges": [],
+      "dims": {},
+      "flaky": "",
+      "title": "",
+      "judgeable": true,
+      "artifacts": [],
+      "locators": {},
+      "locator_failures": [],
+      "faults": [],
+      "app_events": [],
+      "trace_id": ""
+    },
+    {
+      "nodeid": "tests/test_b.py::test_skips",
+      "outcome": "skipped",
+      "duration": 0.0005493119999755436,
+      "message": "no data in this environment",
+      "detail": "",
+      "checks": [],
+      "exchanges": [],
+      "dims": {},
+      "flaky": "",
+      "title": "",
+      "judgeable": true,
+      "artifacts": [],
+      "locators": {},
+      "locator_failures": [],
+      "faults": [],
+      "app_events": [],
+      "trace_id": ""
+    },
+    {
+      "nodeid": "tests/test_b.py::test_param[1]",
+      "outcome": "passed",
+      "duration": 0.0004826700000535311,
+      "message": "",
+      "detail": "",
+      "checks": [
+        {
+          "name": "n > 0",
+          "ok": true,
+          "kind": "assert",
+          "expr": "n = 1 (expected > 0)",
+          "src": "derived",
+          "claim": "n > 0"
+        }
+      ],
+      "exchanges": [],
+      "dims": {},
+      "flaky": "",
+      "title": "",
+      "judgeable": true,
+      "artifacts": [],
+      "locators": {},
+      "locator_failures": [],
+      "faults": [],
+      "app_events": [],
+      "trace_id": ""
+    },
+    {
+      "nodeid": "tests/test_b.py::test_param[2]",
+      "outcome": "passed",
+      "duration": 0.0005704370000216841,
+      "message": "",
+      "detail": "",
+      "checks": [
+        {
+          "name": "n > 0",
+          "ok": true,
+          "kind": "assert",
+          "expr": "n = 2 (expected > 0)",
+          "src": "derived",
+          "claim": "n > 0"
+        }
+      ],
+      "exchanges": [],
+      "dims": {},
+      "flaky": "",
+      "title": "",
+      "judgeable": true,
+      "artifacts": [],
+      "locators": {},
+      "locator_failures": [],
+      "faults": [],
+      "app_events": [],
+      "trace_id": ""
+    },
+    {
+      "nodeid": "tests/test_b.py::test_dropped",
+      "outcome": "passed",
+      "duration": 0.0006507890000193584,
+      "message": "",
+      "detail": "",
+      "checks": [
+        {
+          "name": "x == 1",
+          "ok": true,
+          "kind": "assert",
+          "expr": "x = 1 (expected 1)",
+          "src": "derived",
+          "claim": "x == 1"
+        }
+      ],
+      "exchanges": [],
+      "dims": {},
+      "flaky": "",
+      "title": "",
+      "judgeable": true,
+      "artifacts": [],
+      "locators": {},
+      "locator_failures": [],
+      "faults": [],
+      "app_events": [],
+      "trace_id": ""
+    }
+  ]
+}

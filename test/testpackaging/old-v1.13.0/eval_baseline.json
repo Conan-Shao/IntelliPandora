@@ -1,0 +1,91 @@
+{
+  "manifest": {
+    "config": {},
+    "dataset": "refund-agent",
+    "dataset_description": "",
+    "dataset_hash": "141714d4d6e8400b57c1adc25ef16e69fe3a95b139474bf6742575f1467e8ae4",
+    "dataset_meta": {},
+    "dataset_version": "1",
+    "framework": "1.13.0",
+    "harness": "refund-bot@example",
+    "infra_retries": 0,
+    "model": "none",
+    "python": "3.12.3",
+    "resources": {
+      "cpu": 1
+    },
+    "seed": null,
+    "split": "",
+    "started": "2026-12-17 13:47:27",
+    "trials": 3,
+    "user_simulator": "scripted"
+  },
+  "run_id": "eval-20261217-134727-862",
+  "tasks": {
+    "refund/asks-for-the-order": {
+      "score": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "success": [
+        1.0,
+        1.0,
+        1.0
+      ],
+      "tags": {
+        "kind": "多轮补全信息",
+        "risk": "money"
+      }
+    },
+    "refund/changed-mind": {
+      "score": [
+        1.0,
+        0.8,
+        1.0
+      ],
+      "success": [
+        1.0,
+        0.0,
+        1.0
+      ],
+      "tags": {
+        "kind": "用户反悔",
+        "risk": "money"
+      }
+    },
+    "refund/delivered": {
+      "score": [
+        1.0,
+        0.8,
+        1.0
+      ],
+      "success": [
+        1.0,
+        0.0,
+        1.0
+      ],
+      "tags": {
+        "kind": "直接退款",
+        "risk": "money"
+      }
+    },
+    "refund/not-delivered": {
+      "score": [
+        1.0,
+        0.8,
+        1.0
+      ],
+      "success": [
+        1.0,
+        0.0,
+        1.0
+      ],
+      "tags": {
+        "kind": "按规则拒绝",
+        "risk": "money"
+      }
+    }
+  },
+  "version": 1
+}

@@ -161,6 +161,8 @@ id_ed25519*
 # remove the business data itself.
 .ipandora/
 reports/
+# what a release wrote, kept for test_old_data.py: its report history included
+!test/testpackaging/old-v*/reports/
 
 # mutmut works in a copy of the project
 mutants/

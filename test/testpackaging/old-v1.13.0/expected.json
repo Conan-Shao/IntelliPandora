@@ -1,0 +1,441 @@
+{
+ "eval-1": {
+  "exit": 0,
+  "outcomes": {
+   "refund/asks-for-the-order": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "refund/changed-mind": [
+    1.0,
+    0.0,
+    1.0
+   ],
+   "refund/delivered": [
+    1.0,
+    0.0,
+    1.0
+   ],
+   "refund/not-delivered": [
+    1.0,
+    0.0,
+    1.0
+   ]
+  },
+  "success_rate": 0.75,
+  "tasks": 4
+ },
+ "eval-2": {
+  "exit": 0,
+  "outcomes": {
+   "refund/asks-for-the-order": [
+    1.0,
+    1.0,
+    1.0
+   ],
+   "refund/changed-mind": [
+    1.0,
+    0.0,
+    1.0
+   ],
+   "refund/delivered": [
+    1.0,
+    0.0,
+    1.0
+   ],
+   "refund/not-delivered": [
+    1.0,
+    0.0,
+    1.0
+   ]
+  },
+  "success_rate": 0.75,
+  "tasks": 4
+ },
+ "eval-against-baseline": {
+  "by_tag": [
+   [
+    "kind",
+    "多轮补全信息",
+    "indistinguishable"
+   ],
+   [
+    "kind",
+    "按规则拒绝",
+    "indistinguishable"
+   ],
+   [
+    "kind",
+    "用户反悔",
+    "indistinguishable"
+   ],
+   [
+    "kind",
+    "直接退款",
+    "indistinguishable"
+   ],
+   [
+    "polarity",
+    "do",
+    "indistinguishable"
+   ],
+   [
+    "polarity",
+    "dont",
+    "indistinguishable"
+   ],
+   [
+    "risk",
+    "money",
+    "indistinguishable"
+   ]
+  ],
+  "tasks": 4,
+  "test": "paired_bootstrap",
+  "verdict": "indistinguishable"
+ },
+ "eval-compare": {
+  "exit": 0,
+  "text": "\n  one  成功率 75.0%（95% 区间 41.7% – 100.0%）· 4 道题\n  two  成功率 75.0%（95% 区间 41.7% – 100.0%）· 4 道题\n\n  one → two  差 +0.0 个点（95.0% 区间 -33.3 – +33.3），4 道题：没有可靠差异\n"
+ },
+ "eval-table": {
+  "comparisons": [],
+  "cost": [
+   {
+    "config": "refund-bot@example",
+    "over_budget": 0,
+    "runs": 24,
+    "seconds": 4.1666666666666665e-05,
+    "tokens_cache_read": null,
+    "tokens_cache_write": null,
+    "tokens_in": null,
+    "tokens_out": null,
+    "tool_calls": 2.5833333333333335,
+    "turns": 2.0,
+    "usd": null,
+    "usd_total": null
+   }
+  ],
+  "greenwash": [],
+  "main": [
+   {
+    "config": "refund-bot@example",
+    "decided": 24,
+    "high": 0.9583333333333334,
+    "infra_retries": 0,
+    "k": 6,
+    "low": 0.5416666666666666,
+    "model": "none",
+    "no_verdict": 0,
+    "pass_at_k": 1.0,
+    "pass_hat_k": 0.25,
+    "runs": 24,
+    "short_of_k": 0,
+    "success_rate": 0.75,
+    "tasks": 4
+   }
+  ],
+  "reasons": []
+ },
+ "explain": {
+  "failures": [
+   [
+    "tests/test_a.py::test_always_fails",
+    "failed"
+   ],
+   [
+    "tests/test_a.py::test_recovers",
+    "failed"
+   ]
+  ],
+  "summary": "7 passed, 2 failed, 1 skipped"
+ },
+ "first": {
+  "against_baseline": {},
+  "against_run": {},
+  "against_run_id": null,
+  "cases": [
+   [
+    "tests/test_a.py::test_always_fails",
+    "FAIL"
+   ],
+   [
+    "tests/test_a.py::test_breaks",
+    "PASS"
+   ],
+   [
+    "tests/test_a.py::test_loosened",
+    "PASS"
+   ],
+   [
+    "tests/test_a.py::test_recovers",
+    "FAIL"
+   ],
+   [
+    "tests/test_a.py::test_signed_in",
+    "PASS"
+   ],
+   [
+    "tests/test_a.py::test_stable",
+    "PASS"
+   ],
+   [
+    "tests/test_b.py::test_dropped",
+    "PASS"
+   ],
+   [
+    "tests/test_b.py::test_param[1]",
+    "PASS"
+   ],
+   [
+    "tests/test_b.py::test_param[2]",
+    "PASS"
+   ],
+   [
+    "tests/test_b.py::test_skips",
+    "SKIPPED"
+   ]
+  ],
+  "exit": 1,
+  "gate_weakened": false,
+  "judgement_changes": [],
+  "ok": false,
+  "run_id": "run-20261217-134720-674",
+  "stored": [
+   "run-20261217-134720-674.json"
+  ],
+  "totals": {
+   "blocked": 0,
+   "error": 0,
+   "failed": 2,
+   "gap": 0,
+   "passed": 7,
+   "skipped": 1,
+   "total": 10,
+   "unverified": 0
+  },
+  "verdict": {
+   "reasons": [
+    [
+     "failed",
+     2
+    ]
+   ],
+   "releasable": false,
+   "status": "fail"
+  },
+  "weakened": 0
+ },
+ "first_report": "reports/run-20261217-134720-674/report.json",
+ "merged": {
+  "against_baseline": {},
+  "against_run": {
+   "newly_failing": [
+    "tests/test_a.py::test_breaks"
+   ],
+   "recovered": [
+    "tests/test_a.py::test_recovers"
+   ],
+   "still_failing": [
+    "tests/test_a.py::test_always_fails"
+   ]
+  },
+  "against_run_id": "run-20261217-134720-674",
+  "cases": [
+   [
+    "tests/test_a.py::test_always_fails",
+    "FAIL"
+   ],
+   [
+    "tests/test_a.py::test_breaks",
+    "FAIL"
+   ],
+   [
+    "tests/test_a.py::test_loosened",
+    "PASS"
+   ],
+   [
+    "tests/test_a.py::test_recovers",
+    "PASS"
+   ],
+   [
+    "tests/test_a.py::test_signed_in",
+    "PASS"
+   ],
+   [
+    "tests/test_a.py::test_stable",
+    "PASS"
+   ],
+   [
+    "tests/test_b.py::test_dropped",
+    "UNVERIFIED"
+   ],
+   [
+    "tests/test_b.py::test_param[1]",
+    "PASS"
+   ],
+   [
+    "tests/test_b.py::test_param[2]",
+    "PASS"
+   ],
+   [
+    "tests/test_b.py::test_skips",
+    "SKIPPED"
+   ]
+  ],
+  "exit": 1,
+  "gate_weakened": true,
+  "judgement_changes": [],
+  "ok": false,
+  "totals": {
+   "blocked": 0,
+   "error": 0,
+   "failed": 2,
+   "gap": 0,
+   "passed": 6,
+   "skipped": 1,
+   "total": 10,
+   "unverified": 1
+  },
+  "verdict": {
+   "reasons": [
+    [
+     "failed",
+     2
+    ],
+    [
+     "unverified",
+     1
+    ]
+   ],
+   "releasable": false,
+   "status": "fail"
+  },
+  "weakened": 0
+ },
+ "release": "1.13.0",
+ "second": {
+  "against_baseline": {
+   "new_cases": [
+    "tests/test_a.py::test_recovers"
+   ],
+   "newly_failing": [
+    "tests/test_a.py::test_breaks"
+   ],
+   "no_passing_record": [
+    "tests/test_a.py::test_always_fails"
+   ]
+  },
+  "against_run": {
+   "newly_failing": [
+    "tests/test_a.py::test_breaks"
+   ],
+   "recovered": [
+    "tests/test_a.py::test_recovers"
+   ],
+   "still_failing": [
+    "tests/test_a.py::test_always_fails"
+   ]
+  },
+  "against_run_id": "run-20261217-134720-674",
+  "cases": [
+   [
+    "tests/test_a.py::test_always_fails",
+    "FAIL"
+   ],
+   [
+    "tests/test_a.py::test_breaks",
+    "FAIL"
+   ],
+   [
+    "tests/test_a.py::test_loosened",
+    "PASS"
+   ],
+   [
+    "tests/test_a.py::test_recovers",
+    "PASS"
+   ],
+   [
+    "tests/test_a.py::test_signed_in",
+    "PASS"
+   ],
+   [
+    "tests/test_a.py::test_stable",
+    "PASS"
+   ],
+   [
+    "tests/test_b.py::test_dropped",
+    "UNVERIFIED"
+   ],
+   [
+    "tests/test_b.py::test_param[1]",
+    "PASS"
+   ],
+   [
+    "tests/test_b.py::test_param[2]",
+    "PASS"
+   ],
+   [
+    "tests/test_b.py::test_skips",
+    "SKIPPED"
+   ]
+  ],
+  "exit": 1,
+  "gate_weakened": true,
+  "judgement_changes": [
+   [
+    "loosened",
+    "tests/test_a.py::test_loosened",
+    "limit <= 5",
+    "limit <= 10",
+    true
+   ],
+   [
+    "new_case",
+    "tests/test_a.py::test_recovers",
+    "",
+    "1 条判定",
+    false
+   ],
+   [
+    "unverified",
+    "tests/test_b.py::test_dropped",
+    "通过，但没有任何判定",
+    "",
+    true
+   ]
+  ],
+  "ok": false,
+  "totals": {
+   "blocked": 0,
+   "error": 0,
+   "failed": 2,
+   "gap": 0,
+   "passed": 6,
+   "skipped": 1,
+   "total": 10,
+   "unverified": 1
+  },
+  "verdict": {
+   "reasons": [
+    [
+     "failed",
+     2
+    ],
+    [
+     "unverified",
+     1
+    ],
+    [
+     "weakened",
+     2
+    ]
+   ],
+   "releasable": false,
+   "status": "fail"
+  },
+  "weakened": 2
+ },
+ "work": "/tmp/old-data"
+}

@@ -1,0 +1,431 @@
+{
+  "title": "IntelliPandora Test Report",
+  "run_id": "run-20261217-134720-674",
+  "selector": "tests",
+  "env": "",
+  "generated": "2026-12-17 13:47:21",
+  "duration": 1.097,
+  "ok": false,
+  "view": "tests",
+  "verdict": {
+    "status": "fail",
+    "label": "不能放行",
+    "releasable": false,
+    "sentence": "2 条用例失败，其中 1 条指向被测系统。",
+    "reasons": [
+      {
+        "kind": "failed",
+        "count": 2,
+        "blames_system_under_test": 1
+      }
+    ]
+  },
+  "totals": {
+    "total": 10,
+    "passed": 7,
+    "failed": 2,
+    "error": 0,
+    "skipped": 1,
+    "blocked": 0,
+    "gap": 0,
+    "unverified": 0
+  },
+  "pass_rate": "77.8%",
+  "pass_rate_basis": {
+    "passed": 7,
+    "denominator": 9,
+    "not_counted": {
+      "skipped": 1
+    }
+  },
+  "pass_rate_note": "不计入分母：跳过 1 条",
+  "gate_weakened": false,
+  "collect_error": "",
+  "baseline": "",
+  "judgement_changes": [],
+  "weakened": 0,
+  "against_baseline": {},
+  "against_run": {},
+  "triage": {
+    "headline": "1 data, 1 defect, 1 unknown",
+    "by_category": {
+      "defect": 1,
+      "unknown": 1,
+      "data": 1
+    },
+    "blames_system_under_test": 1,
+    "findings": [
+      {
+        "nodeid": "tests/test_a.py::test_recovers",
+        "category": "defect",
+        "confidence": "high",
+        "reason": "derived 上的判定不成立：被测系统返回的值与判定不符",
+        "next_step": "对照需求核对实际值，确认后提缺陷",
+        "check_sources": [
+          "derived"
+        ]
+      },
+      {
+        "nodeid": "tests/test_a.py::test_always_fails",
+        "category": "unknown",
+        "confidence": "low",
+        "reason": "失败信息里没有可识别的特征",
+        "next_step": "用 explain_failure 看完整的失败原文",
+        "check_sources": []
+      },
+      {
+        "nodeid": "tests/test_b.py::test_skips",
+        "category": "data",
+        "confidence": "high",
+        "reason": "前置条件不满足，用例没有执行：no data in this environment",
+        "next_step": "检查这条用例依赖的账号、夹具或数据状态",
+        "check_sources": []
+      }
+    ]
+  },
+  "check_totals": {
+    "passed": 7,
+    "failed": 2,
+    "gap": 0
+  },
+  "by_source": {
+    "derived": {
+      "passed": 7,
+      "failed": 1
+    },
+    "assert": {
+      "passed": 0,
+      "failed": 1
+    }
+  },
+  "gaps": [],
+  "coverage": [],
+  "coverage_axes": [],
+  "shards": [],
+  "merge_conflicts": [],
+  "duplicates": 0,
+  "flaky": [],
+  "cases": [
+    {
+      "name": "test_stable",
+      "nodeid": "tests/test_a.py::test_stable",
+      "status": "PASS",
+      "duration": 0.001,
+      "message": "",
+      "category": "",
+      "reason": "",
+      "next_step": "",
+      "confidence": "",
+      "suite": "test_a.py",
+      "title": "",
+      "dims": {},
+      "flaky": "",
+      "checks": [
+        {
+          "name": "one == 1",
+          "ok": true,
+          "kind": "assert",
+          "expr": "one = 1 (expected 1)",
+          "src": "derived",
+          "claim": "one == 1"
+        }
+      ],
+      "exchanges": [],
+      "artifacts": [],
+      "faults": [],
+      "trace_id": "",
+      "trace_url": "",
+      "checks_passed": 1,
+      "checks_failed": 0,
+      "gaps": []
+    },
+    {
+      "name": "test_breaks",
+      "nodeid": "tests/test_a.py::test_breaks",
+      "status": "PASS",
+      "duration": 0.0,
+      "message": "",
+      "category": "",
+      "reason": "",
+      "next_step": "",
+      "confidence": "",
+      "suite": "test_a.py",
+      "title": "",
+      "dims": {},
+      "flaky": "",
+      "checks": [
+        {
+          "name": "v == 2",
+          "ok": true,
+          "kind": "assert",
+          "expr": "v = 2 (expected 2)",
+          "src": "derived",
+          "claim": "v == 2"
+        }
+      ],
+      "exchanges": [],
+      "artifacts": [],
+      "faults": [],
+      "trace_id": "",
+      "trace_url": "",
+      "checks_passed": 1,
+      "checks_failed": 0,
+      "gaps": []
+    },
+    {
+      "name": "test_recovers",
+      "nodeid": "tests/test_a.py::test_recovers",
+      "status": "FAIL",
+      "duration": 0.0,
+      "message": "AssertionError: Assertion failed (1/1 checks failed)\n\n  [FAIL] v == 1 (derived) | v = 0 (expected 1)",
+      "category": "defect",
+      "reason": "derived 上的判定不成立：被测系统返回的值与判定不符",
+      "next_step": "对照需求核对实际值，确认后提缺陷",
+      "confidence": "high",
+      "suite": "test_a.py",
+      "title": "",
+      "dims": {},
+      "flaky": "",
+      "checks": [
+        {
+          "name": "v == 1",
+          "ok": false,
+          "kind": "assert",
+          "expr": "v = 0 (expected 1)",
+          "src": "derived",
+          "claim": "v == 1"
+        }
+      ],
+      "exchanges": [],
+      "artifacts": [],
+      "faults": [],
+      "trace_id": "",
+      "trace_url": "",
+      "checks_passed": 0,
+      "checks_failed": 1,
+      "gaps": []
+    },
+    {
+      "name": "test_loosened",
+      "nodeid": "tests/test_a.py::test_loosened",
+      "status": "PASS",
+      "duration": 0.001,
+      "message": "",
+      "category": "",
+      "reason": "",
+      "next_step": "",
+      "confidence": "",
+      "suite": "test_a.py",
+      "title": "",
+      "dims": {},
+      "flaky": "",
+      "checks": [
+        {
+          "name": "limit <= 5",
+          "ok": true,
+          "kind": "assert",
+          "expr": "limit = 5 (expected <= 5)",
+          "src": "derived",
+          "claim": "limit <= 5"
+        }
+      ],
+      "exchanges": [],
+      "artifacts": [],
+      "faults": [],
+      "trace_id": "",
+      "trace_url": "",
+      "checks_passed": 1,
+      "checks_failed": 0,
+      "gaps": []
+    },
+    {
+      "name": "test_always_fails",
+      "nodeid": "tests/test_a.py::test_always_fails",
+      "status": "FAIL",
+      "duration": 0.001,
+      "message": "assert 1 == 2",
+      "category": "unknown",
+      "reason": "失败信息里没有可识别的特征",
+      "next_step": "用 explain_failure 看完整的失败原文",
+      "confidence": "low",
+      "suite": "test_a.py",
+      "title": "",
+      "dims": {},
+      "flaky": "",
+      "checks": [
+        {
+          "name": "assert (failed)",
+          "ok": false,
+          "kind": "assert",
+          "expr": "assert 1 == 2",
+          "src": "assert",
+          "claim": "assert (failed)"
+        }
+      ],
+      "exchanges": [],
+      "artifacts": [],
+      "faults": [],
+      "trace_id": "",
+      "trace_url": "",
+      "checks_passed": 0,
+      "checks_failed": 1,
+      "gaps": []
+    },
+    {
+      "name": "test_signed_in",
+      "nodeid": "tests/test_a.py::test_signed_in",
+      "status": "PASS",
+      "duration": 0.001,
+      "message": "",
+      "category": "",
+      "reason": "",
+      "next_step": "",
+      "confidence": "",
+      "suite": "test_a.py",
+      "title": "",
+      "dims": {},
+      "flaky": "",
+      "checks": [
+        {
+          "name": "url == 'https://tester:not-a-real-password@shop.example/api'",
+          "ok": true,
+          "kind": "assert",
+          "expr": "url = 'https://tester:not-a-real-password@shop.example/api' (expected 'https://tester:not-a-real-password@shop.example/api')",
+          "src": "derived",
+          "claim": "url == 'https://tester:not-a-real-password@shop.example/api'"
+        }
+      ],
+      "exchanges": [],
+      "artifacts": [],
+      "faults": [],
+      "trace_id": "",
+      "trace_url": "",
+      "checks_passed": 1,
+      "checks_failed": 0,
+      "gaps": []
+    },
+    {
+      "name": "test_skips",
+      "nodeid": "tests/test_b.py::test_skips",
+      "status": "SKIPPED",
+      "duration": 0.001,
+      "message": "no data in this environment",
+      "category": "data",
+      "reason": "前置条件不满足，用例没有执行：no data in this environment",
+      "next_step": "检查这条用例依赖的账号、夹具或数据状态",
+      "confidence": "high",
+      "suite": "test_b.py",
+      "title": "",
+      "dims": {},
+      "flaky": "",
+      "checks": [],
+      "exchanges": [],
+      "artifacts": [],
+      "faults": [],
+      "trace_id": "",
+      "trace_url": "",
+      "checks_passed": 0,
+      "checks_failed": 0,
+      "gaps": []
+    },
+    {
+      "name": "test_param[1]",
+      "nodeid": "tests/test_b.py::test_param[1]",
+      "status": "PASS",
+      "duration": 0.0,
+      "message": "",
+      "category": "",
+      "reason": "",
+      "next_step": "",
+      "confidence": "",
+      "suite": "test_b.py",
+      "title": "",
+      "dims": {},
+      "flaky": "",
+      "checks": [
+        {
+          "name": "n > 0",
+          "ok": true,
+          "kind": "assert",
+          "expr": "n = 1 (expected > 0)",
+          "src": "derived",
+          "claim": "n > 0"
+        }
+      ],
+      "exchanges": [],
+      "artifacts": [],
+      "faults": [],
+      "trace_id": "",
+      "trace_url": "",
+      "checks_passed": 1,
+      "checks_failed": 0,
+      "gaps": []
+    },
+    {
+      "name": "test_param[2]",
+      "nodeid": "tests/test_b.py::test_param[2]",
+      "status": "PASS",
+      "duration": 0.001,
+      "message": "",
+      "category": "",
+      "reason": "",
+      "next_step": "",
+      "confidence": "",
+      "suite": "test_b.py",
+      "title": "",
+      "dims": {},
+      "flaky": "",
+      "checks": [
+        {
+          "name": "n > 0",
+          "ok": true,
+          "kind": "assert",
+          "expr": "n = 2 (expected > 0)",
+          "src": "derived",
+          "claim": "n > 0"
+        }
+      ],
+      "exchanges": [],
+      "artifacts": [],
+      "faults": [],
+      "trace_id": "",
+      "trace_url": "",
+      "checks_passed": 1,
+      "checks_failed": 0,
+      "gaps": []
+    },
+    {
+      "name": "test_dropped",
+      "nodeid": "tests/test_b.py::test_dropped",
+      "status": "PASS",
+      "duration": 0.001,
+      "message": "",
+      "category": "",
+      "reason": "",
+      "next_step": "",
+      "confidence": "",
+      "suite": "test_b.py",
+      "title": "",
+      "dims": {},
+      "flaky": "",
+      "checks": [
+        {
+          "name": "x == 1",
+          "ok": true,
+          "kind": "assert",
+          "expr": "x = 1 (expected 1)",
+          "src": "derived",
+          "claim": "x == 1"
+        }
+      ],
+      "exchanges": [],
+      "artifacts": [],
+      "faults": [],
+      "trace_id": "",
+      "trace_url": "",
+      "checks_passed": 1,
+      "checks_failed": 0,
+      "gaps": []
+    }
+  ]
+}
