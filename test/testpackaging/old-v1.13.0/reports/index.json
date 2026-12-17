@@ -1,11 +1,11 @@
 [
   {
-    "run_id": "run-20261217-134720-674",
+    "run_id": "run-20261217-141948-394",
     "title": "IntelliPandora Test Report",
-    "generated": "2026-12-17 13:47:21",
+    "generated": "2026-12-17 14:19:49",
     "selector": "tests",
     "env": "",
-    "duration": 1.097,
+    "duration": 0.969,
     "ok": false,
     "totals": {
       "total": 10,
@@ -37,6 +37,6 @@
     ],
     "new_failures": [],
     "fixed": [],
-    "path": "run-20261217-134720-674/report.html"
+    "path": "run-20261217-141948-394/report.html"
   }
 ]

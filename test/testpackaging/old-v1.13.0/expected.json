@@ -99,6 +99,16 @@
   "exit": 0,
   "text": "\n  one  成功率 75.0%（95% 区间 41.7% – 100.0%）· 4 道题\n  two  成功率 75.0%（95% 区间 41.7% – 100.0%）· 4 道题\n\n  one → two  差 +0.0 个点（95.0% 区间 -33.3 – +33.3），4 道题：没有可靠差异\n"
  },
+ "eval-run": {
+  "comparison": {
+   "tasks": 4,
+   "test": "paired_bootstrap",
+   "verdict": "indistinguishable"
+  },
+  "exit": 0,
+  "gate_reasons": [],
+  "verdict": "indistinguishable"
+ },
  "eval-table": {
   "comparisons": [],
   "cost": [
@@ -106,7 +116,7 @@
     "config": "refund-bot@example",
     "over_budget": 0,
     "runs": 24,
-    "seconds": 4.1666666666666665e-05,
+    "seconds": 0.0,
     "tokens_cache_read": null,
     "tokens_cache_write": null,
     "tokens_in": null,
@@ -201,9 +211,9 @@
   "gate_weakened": false,
   "judgement_changes": [],
   "ok": false,
-  "run_id": "run-20261217-134720-674",
+  "run_id": "run-20261217-141948-394",
   "stored": [
-   "run-20261217-134720-674.json"
+   "run-20261217-141948-394.json"
   ],
   "totals": {
    "blocked": 0,
@@ -215,19 +225,24 @@
    "total": 10,
    "unverified": 0
   },
+  "triage": {
+   "tests/test_a.py::test_always_fails": "unknown",
+   "tests/test_a.py::test_recovers": "defect",
+   "tests/test_b.py::test_skips": "data"
+  },
   "verdict": {
-   "reasons": [
-    [
-     "failed",
-     2
-    ]
-   ],
+   "reasons": {
+    "failed": {
+     "blames": 1,
+     "count": 2
+    }
+   },
    "releasable": false,
    "status": "fail"
   },
   "weakened": 0
  },
- "first_report": "reports/run-20261217-134720-674/report.json",
+ "first_report": "reports/run-20261217-141948-394/report.json",
  "merged": {
   "against_baseline": {},
   "against_run": {
@@ -241,7 +256,7 @@
     "tests/test_a.py::test_always_fails"
    ]
   },
-  "against_run_id": "run-20261217-134720-674",
+  "against_run_id": "run-20261217-141948-394",
   "cases": [
    [
     "tests/test_a.py::test_always_fails",
@@ -298,17 +313,23 @@
    "total": 10,
    "unverified": 1
   },
+  "triage": {
+   "tests/test_a.py::test_always_fails": "unknown",
+   "tests/test_a.py::test_breaks": "defect",
+   "tests/test_b.py::test_dropped": "",
+   "tests/test_b.py::test_skips": "data"
+  },
   "verdict": {
-   "reasons": [
-    [
-     "failed",
-     2
-    ],
-    [
-     "unverified",
-     1
-    ]
-   ],
+   "reasons": {
+    "failed": {
+     "blames": 1,
+     "count": 2
+    },
+    "unverified": {
+     "blames": null,
+     "count": 1
+    }
+   },
    "releasable": false,
    "status": "fail"
   },
@@ -338,7 +359,7 @@
     "tests/test_a.py::test_always_fails"
    ]
   },
-  "against_run_id": "run-20261217-134720-674",
+  "against_run_id": "run-20261217-141948-394",
   "cases": [
    [
     "tests/test_a.py::test_always_fails",
@@ -417,21 +438,27 @@
    "total": 10,
    "unverified": 1
   },
+  "triage": {
+   "tests/test_a.py::test_always_fails": "unknown",
+   "tests/test_a.py::test_breaks": "defect",
+   "tests/test_b.py::test_dropped": "",
+   "tests/test_b.py::test_skips": "data"
+  },
   "verdict": {
-   "reasons": [
-    [
-     "failed",
-     2
-    ],
-    [
-     "unverified",
-     1
-    ],
-    [
-     "weakened",
-     2
-    ]
-   ],
+   "reasons": {
+    "failed": {
+     "blames": 1,
+     "count": 2
+    },
+    "unverified": {
+     "blames": null,
+     "count": 1
+    },
+    "weakened": {
+     "blames": null,
+     "count": 2
+    }
+   },
    "releasable": false,
    "status": "fail"
   },

@@ -152,7 +152,11 @@ def conclusions(report) -> dict:
     _run = report.get('against_run') or {}
     return {
         'verdict': {'status': _verdict.get('status'), 'releasable': _verdict.get('releasable'),
-                    'reasons': sorted((_r['kind'], _r.get('count')) for _r in _verdict.get('reasons', []))},
+                    'reasons': {_r['kind']: {'count': _r.get('count'), 'blames': _r.get('blames_system_under_test')}
+                                for _r in _verdict.get('reasons', [])}},
+        # what triage blamed each case that did not pass on: a later version may blame better (CR29),
+        # and then the upgrade guide says so
+        'triage': {_c['nodeid']: _c.get('category') for _c in report.get('cases', []) if _c['status'] != 'PASS'},
         'ok': report.get('ok'),
         'totals': report.get('totals'),
         'cases': sorted((_c['nodeid'], _c['status']) for _c in report.get('cases', [])),
@@ -169,6 +173,14 @@ def conclusions(report) -> dict:
 
 def conclusions_of_a_run(report_path: str) -> dict:
     return conclusions(_load(report_path))
+
+
+def eval_conclusions(report_path: str, code: int) -> dict:
+    """What `eval run --baseline` concluded: the verdict against the baseline, the gate, the exit code."""
+    _r = _load(report_path)
+    return {'exit': code, 'verdict': (_r.get('verdict') or {}).get('status'),
+            'comparison': {_k: (_r.get('comparison') or {}).get(_k) for _k in ('verdict', 'tasks', 'test')},
+            'gate_reasons': (_r.get('gate') or {}).get('reasons')}
 
 
 def make(root: str, out: str) -> dict:
@@ -237,6 +249,7 @@ def make(root: str, out: str) -> dict:
             print(json.dumps({{'success_rate': s['success_rate'], 'tasks': s['tasks'],
                               'outcomes': r.outcomes()}}))
             ''').format(path=_runs[-1])))
+    _expected['eval-run'] = eval_conclusions(_runs[1], _expected['eval-2']['exit'])
     _expected['eval-against-baseline'] = python(_env, _project, textwrap.dedent('''
         import json
         from ipandora.core.eval import EvalRun, baseline
@@ -267,6 +280,9 @@ def make(root: str, out: str) -> dict:
         os.makedirs(os.path.join(out, 'eval-{}'.format(_i)))
         shutil.copy(_runs[_i - 1], os.path.join(out, 'eval-{}'.format(_i)))
     shutil.copy(_eval_base, out)
+    # the example as the release had it: a spec a user wrote against that release, run again after upgrading
+    shutil.copytree(os.path.join(_work, 'agent'), os.path.join(out, 'agent'),
+                    ignore=shutil.ignore_patterns('__pycache__'))
     shutil.copy(_records, out)
     _expected['work'] = _work
     _expected['first_report'] = os.path.relpath(_first, _work)

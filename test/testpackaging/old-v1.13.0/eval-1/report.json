@@ -1,7 +1,7 @@
 {
   "kind": "ipandora.eval",
   "version": 1,
-  "run_id": "eval-20261217-134727-862",
+  "run_id": "eval-20261217-141954-251",
   "manifest": {
     "dataset": "refund-agent",
     "dataset_version": "1",
@@ -21,7 +21,7 @@
     "infra_retries": 0,
     "framework": "1.13.0",
     "python": "3.12.3",
-    "started": "2026-12-17 13:47:27"
+    "started": "2026-12-17 14:19:54"
   },
   "tasks": [
     {
@@ -62,7 +62,7 @@
     }
   ],
   "selfcheck": [],
-  "duration": 0.004,
+  "duration": 0.002,
   "summary": {
     "trials": 12,
     "decided": 12,
@@ -305,7 +305,7 @@
         "tool_calls": 3,
         "turns": 2
       },
-      "seconds": 0.001,
+      "seconds": 0.0,
       "error": "",
       "category": "",
       "ended": "user",
