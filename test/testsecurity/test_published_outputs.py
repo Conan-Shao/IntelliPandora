@@ -81,6 +81,7 @@ PLANTED = {
 
 CONFTEST = '''
     import json
+    import os
     import threading
     from concurrent import futures
     from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -100,7 +101,21 @@ CONFTEST = '''
                                                                      'card': SECRETS['card']}}}}
 
 
+    PAGE = ('<html><head><title>Shop</title></head><body><h1>Sign in</h1>'
+            '<label>Password <input type="password" value="{{}}"></label><p>token: {{}}</p>'
+            '<label>Note <input value="secret={{}}"></label></body></html>').format(
+                SECRETS.get('pagepw', ''), SECRETS.get('pagetext', ''), SECRETS.get('pagenote', ''))
+
+
     class _Handler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            _body = PAGE.encode()
+            self.send_response(200)
+            self.send_header('Content-Type', 'text/html; charset=utf-8')
+            self.send_header('Content-Length', str(len(_body)))
+            self.end_headers()
+            self.wfile.write(_body)
+
         def do_POST(self):
             self.rfile.read(int(self.headers.get('Content-Length') or 0))
             _body = json.dumps(RESPONSE).encode()
@@ -116,6 +131,7 @@ CONFTEST = '''
 
     _HTTP = ThreadingHTTPServer(('127.0.0.1', 0), _Handler)
     threading.Thread(target=_HTTP.serve_forever, daemon=True).start()
+    os.environ['SHOP_URL'] = 'http://127.0.0.1:{{}}'.format(_HTTP.server_address[1])
 
 
     class _Endpoints(EndPointsInterface):
@@ -224,6 +240,40 @@ SECRETS = {
     'err': 'PLANTerr', 'skip': 'PLANTskip', 'claim': 'PLANTclaim', 'claimpw': 'PLANTpwclaim',
 }
 
+PAGE_CASE = '''
+    import os
+
+    from ipandora.core.assertion import assert_all, that
+
+
+    def test_page(page):
+        # served by conftest's server: the values come from secrets.json there, not from this code
+        page.goto(os.environ['SHOP_URL'] + '/page')
+        assert_all(that(page.title(), 'title') == 'never')
+'''
+
+# the page channel: a failed web case keeps the page as an accessibility snapshot, a file beside the
+# report and quoted in it (CR37); needs a browser
+PAGE_SECRETS = {'pagepw': 'PLANTpagepw', 'pagetext': 'PLANTpagetext', 'pagenote': 'PLANTpagenote'}
+PAGE_PLANTED = {
+    'PLANTpagepw': "a password field's value on a page",
+    'PLANTpagetext': 'token: PLANTpagetext in a page\'s text',
+    'PLANTpagenote': 'secret=PLANTpagenote in a text field on a page',
+}
+
+
+def has_browser() -> bool:
+    try:
+        from playwright.sync_api import sync_playwright
+        with sync_playwright() as _p:
+            _p.chromium.launch().close()
+        return True
+    except Exception as exc:  # noqa: BLE001 -- no browser: the page channel is left out, or fails in CI
+        if os.environ.get('IPANDORA_REQUIRE_BROWSER'):
+            pytest.fail('no browser for the page channel: {}'.format(str(exc).splitlines()[0][:120]))
+        return False
+
+
 SPEC = '''
     import json
 
@@ -310,8 +360,12 @@ def published(tmp_path_factory):
         _f.write(textwrap.dedent(CONFTEST).format())
     with open(os.path.join(_project, 'tests', 'test_planted.py'), 'w', encoding='utf-8') as _f:
         _f.write(textwrap.dedent(CASES).format(shop=SHOP))
+    _web = has_browser()
+    if _web:
+        with open(os.path.join(_project, 'tests', 'test_page.py'), 'w', encoding='utf-8') as _f:
+            _f.write(textwrap.dedent(PAGE_CASE).format())
     with open(os.path.join(_project, 'secrets.json'), 'w', encoding='utf-8') as _f:
-        json.dump(SECRETS, _f)
+        json.dump(dict(SECRETS, **PAGE_SECRETS), _f)
     _env = environment(_work)
     _baseline = os.path.join(_project, 'conf', 'judgements.json')
 
@@ -322,7 +376,7 @@ def published(tmp_path_factory):
              '--no-archive', '--junit-xml', os.path.join(_out, 'workers-junit.xml'), '--no-ai')
     # two shards, merged
     for _shard, _select in (('a', 'test_http or test_command or test_mcp or test_grpc'),
-                            ('b', 'test_log_and_output or test_error or test_skip or test_claim')):
+                            ('b', 'test_log_and_output or test_error or test_skip or test_claim or test_page')):
         ipandora(_env, _project, _out, 'shard-' + _shard, 'run', _select, '-d', os.path.join(_out, 'shard-' + _shard),
                  '--no-archive', '--no-store', '--no-ai')
     ipandora(_env, _project, _out, 'merge', 'merge', os.path.join(_out, 'shard-a'), os.path.join(_out, 'shard-b'),
@@ -341,7 +395,9 @@ def published(tmp_path_factory):
     # the baseline and the report history are published with the project and the reports
     _copy(_baseline, os.path.join(_out, 'judgements.json'))
     _copy_tree(os.path.join(_work, 'history'), os.path.join(_out, 'history'))
-    return _out, os.path.join(_work, 'store')
+    # what a case left beside the report -- a page's snapshot -- is uploaded with it in CI
+    _copy_tree(os.path.join(_work, 'artifacts'), os.path.join(_out, 'artifacts'))
+    return _out, os.path.join(_work, 'store'), _web
 
 
 @pytest.fixture(scope='module')
@@ -400,7 +456,7 @@ def leaks(directory: str, markers):
 
 
 def test_nothing_planted_is_published(published):
-    _out, _ = published
+    _out, _, _web = published
     _files = [_p for _p in glob.glob(os.path.join(_out, '**', '*'), recursive=True) if os.path.isfile(_p)]
     # every way of running wrote what it should: the scan below has something to scan
     for _expected in ('history/index.html', 'history/index.json', 'workers/report.html', 'workers/report.json',
@@ -408,7 +464,8 @@ def test_nothing_planted_is_published(published):
                       'merged-junit.xml', 'judgements.json', 'mcp-tools.out', 'mcp-built/report.html',
                       'serial.out', 'workers.out', 'merge.out', 'shard-a/report.json', 'shard-b/report.json'):
         assert os.path.join(_out, _expected) in _files, _expected
-    assert {_k: PLANTED[_k] for _k in leaks(_out, PLANTED)} == {}, leaks(_out, PLANTED)
+    _planted = dict(PLANTED, **(PAGE_PLANTED if _web else {}))
+    assert {_k: _planted[_k] for _k in leaks(_out, _planted)} == {}, leaks(_out, _planted)
 
 
 # Channels whose values are never kept, not even in the run store, by design: each is shown masked
@@ -425,7 +482,7 @@ NOT_KEPT = {
 def test_every_planted_value_went_through(published):
     # planted values that reached nothing would prove nothing: the store, kept as it was, has each one
     # that is evidence, and the rest show masked where they are published
-    _out, _store = published
+    _out, _store, _web = published
     _kept = leaks(_store, PLANTED)
     _missing = sorted(set(PLANTED) - set(_kept) - set(NOT_KEPT))
     assert _missing == [], [PLANTED[_m] for _m in _missing]
@@ -433,15 +490,24 @@ def test_every_planted_value_went_through(published):
         with open(os.path.join(_out, _file), encoding='utf-8') as _f:
             assert _shown in _f.read(), (_marker, _file)
         assert _marker not in _kept, _marker
+    if _web:
+        # a page is kept as its snapshot, masked as it is taken: the file beside the report shows the page
+        _snapshots = glob.glob(os.path.join(_out, 'artifacts', '**', '*test_page*.aria.yaml'), recursive=True)
+        assert _snapshots
+        with open(_snapshots[0], encoding='utf-8') as _f:
+            _page = _f.read()
+        for _shown in ('Sign in', 'token: ***REDACTED***', 'secret=***REDACTED***'):
+            assert _shown in _page, (_shown, _page)
+        assert 'textbox "Password"' in _page and 'PLANTpagepw' not in _page, _page
 
 
 def test_the_cases_ran_as_planted(published):
-    _out, _ = published
+    _out, _, _web = published
     with open(os.path.join(_out, 'workers', 'report.json'), encoding='utf-8') as _f:
         _cases = {_c['nodeid'].split('::')[-1]: _c['status'] for _c in json.load(_f)['cases']}
     assert _cases == {'test_http': 'FAIL', 'test_command': 'FAIL', 'test_mcp': 'FAIL', 'test_grpc': 'FAIL',
                       'test_log_and_output': 'FAIL', 'test_error': 'FAIL', 'test_skip': 'SKIPPED',
-                      'test_claim': 'PASS'}, _cases
+                      'test_claim': 'PASS', **({'test_page[chromium]': 'FAIL'} if _web else {})}, _cases
 
 
 def test_nothing_planted_is_published_by_an_evaluation(evaluated):

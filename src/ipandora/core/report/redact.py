@@ -71,7 +71,7 @@ _KEY_WORDS = (r'password|passwd|pwd|secret|token|api[_-]?key|access[_-]?key|priv
 # was never seen as a key -- the end state's secret went out in the check's
 # text while the same value in the state itself was masked (CR57).
 COLON_KEY = re.compile(
-    r'(?<![A-Za-z0-9_\'"-])(?P<q>[\'"]?)'
+    r'(?<![A-Za-z0-9_-])(?P<q>[\'"]?)'
     r'(?P<name>[A-Za-z0-9_-]{1,64}(?:\.[A-Za-z0-9_-]{1,64}|\[[0-9]{1,6}\]){0,16})(?P=q)[ \t]*[:：][ \t]*')
 COLON_VALUE = re.compile(r'"(?:[^"\\\n]|\\.)*"|\'(?:[^\'\\\n]|\\.)*\'|[^\s,;}\])\'"，；]+')
 # Two steps, not one pattern with the key words inside a [A-Za-z0-9_-]* run:
