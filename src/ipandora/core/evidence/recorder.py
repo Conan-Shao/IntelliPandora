@@ -130,12 +130,13 @@ class CaseEvidence:
     """Faults the case injected (core/faults.py): what, where, from when to when. Read by triage."""
     app_events: List[Dict[str, str]] = field(default_factory=list)
     """Android and iOS: the app's crashes, ANRs and watchdog kills while the case ran (core/android.py, core/ios.py). Read by triage."""
-    perf: List[Dict[str, Any]] = field(default_factory=list)
-    """App performance series the case measured (core/perf.py), with the baselines its judgements used."""
     trace_id: str = ''
     """The W3C trace id of this case's requests (core/tracing.py); set on first use."""
     trace_shown: bool = False
     """The trace went out on a request the exchanges do not list (a browser's): report it on the case."""
+    # added after v1.13.0, so last: a call that passed the earlier fields by position still works
+    perf: List[Dict[str, Any]] = field(default_factory=list)
+    """App performance series the case measured (core/perf.py), with the baselines its judgements used."""
 
     def to_dict(self) -> Dict[str, Any]:
         return {'checks': list(self.checks), 'exchanges': list(self.exchanges)}

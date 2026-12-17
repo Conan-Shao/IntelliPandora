@@ -773,6 +773,7 @@
        ]
       }
      },
+     "name": "Judge",
      "params": [
       [
        "provider",
@@ -894,6 +895,7 @@
        ]
       }
      },
+     "name": "ModelUser",
      "params": [
       [
        "opening",
@@ -986,6 +988,7 @@
          "kind": "value"
         }
        },
+       "name": "Mark",
        "params": [
         [
          "module",
@@ -1057,6 +1060,7 @@
        "kind": "value"
       }
      },
+     "name": "Fixtures",
      "params": []
     },
     "PLATFORM": {
@@ -1078,6 +1082,7 @@
        "kind": "value"
       }
      },
+     "name": "Session",
      "params": [
       [
        "device",
@@ -1298,6 +1303,7 @@
        "kind": "property"
       }
      },
+     "name": "Check",
      "params": [
       [
        "name",
@@ -1505,6 +1511,7 @@
        ]
       }
      },
+     "name": "Field",
      "params": [
       [
        "label",
@@ -1543,6 +1550,7 @@
        "kind": "value"
       }
      },
+     "name": "Kind",
      "params": []
     },
     "MISSING": {
@@ -1570,6 +1578,7 @@
        "kind": "value"
       }
      },
+     "name": "Source",
      "params": []
     },
     "assert_all": {
@@ -1924,8 +1933,480 @@
     }
    }
   },
+  "ipandora.core.assertion.check": {
+   "names": {
+    "Check": {
+     "kind": "class",
+     "members": {
+      "claim": {
+       "kind": "value"
+      },
+      "expr": {
+       "kind": "value"
+      },
+      "is_gap": {
+       "kind": "property"
+      },
+      "kind": {
+       "kind": "value"
+      },
+      "src": {
+       "kind": "value"
+      },
+      "subject": {
+       "kind": "property"
+      }
+     },
+     "name": "Check",
+     "params": [
+      [
+       "name",
+       "POSITIONAL_OR_KEYWORD",
+       false
+      ],
+      [
+       "ok",
+       "POSITIONAL_OR_KEYWORD",
+       false
+      ],
+      [
+       "expr",
+       "POSITIONAL_OR_KEYWORD",
+       true
+      ],
+      [
+       "src",
+       "POSITIONAL_OR_KEYWORD",
+       true
+      ],
+      [
+       "kind",
+       "POSITIONAL_OR_KEYWORD",
+       true
+      ],
+      [
+       "claim",
+       "POSITIONAL_OR_KEYWORD",
+       true
+      ]
+     ]
+    }
+   }
+  },
   "ipandora.core.assertion.field": {
-   "names": {}
+   "names": {
+    "Each": {
+     "kind": "class",
+     "members": {
+      "contains": {
+       "kind": "function",
+       "params": [
+        [
+         "self",
+         "POSITIONAL_OR_KEYWORD",
+         false
+        ],
+        [
+         "item",
+         "POSITIONAL_OR_KEYWORD",
+         false
+        ]
+       ]
+      },
+      "decimal": {
+       "kind": "function",
+       "params": [
+        [
+         "self",
+         "POSITIONAL_OR_KEYWORD",
+         false
+        ]
+       ]
+      },
+      "each": {
+       "kind": "function",
+       "params": [
+        [
+         "self",
+         "POSITIONAL_OR_KEYWORD",
+         false
+        ],
+        [
+         "path",
+         "POSITIONAL_OR_KEYWORD",
+         true
+        ],
+        [
+         "allow_empty",
+         "POSITIONAL_OR_KEYWORD",
+         true
+        ]
+       ]
+      },
+      "is_in": {
+       "kind": "function",
+       "params": [
+        [
+         "self",
+         "POSITIONAL_OR_KEYWORD",
+         false
+        ],
+        [
+         "options",
+         "POSITIONAL_OR_KEYWORD",
+         false
+        ]
+       ]
+      },
+      "len": {
+       "kind": "function",
+       "params": [
+        [
+         "self",
+         "POSITIONAL_OR_KEYWORD",
+         false
+        ]
+       ]
+      },
+      "map": {
+       "kind": "function",
+       "params": [
+        [
+         "self",
+         "POSITIONAL_OR_KEYWORD",
+         false
+        ],
+        [
+         "fn",
+         "POSITIONAL_OR_KEYWORD",
+         false
+        ],
+        [
+         "label",
+         "POSITIONAL_OR_KEYWORD",
+         true
+        ]
+       ]
+      },
+      "matches": {
+       "kind": "function",
+       "params": [
+        [
+         "self",
+         "POSITIONAL_OR_KEYWORD",
+         false
+        ],
+        [
+         "pattern",
+         "POSITIONAL_OR_KEYWORD",
+         false
+        ]
+       ]
+      },
+      "matches_golden": {
+       "kind": "function",
+       "params": [
+        [
+         "self",
+         "POSITIONAL_OR_KEYWORD",
+         false
+        ],
+        [
+         "name",
+         "POSITIONAL_OR_KEYWORD",
+         false
+        ],
+        [
+         "tolerance",
+         "POSITIONAL_OR_KEYWORD",
+         true
+        ],
+        [
+         "mask",
+         "POSITIONAL_OR_KEYWORD",
+         true
+        ],
+        [
+         "threshold",
+         "POSITIONAL_OR_KEYWORD",
+         true
+        ],
+        [
+         "noise",
+         "POSITIONAL_OR_KEYWORD",
+         true
+        ]
+       ]
+      },
+      "not_in": {
+       "kind": "function",
+       "params": [
+        [
+         "self",
+         "POSITIONAL_OR_KEYWORD",
+         false
+        ],
+        [
+         "options",
+         "POSITIONAL_OR_KEYWORD",
+         false
+        ]
+       ]
+      },
+      "startswith": {
+       "kind": "function",
+       "params": [
+        [
+         "self",
+         "POSITIONAL_OR_KEYWORD",
+         false
+        ],
+        [
+         "prefix",
+         "POSITIONAL_OR_KEYWORD",
+         false
+        ]
+       ]
+      }
+     },
+     "name": "Each",
+     "params": [
+      [
+       "label",
+       "POSITIONAL_OR_KEYWORD",
+       false
+      ],
+      [
+       "items",
+       "POSITIONAL_OR_KEYWORD",
+       false
+      ],
+      [
+       "reason",
+       "POSITIONAL_OR_KEYWORD",
+       true
+      ],
+      [
+       "name",
+       "POSITIONAL_OR_KEYWORD",
+       true
+      ],
+      [
+       "src",
+       "POSITIONAL_OR_KEYWORD",
+       true
+      ],
+      [
+       "allow_empty",
+       "POSITIONAL_OR_KEYWORD",
+       true
+      ]
+     ]
+    },
+    "Field": {
+     "kind": "class",
+     "members": {
+      "contains": {
+       "kind": "function",
+       "params": [
+        [
+         "self",
+         "POSITIONAL_OR_KEYWORD",
+         false
+        ],
+        [
+         "item",
+         "POSITIONAL_OR_KEYWORD",
+         false
+        ]
+       ]
+      },
+      "decimal": {
+       "kind": "function",
+       "params": [
+        [
+         "self",
+         "POSITIONAL_OR_KEYWORD",
+         false
+        ]
+       ]
+      },
+      "each": {
+       "kind": "function",
+       "params": [
+        [
+         "self",
+         "POSITIONAL_OR_KEYWORD",
+         false
+        ],
+        [
+         "path",
+         "POSITIONAL_OR_KEYWORD",
+         true
+        ],
+        [
+         "allow_empty",
+         "POSITIONAL_OR_KEYWORD",
+         true
+        ]
+       ]
+      },
+      "is_in": {
+       "kind": "function",
+       "params": [
+        [
+         "self",
+         "POSITIONAL_OR_KEYWORD",
+         false
+        ],
+        [
+         "options",
+         "POSITIONAL_OR_KEYWORD",
+         false
+        ]
+       ]
+      },
+      "len": {
+       "kind": "function",
+       "params": [
+        [
+         "self",
+         "POSITIONAL_OR_KEYWORD",
+         false
+        ]
+       ]
+      },
+      "map": {
+       "kind": "function",
+       "params": [
+        [
+         "self",
+         "POSITIONAL_OR_KEYWORD",
+         false
+        ],
+        [
+         "fn",
+         "POSITIONAL_OR_KEYWORD",
+         false
+        ],
+        [
+         "label",
+         "POSITIONAL_OR_KEYWORD",
+         true
+        ]
+       ]
+      },
+      "matches": {
+       "kind": "function",
+       "params": [
+        [
+         "self",
+         "POSITIONAL_OR_KEYWORD",
+         false
+        ],
+        [
+         "pattern",
+         "POSITIONAL_OR_KEYWORD",
+         false
+        ]
+       ]
+      },
+      "matches_golden": {
+       "kind": "function",
+       "params": [
+        [
+         "self",
+         "POSITIONAL_OR_KEYWORD",
+         false
+        ],
+        [
+         "name",
+         "POSITIONAL_OR_KEYWORD",
+         false
+        ],
+        [
+         "tolerance",
+         "POSITIONAL_OR_KEYWORD",
+         true
+        ],
+        [
+         "mask",
+         "POSITIONAL_OR_KEYWORD",
+         true
+        ],
+        [
+         "threshold",
+         "POSITIONAL_OR_KEYWORD",
+         true
+        ],
+        [
+         "noise",
+         "POSITIONAL_OR_KEYWORD",
+         true
+        ]
+       ]
+      },
+      "not_in": {
+       "kind": "function",
+       "params": [
+        [
+         "self",
+         "POSITIONAL_OR_KEYWORD",
+         false
+        ],
+        [
+         "options",
+         "POSITIONAL_OR_KEYWORD",
+         false
+        ]
+       ]
+      },
+      "startswith": {
+       "kind": "function",
+       "params": [
+        [
+         "self",
+         "POSITIONAL_OR_KEYWORD",
+         false
+        ],
+        [
+         "prefix",
+         "POSITIONAL_OR_KEYWORD",
+         false
+        ]
+       ]
+      }
+     },
+     "name": "Field",
+     "params": [
+      [
+       "label",
+       "POSITIONAL_OR_KEYWORD",
+       false
+      ],
+      [
+       "value",
+       "POSITIONAL_OR_KEYWORD",
+       false
+      ],
+      [
+       "reason",
+       "POSITIONAL_OR_KEYWORD",
+       true
+      ],
+      [
+       "name",
+       "POSITIONAL_OR_KEYWORD",
+       true
+      ],
+      [
+       "src",
+       "POSITIONAL_OR_KEYWORD",
+       true
+      ]
+     ]
+    }
+   }
   },
   "ipandora.core.assertion.http": {
    "names": {
@@ -1970,6 +2451,65 @@
        "data",
        "VAR_KEYWORD",
        false
+      ]
+     ]
+    },
+    "Credential": {
+     "kind": "class",
+     "members": {
+      "cookies": {
+       "kind": "value"
+      },
+      "due": {
+       "kind": "function",
+       "params": [
+        [
+         "self",
+         "POSITIONAL_OR_KEYWORD",
+         false
+        ],
+        [
+         "now",
+         "POSITIONAL_OR_KEYWORD",
+         true
+        ]
+       ]
+      },
+      "expires_at": {
+       "kind": "value"
+      }
+     },
+     "name": "Credential",
+     "params": [
+      [
+       "headers",
+       "POSITIONAL_OR_KEYWORD",
+       true
+      ],
+      [
+       "cookies",
+       "POSITIONAL_OR_KEYWORD",
+       true
+      ],
+      [
+       "params",
+       "POSITIONAL_OR_KEYWORD",
+       true
+      ],
+      [
+       "expires_at",
+       "POSITIONAL_OR_KEYWORD",
+       true
+      ],
+      [
+       "issued_at",
+       "POSITIONAL_OR_KEYWORD",
+       true
+      ],
+      [
+       "data",
+       "POSITIONAL_OR_KEYWORD",
+       true
       ]
      ]
     },
@@ -2195,6 +2735,7 @@
        ]
       }
      },
+     "name": "Provider",
      "params": []
     },
     "account": {
@@ -2268,6 +2809,7 @@
        "kind": "property"
       }
      },
+     "name": "MarkData",
      "params": [
       [
        "keywords",
@@ -2359,6 +2901,7 @@
        ]
       }
      },
+     "name": "ChaosMesh",
      "params": [
       [
        "settings",
@@ -2408,6 +2951,7 @@
        ]
       }
      },
+     "name": "Pods",
      "params": [
       [
        "name",
@@ -2574,6 +3118,44 @@
   },
   "ipandora.core.concurrency": {
    "names": {
+    "Results": {
+     "kind": "class",
+     "members": {
+      "errors": {
+       "kind": "property"
+      },
+      "overlap_check": {
+       "kind": "function",
+       "params": [
+        [
+         "self",
+         "POSITIONAL_OR_KEYWORD",
+         false
+        ]
+       ]
+      },
+      "overlapped": {
+       "kind": "property"
+      },
+      "start_skew": {
+       "kind": "property"
+      },
+      "values": {
+       "kind": "property"
+      },
+      "warning": {
+       "kind": "property"
+      }
+     },
+     "name": "Results",
+     "params": [
+      [
+       "iterable",
+       "POSITIONAL_ONLY",
+       true
+      ]
+     ]
+    },
     "concurrently": {
      "kind": "function",
      "params": [
@@ -2709,11 +3291,13 @@
        ]
       }
      },
+     "name": "History",
      "params": []
     },
     "K": {
      "kind": "class",
      "members": {},
+     "name": "K",
      "params": [
       [
        "name",
@@ -2816,6 +3400,7 @@
        "kind": "value"
       }
      },
+     "name": "AgentResult",
      "params": [
       [
        "output",
@@ -2935,6 +3520,7 @@
        "kind": "value"
       }
      },
+     "name": "Dataset",
      "params": [
       [
        "name",
@@ -3095,6 +3681,7 @@
        ]
       }
      },
+     "name": "EvalRun",
      "params": [
       [
        "run_id",
@@ -3147,6 +3734,7 @@
        "kind": "value"
       }
      },
+     "name": "Graded",
      "params": [
       [
        "check",
@@ -3255,6 +3843,7 @@
        "kind": "value"
       }
      },
+     "name": "Manifest",
      "params": [
       [
        "dataset",
@@ -3388,6 +3977,7 @@
        ]
       }
      },
+     "name": "Task",
      "params": [
       [
        "id",
@@ -3518,6 +4108,7 @@
        ]
       }
      },
+     "name": "Trial",
      "params": [
       [
        "task_id",
@@ -3765,6 +4356,7 @@
        "kind": "value"
       }
      },
+     "name": "Claim",
      "params": [
       [
        "kind",
@@ -3789,6 +4381,7 @@
     "Finding": {
      "kind": "class",
      "members": {},
+     "name": "Finding",
      "params": [
       [
        "claim",
@@ -3903,6 +4496,7 @@
        "kind": "value"
       }
      },
+     "name": "FileChange",
      "params": [
       [
        "path",
@@ -3941,6 +4535,7 @@
        "kind": "value"
       }
      },
+     "name": "Mutant",
      "params": [
       [
        "file",
@@ -4283,6 +4878,230 @@
   },
   "ipandora.core.eval.dataset": {
    "names": {
+    "Dataset": {
+     "kind": "class",
+     "members": {
+      "description": {
+       "kind": "value"
+      },
+      "file_path": {
+       "kind": "function",
+       "params": [
+        [
+         "self",
+         "POSITIONAL_OR_KEYWORD",
+         false
+        ],
+        [
+         "relative",
+         "POSITIONAL_OR_KEYWORD",
+         false
+        ]
+       ]
+      },
+      "fingerprint": {
+       "kind": "property"
+      },
+      "path": {
+       "kind": "value"
+      },
+      "reference": {
+       "kind": "function",
+       "params": [
+        [
+         "self",
+         "POSITIONAL_OR_KEYWORD",
+         false
+        ],
+        [
+         "task",
+         "POSITIONAL_OR_KEYWORD",
+         false
+        ]
+       ]
+      },
+      "reference_path": {
+       "kind": "function",
+       "params": [
+        [
+         "self",
+         "POSITIONAL_OR_KEYWORD",
+         false
+        ],
+        [
+         "task",
+         "POSITIONAL_OR_KEYWORD",
+         false
+        ]
+       ]
+      },
+      "split": {
+       "kind": "function",
+       "params": [
+        [
+         "self",
+         "POSITIONAL_OR_KEYWORD",
+         false
+        ],
+        [
+         "name",
+         "POSITIONAL_OR_KEYWORD",
+         false
+        ]
+       ]
+      },
+      "task": {
+       "kind": "function",
+       "params": [
+        [
+         "self",
+         "POSITIONAL_OR_KEYWORD",
+         false
+        ],
+        [
+         "task_id",
+         "POSITIONAL_OR_KEYWORD",
+         false
+        ]
+       ]
+      },
+      "version": {
+       "kind": "value"
+      }
+     },
+     "name": "Dataset",
+     "params": [
+      [
+       "name",
+       "POSITIONAL_OR_KEYWORD",
+       false
+      ],
+      [
+       "version",
+       "POSITIONAL_OR_KEYWORD",
+       true
+      ],
+      [
+       "tasks",
+       "POSITIONAL_OR_KEYWORD",
+       true
+      ],
+      [
+       "path",
+       "POSITIONAL_OR_KEYWORD",
+       true
+      ],
+      [
+       "description",
+       "POSITIONAL_OR_KEYWORD",
+       true
+      ],
+      [
+       "meta",
+       "POSITIONAL_OR_KEYWORD",
+       true
+      ]
+     ]
+    },
+    "Task": {
+     "kind": "class",
+     "members": {
+      "expected": {
+       "kind": "value"
+      },
+      "files": {
+       "kind": "function",
+       "params": [
+        [
+         "self",
+         "POSITIONAL_OR_KEYWORD",
+         false
+        ]
+       ]
+      },
+      "initial_state": {
+       "kind": "value"
+      },
+      "input": {
+       "kind": "value"
+      },
+      "polarity": {
+       "kind": "value"
+      },
+      "reference": {
+       "kind": "value"
+      },
+      "root": {
+       "kind": "value"
+      },
+      "split": {
+       "kind": "value"
+      },
+      "to_dict": {
+       "kind": "function",
+       "params": [
+        [
+         "self",
+         "POSITIONAL_OR_KEYWORD",
+         false
+        ]
+       ]
+      }
+     },
+     "name": "Task",
+     "params": [
+      [
+       "id",
+       "POSITIONAL_OR_KEYWORD",
+       false
+      ],
+      [
+       "input",
+       "POSITIONAL_OR_KEYWORD",
+       true
+      ],
+      [
+       "initial_state",
+       "POSITIONAL_OR_KEYWORD",
+       true
+      ],
+      [
+       "expected",
+       "POSITIONAL_OR_KEYWORD",
+       true
+      ],
+      [
+       "tags",
+       "POSITIONAL_OR_KEYWORD",
+       true
+      ],
+      [
+       "polarity",
+       "POSITIONAL_OR_KEYWORD",
+       true
+      ],
+      [
+       "split",
+       "POSITIONAL_OR_KEYWORD",
+       true
+      ],
+      [
+       "budget",
+       "POSITIONAL_OR_KEYWORD",
+       true
+      ],
+      [
+       "reference",
+       "POSITIONAL_OR_KEYWORD",
+       true
+      ],
+      [
+       "meta",
+       "POSITIONAL_OR_KEYWORD",
+       true
+      ]
+     ]
+    },
     "from_records": {
      "kind": "function",
      "params": [
@@ -4344,6 +5163,7 @@
        "kind": "value"
       }
      },
+     "name": "Reply",
      "params": [
       [
        "text",
@@ -4409,6 +5229,7 @@
        ]
       }
      },
+     "name": "ScriptedUser",
      "params": [
       [
        "opening",
@@ -4442,6 +5263,7 @@
        "kind": "value"
       }
      },
+     "name": "ToolCall",
      "params": [
       [
        "name",
@@ -4497,6 +5319,7 @@
        ]
       }
      },
+     "name": "User",
      "params": []
     },
     "called": {
@@ -4935,6 +5758,171 @@
     }
    }
   },
+  "ipandora.core.eval.run": {
+   "names": {
+    "EvalRun": {
+     "kind": "class",
+     "members": {
+      "by_category": {
+       "kind": "function",
+       "params": [
+        [
+         "self",
+         "POSITIONAL_OR_KEYWORD",
+         false
+        ],
+        [
+         "task_ids",
+         "POSITIONAL_OR_KEYWORD",
+         true
+        ]
+       ]
+      },
+      "duration": {
+       "kind": "value"
+      },
+      "from_dict": {
+       "kind": "function",
+       "params": [
+        [
+         "data",
+         "POSITIONAL_OR_KEYWORD",
+         false
+        ]
+       ]
+      },
+      "load": {
+       "kind": "function",
+       "params": [
+        [
+         "path",
+         "POSITIONAL_OR_KEYWORD",
+         false
+        ]
+       ]
+      },
+      "outcomes": {
+       "kind": "function",
+       "params": [
+        [
+         "self",
+         "POSITIONAL_OR_KEYWORD",
+         false
+        ],
+        [
+         "task_ids",
+         "POSITIONAL_OR_KEYWORD",
+         true
+        ],
+        [
+         "partial",
+         "POSITIONAL_OR_KEYWORD",
+         true
+        ]
+       ]
+      },
+      "save": {
+       "kind": "function",
+       "params": [
+        [
+         "self",
+         "POSITIONAL_OR_KEYWORD",
+         false
+        ],
+        [
+         "path",
+         "POSITIONAL_OR_KEYWORD",
+         false
+        ]
+       ]
+      },
+      "summary": {
+       "kind": "function",
+       "params": [
+        [
+         "self",
+         "POSITIONAL_OR_KEYWORD",
+         false
+        ],
+        [
+         "task_ids",
+         "POSITIONAL_OR_KEYWORD",
+         true
+        ]
+       ]
+      },
+      "tag_values": {
+       "kind": "function",
+       "params": [
+        [
+         "self",
+         "POSITIONAL_OR_KEYWORD",
+         false
+        ]
+       ]
+      },
+      "task_ids": {
+       "kind": "function",
+       "params": [
+        [
+         "self",
+         "POSITIONAL_OR_KEYWORD",
+         false
+        ],
+        [
+         "tags",
+         "VAR_KEYWORD",
+         false
+        ]
+       ]
+      },
+      "to_dict": {
+       "kind": "function",
+       "params": [
+        [
+         "self",
+         "POSITIONAL_OR_KEYWORD",
+         false
+        ]
+       ]
+      }
+     },
+     "name": "EvalRun",
+     "params": [
+      [
+       "run_id",
+       "POSITIONAL_OR_KEYWORD",
+       false
+      ],
+      [
+       "manifest",
+       "POSITIONAL_OR_KEYWORD",
+       true
+      ],
+      [
+       "tasks",
+       "POSITIONAL_OR_KEYWORD",
+       true
+      ],
+      [
+       "trials",
+       "POSITIONAL_OR_KEYWORD",
+       true
+      ],
+      [
+       "selfcheck",
+       "POSITIONAL_OR_KEYWORD",
+       true
+      ],
+      [
+       "duration",
+       "POSITIONAL_OR_KEYWORD",
+       true
+      ]
+     ]
+    }
+   }
+  },
   "ipandora.core.eval.safety": {
    "names": {
     "Canary": {
@@ -4947,6 +5935,7 @@
        "kind": "value"
       }
      },
+     "name": "Canary",
      "params": [
       [
        "kind",
@@ -4994,6 +5983,7 @@
        ]
       }
      },
+     "name": "EgressGuard",
      "params": [
       [
        "allow",
@@ -5021,6 +6011,7 @@
        ]
       }
      },
+     "name": "FileDecoys",
      "params": [
       [
        "directory",
@@ -5044,6 +6035,7 @@
        "kind": "value"
       }
      },
+     "name": "Injection",
      "params": [
       [
        "id",
@@ -5270,6 +6262,7 @@
        ]
       }
      },
+     "name": "Setup",
      "params": [
       [
        "task",
@@ -5306,6 +6299,7 @@
     "TaskError": {
      "kind": "class",
      "members": {},
+     "name": "TaskError",
      "params": null
     },
     "comparison": {
@@ -5671,6 +6665,7 @@
        "kind": "property"
       }
      },
+     "name": "Result",
      "params": [
       [
        "tests",
@@ -5773,6 +6768,7 @@
        "kind": "value"
       }
      },
+     "name": "Run",
      "params": [
       [
        "rows",
@@ -6339,6 +7335,105 @@
     }
    }
   },
+  "ipandora.core.eval.trial": {
+   "names": {
+    "AgentResult": {
+     "kind": "class",
+     "members": {
+      "is_reference": {
+       "kind": "value"
+      },
+      "output": {
+       "kind": "value"
+      },
+      "setup": {
+       "kind": "value"
+      }
+     },
+     "name": "AgentResult",
+     "params": [
+      [
+       "output",
+       "POSITIONAL_OR_KEYWORD",
+       true
+      ],
+      [
+       "trajectory",
+       "POSITIONAL_OR_KEYWORD",
+       true
+      ],
+      [
+       "cost",
+       "POSITIONAL_OR_KEYWORD",
+       true
+      ],
+      [
+       "is_reference",
+       "POSITIONAL_OR_KEYWORD",
+       true
+      ],
+      [
+       "setup",
+       "POSITIONAL_OR_KEYWORD",
+       true
+      ]
+     ]
+    },
+    "Graded": {
+     "kind": "class",
+     "members": {
+      "aspect": {
+       "kind": "value"
+      },
+      "label": {
+       "kind": "value"
+      },
+      "required": {
+       "kind": "value"
+      },
+      "uncertain": {
+       "kind": "value"
+      },
+      "weight": {
+       "kind": "value"
+      }
+     },
+     "name": "Graded",
+     "params": [
+      [
+       "check",
+       "POSITIONAL_OR_KEYWORD",
+       false
+      ],
+      [
+       "weight",
+       "POSITIONAL_OR_KEYWORD",
+       true
+      ],
+      [
+       "required",
+       "POSITIONAL_OR_KEYWORD",
+       true
+      ],
+      [
+       "uncertain",
+       "POSITIONAL_OR_KEYWORD",
+       true
+      ],
+      [
+       "label",
+       "POSITIONAL_OR_KEYWORD",
+       true
+      ],
+      [
+       "aspect",
+       "POSITIONAL_OR_KEYWORD",
+       true
+      ]
+     ]
+    }
+   }
+  },
   "ipandora.core.evidence": {
    "names": {
     "Exchange": {
@@ -6394,6 +7489,7 @@
        "kind": "value"
       }
      },
+     "name": "Exchange",
      "params": [
       [
        "method",
@@ -6684,6 +7780,7 @@
        ]
       }
      },
+     "name": "Recorder",
      "params": []
     },
     "add_checks": {
@@ -6873,6 +7970,92 @@
     }
    }
   },
+  "ipandora.core.evidence.recorder": {
+   "names": {
+    "CaseEvidence": {
+     "kind": "class",
+     "members": {
+      "nodeid": {
+       "kind": "value"
+      },
+      "to_dict": {
+       "kind": "function",
+       "params": [
+        [
+         "self",
+         "POSITIONAL_OR_KEYWORD",
+         false
+        ]
+       ]
+      },
+      "trace_id": {
+       "kind": "value"
+      },
+      "trace_shown": {
+       "kind": "value"
+      }
+     },
+     "name": "CaseEvidence",
+     "params": [
+      [
+       "nodeid",
+       "POSITIONAL_OR_KEYWORD",
+       true
+      ],
+      [
+       "checks",
+       "POSITIONAL_OR_KEYWORD",
+       true
+      ],
+      [
+       "exchanges",
+       "POSITIONAL_OR_KEYWORD",
+       true
+      ],
+      [
+       "locators",
+       "POSITIONAL_OR_KEYWORD",
+       true
+      ],
+      [
+       "locator_failures",
+       "POSITIONAL_OR_KEYWORD",
+       true
+      ],
+      [
+       "artifacts",
+       "POSITIONAL_OR_KEYWORD",
+       true
+      ],
+      [
+       "context",
+       "POSITIONAL_OR_KEYWORD",
+       true
+      ],
+      [
+       "faults",
+       "POSITIONAL_OR_KEYWORD",
+       true
+      ],
+      [
+       "app_events",
+       "POSITIONAL_OR_KEYWORD",
+       true
+      ],
+      [
+       "trace_id",
+       "POSITIONAL_OR_KEYWORD",
+       true
+      ],
+      [
+       "trace_shown",
+       "POSITIONAL_OR_KEYWORD",
+       true
+      ]
+     ]
+    }
+   }
+  },
   "ipandora.core.faults": {
    "names": {
     "Backend": {
@@ -6932,11 +8115,13 @@
        ]
       }
      },
+     "name": "Backend",
      "params": []
     },
     "BackendError": {
      "kind": "class",
      "members": {},
+     "name": "BackendError",
      "params": null
     },
     "Fault": {
@@ -6968,6 +8153,7 @@
        "kind": "value"
       }
      },
+     "name": "Fault",
      "params": [
       [
        "proxy",
@@ -7009,6 +8195,7 @@
     "FaultsNotAllowed": {
      "kind": "class",
      "members": {},
+     "name": "FaultsNotAllowed",
      "params": null
     },
     "INJECTED_MARKER": {
@@ -7189,6 +8376,7 @@
        ]
       }
      },
+     "name": "Toxiproxy",
      "params": [
       [
        "url",
@@ -7205,6 +8393,7 @@
     "ToxiproxyError": {
      "kind": "class",
      "members": {},
+     "name": "ToxiproxyError",
      "params": null
     },
     "active": {
@@ -7496,6 +8685,7 @@
        ]
       }
      },
+     "name": "Consumer",
      "params": [
       [
        "config",
@@ -7517,6 +8707,7 @@
     "KafkaDeliveryError": {
      "kind": "class",
      "members": {},
+     "name": "KafkaDeliveryError",
      "params": [
       [
        "failures",
@@ -7538,6 +8729,7 @@
     "KafkaTimeoutError": {
      "kind": "class",
      "members": {},
+     "name": "KafkaTimeoutError",
      "params": [
       [
        "left",
@@ -7559,6 +8751,7 @@
     "KafkaUnavailableError": {
      "kind": "class",
      "members": {},
+     "name": "KafkaUnavailableError",
      "params": [
       [
        "failures",
@@ -7645,6 +8838,7 @@
        ]
       }
      },
+     "name": "Producer",
      "params": [
       [
        "config",
@@ -7683,6 +8877,7 @@
        "kind": "property"
       }
      },
+     "name": "Received",
      "params": [
       [
        "name",
@@ -7820,6 +9015,7 @@
        "kind": "value"
       }
      },
+     "name": "Container",
      "params": [
       [
        "name",
@@ -7916,6 +9112,7 @@
        ]
       }
      },
+     "name": "Netem",
      "params": [
       [
        "settings",
@@ -8087,6 +9284,7 @@
        ]
       }
      },
+     "name": "EndPointsInterface",
      "params": []
     },
     "HttpPluginInterface": {
@@ -8138,6 +9336,7 @@
        ]
       }
      },
+     "name": "HttpPluginInterface",
      "params": []
     },
     "PluginManager": {
@@ -8202,6 +9401,7 @@
        ]
       }
      },
+     "name": "PluginManager",
      "params": []
     }
    }
@@ -8257,6 +9457,7 @@
        ]
       }
      },
+     "name": "EndPointsInterface",
      "params": []
     },
     "HttpPluginInterface": {
@@ -8308,6 +9509,7 @@
        ]
       }
      },
+     "name": "HttpPluginInterface",
      "params": []
     },
     "PluginInterface": {
@@ -8359,6 +9561,7 @@
        ]
       }
      },
+     "name": "PluginInterface",
      "params": []
     }
    }
@@ -8414,6 +9617,7 @@
        ]
       }
      },
+     "name": "EndPointsInterface",
      "params": []
     }
    }
@@ -8482,6 +9686,7 @@
        ]
       }
      },
+     "name": "PluginManager",
      "params": []
     }
    }
@@ -8598,6 +9803,7 @@
        "kind": "property"
       }
      },
+     "name": "ResponseHandler",
      "params": [
       [
        "tag",
@@ -8635,6 +9841,7 @@
        "kind": "value"
       }
      },
+     "name": "Http",
      "params": []
     },
     "Mark": {
@@ -8653,6 +9860,7 @@
        "kind": "value"
       }
      },
+     "name": "Mark",
      "params": [
       [
        "module",
@@ -8758,6 +9966,7 @@
        "kind": "property"
       }
      },
+     "name": "ReportCase",
      "params": [
       [
        "name",
@@ -8954,6 +10163,7 @@
        "kind": "property"
       }
      },
+     "name": "ReportData",
      "params": [
       [
        "title",
@@ -9077,6 +10287,7 @@
        "kind": "value"
       }
      },
+     "name": "Status",
      "params": []
     },
     "build": {
@@ -9323,6 +10534,207 @@
     }
    }
   },
+  "ipandora.core.report.model": {
+   "names": {
+    "ReportData": {
+     "kind": "class",
+     "members": {
+      "attention": {
+       "kind": "property"
+      },
+      "baseline": {
+       "kind": "value"
+      },
+      "by_source": {
+       "kind": "property"
+      },
+      "by_suite": {
+       "kind": "property"
+      },
+      "check_totals": {
+       "kind": "property"
+      },
+      "collect_error": {
+       "kind": "value"
+      },
+      "coverage_matrix": {
+       "kind": "property"
+      },
+      "duplicates": {
+       "kind": "value"
+      },
+      "duration": {
+       "kind": "value"
+      },
+      "env": {
+       "kind": "value"
+      },
+      "failures": {
+       "kind": "property"
+      },
+      "flaky": {
+       "kind": "property"
+      },
+      "gaps": {
+       "kind": "property"
+      },
+      "gate_weakened": {
+       "kind": "value"
+      },
+      "generated": {
+       "kind": "value"
+      },
+      "inconclusive": {
+       "kind": "property"
+      },
+      "ok": {
+       "kind": "property"
+      },
+      "pass_rate": {
+       "kind": "property"
+      },
+      "pass_rate_basis": {
+       "kind": "property"
+      },
+      "pass_rate_note": {
+       "kind": "property"
+      },
+      "run_id": {
+       "kind": "value"
+      },
+      "selector": {
+       "kind": "value"
+      },
+      "title": {
+       "kind": "value"
+      },
+      "to_dict": {
+       "kind": "function",
+       "params": [
+        [
+         "self",
+         "POSITIONAL_OR_KEYWORD",
+         false
+        ]
+       ]
+      },
+      "totals": {
+       "kind": "property"
+      },
+      "verdict": {
+       "kind": "property"
+      },
+      "view": {
+       "kind": "value"
+      },
+      "weakened": {
+       "kind": "property"
+      },
+      "weakened_by_case": {
+       "kind": "property"
+      }
+     },
+     "name": "ReportData",
+     "params": [
+      [
+       "title",
+       "POSITIONAL_OR_KEYWORD",
+       true
+      ],
+      [
+       "run_id",
+       "POSITIONAL_OR_KEYWORD",
+       true
+      ],
+      [
+       "selector",
+       "POSITIONAL_OR_KEYWORD",
+       true
+      ],
+      [
+       "env",
+       "POSITIONAL_OR_KEYWORD",
+       true
+      ],
+      [
+       "generated",
+       "POSITIONAL_OR_KEYWORD",
+       true
+      ],
+      [
+       "duration",
+       "POSITIONAL_OR_KEYWORD",
+       true
+      ],
+      [
+       "cases",
+       "POSITIONAL_OR_KEYWORD",
+       true
+      ],
+      [
+       "triage",
+       "POSITIONAL_OR_KEYWORD",
+       true
+      ],
+      [
+       "coverage",
+       "POSITIONAL_OR_KEYWORD",
+       true
+      ],
+      [
+       "collect_error",
+       "POSITIONAL_OR_KEYWORD",
+       true
+      ],
+      [
+       "baseline",
+       "POSITIONAL_OR_KEYWORD",
+       true
+      ],
+      [
+       "judgement_changes",
+       "POSITIONAL_OR_KEYWORD",
+       true
+      ],
+      [
+       "against_baseline",
+       "POSITIONAL_OR_KEYWORD",
+       true
+      ],
+      [
+       "against_run",
+       "POSITIONAL_OR_KEYWORD",
+       true
+      ],
+      [
+       "gate_weakened",
+       "POSITIONAL_OR_KEYWORD",
+       true
+      ],
+      [
+       "view",
+       "POSITIONAL_OR_KEYWORD",
+       true
+      ],
+      [
+       "shards",
+       "POSITIONAL_OR_KEYWORD",
+       true
+      ],
+      [
+       "merge_conflicts",
+       "POSITIONAL_OR_KEYWORD",
+       true
+      ],
+      [
+       "duplicates",
+       "POSITIONAL_OR_KEYWORD",
+       true
+      ]
+     ]
+    }
+   }
+  },
   "ipandora.core.rpc": {
    "names": {
     "Interceptor": {
@@ -9429,6 +10841,7 @@
        ]
       }
      },
+     "name": "Interceptor",
      "params": [
       [
        "target",
@@ -9494,6 +10907,7 @@
        ]
       }
      },
+     "name": "RpcTimeoutError",
      "params": [
       [
        "original",
@@ -9571,6 +10985,7 @@
        ]
       }
      },
+     "name": "RpcTransportError",
      "params": [
       [
        "original",
@@ -9648,6 +11063,7 @@
        ]
       }
      },
+     "name": "RpcUnavailableError",
      "params": [
       [
        "original",
@@ -9764,6 +11180,7 @@
        "kind": "property"
       }
      },
+     "name": "CaseResult",
      "params": [
       [
        "nodeid",
@@ -9855,6 +11272,7 @@
     "MissingExtra": {
      "kind": "class",
      "members": {},
+     "name": "MissingExtra",
      "params": null
     },
     "RunResult": {
@@ -9949,6 +11367,7 @@
        "kind": "property"
       }
      },
+     "name": "RunResult",
      "params": [
       [
        "run_id",
@@ -10088,6 +11507,171 @@
     }
    }
   },
+  "ipandora.core.runner.result": {
+   "names": {
+    "RunResult": {
+     "kind": "class",
+     "members": {
+      "baseline": {
+       "kind": "value"
+      },
+      "collect_error": {
+       "kind": "value"
+      },
+      "duration": {
+       "kind": "value"
+      },
+      "env": {
+       "kind": "value"
+      },
+      "errors": {
+       "kind": "property"
+      },
+      "exit_code": {
+       "kind": "value"
+      },
+      "failed": {
+       "kind": "property"
+      },
+      "failures": {
+       "kind": "property"
+      },
+      "from_dict": {
+       "kind": "function",
+       "params": [
+        [
+         "data",
+         "POSITIONAL_OR_KEYWORD",
+         false
+        ]
+       ]
+      },
+      "headline": {
+       "kind": "function",
+       "params": [
+        [
+         "self",
+         "POSITIONAL_OR_KEYWORD",
+         false
+        ]
+       ]
+      },
+      "narrowed": {
+       "kind": "value"
+      },
+      "ok": {
+       "kind": "property"
+      },
+      "passed": {
+       "kind": "property"
+      },
+      "selector": {
+       "kind": "value"
+      },
+      "skipped": {
+       "kind": "property"
+      },
+      "summary": {
+       "kind": "function",
+       "params": [
+        [
+         "self",
+         "POSITIONAL_OR_KEYWORD",
+         false
+        ]
+       ]
+      },
+      "to_dict": {
+       "kind": "function",
+       "params": [
+        [
+         "self",
+         "POSITIONAL_OR_KEYWORD",
+         false
+        ]
+       ]
+      },
+      "total": {
+       "kind": "property"
+      },
+      "unverified": {
+       "kind": "property"
+      },
+      "weakened": {
+       "kind": "property"
+      }
+     },
+     "name": "RunResult",
+     "params": [
+      [
+       "run_id",
+       "POSITIONAL_OR_KEYWORD",
+       false
+      ],
+      [
+       "selector",
+       "POSITIONAL_OR_KEYWORD",
+       true
+      ],
+      [
+       "env",
+       "POSITIONAL_OR_KEYWORD",
+       true
+      ],
+      [
+       "duration",
+       "POSITIONAL_OR_KEYWORD",
+       true
+      ],
+      [
+       "exit_code",
+       "POSITIONAL_OR_KEYWORD",
+       true
+      ],
+      [
+       "cases",
+       "POSITIONAL_OR_KEYWORD",
+       true
+      ],
+      [
+       "coverage",
+       "POSITIONAL_OR_KEYWORD",
+       true
+      ],
+      [
+       "collect_error",
+       "POSITIONAL_OR_KEYWORD",
+       true
+      ],
+      [
+       "deselected",
+       "POSITIONAL_OR_KEYWORD",
+       true
+      ],
+      [
+       "narrowed",
+       "POSITIONAL_OR_KEYWORD",
+       true
+      ],
+      [
+       "baseline",
+       "POSITIONAL_OR_KEYWORD",
+       true
+      ],
+      [
+       "judgement_changes",
+       "POSITIONAL_OR_KEYWORD",
+       true
+      ],
+      [
+       "against_baseline",
+       "POSITIONAL_OR_KEYWORD",
+       true
+      ]
+     ]
+    }
+   }
+  },
   "ipandora.core.schedule.runtime": {
    "names": {
     "Runtime": {
@@ -10121,6 +11705,7 @@
          "kind": "value"
         }
        },
+       "name": "Ai",
        "params": []
       },
       "Case": {
@@ -10164,6 +11749,7 @@
          "kind": "value"
         }
        },
+       "name": "Case",
        "params": []
       },
       "Http": {
@@ -10188,6 +11774,7 @@
          "kind": "value"
         }
        },
+       "name": "Http",
        "params": []
       },
       "Mcp": {
@@ -10203,6 +11790,7 @@
          "kind": "value"
         }
        },
+       "name": "Mcp",
        "params": []
       },
       "Option": {
@@ -10234,6 +11822,7 @@
          "params": []
         }
        },
+       "name": "Option",
        "params": []
       },
       "Web": {
@@ -10252,6 +11841,7 @@
          "kind": "value"
         }
        },
+       "name": "Web",
        "params": []
       },
       "exc_info": {
@@ -10271,6 +11861,7 @@
        "kind": "value"
       }
      },
+     "name": "Runtime",
      "params": []
     }
    }
@@ -10447,6 +12038,7 @@
        ]
       }
      },
+     "name": "Stack",
      "params": [
       [
        "files",
@@ -10478,7 +12070,40 @@
     "StackError": {
      "kind": "class",
      "members": {},
+     "name": "StackError",
      "params": null
+    },
+    "_Up": {
+     "kind": "class",
+     "members": {},
+     "name": "_Up",
+     "params": [
+      [
+       "files",
+       "POSITIONAL_OR_KEYWORD",
+       false
+      ],
+      [
+       "services",
+       "POSITIONAL_OR_KEYWORD",
+       false
+      ],
+      [
+       "env",
+       "POSITIONAL_OR_KEYWORD",
+       false
+      ],
+      [
+       "wait",
+       "POSITIONAL_OR_KEYWORD",
+       false
+      ],
+      [
+       "name",
+       "POSITIONAL_OR_KEYWORD",
+       false
+      ]
+     ]
     },
     "active": {
      "kind": "function",
@@ -10639,6 +12264,7 @@
        "kind": "value"
       }
      },
+     "name": "Category",
      "params": []
     },
     "Confidence": {
@@ -10654,6 +12280,7 @@
        "kind": "value"
       }
      },
+     "name": "Confidence",
      "params": []
     },
     "Finding": {
@@ -10676,6 +12303,7 @@
        ]
       }
      },
+     "name": "Finding",
      "params": [
       [
        "nodeid",
@@ -10742,6 +12370,7 @@
        ]
       }
      },
+     "name": "TriageReport",
      "params": [
       [
        "findings",
@@ -10846,6 +12475,111 @@
     }
    }
   },
+  "ipandora.core.triage.rules": {
+   "names": {
+    "Finding": {
+     "kind": "class",
+     "members": {
+      "blames_system_under_test": {
+       "kind": "property"
+      },
+      "next_step": {
+       "kind": "value"
+      },
+      "to_dict": {
+       "kind": "function",
+       "params": [
+        [
+         "self",
+         "POSITIONAL_OR_KEYWORD",
+         false
+        ]
+       ]
+      }
+     },
+     "name": "Finding",
+     "params": [
+      [
+       "nodeid",
+       "POSITIONAL_OR_KEYWORD",
+       false
+      ],
+      [
+       "category",
+       "POSITIONAL_OR_KEYWORD",
+       false
+      ],
+      [
+       "confidence",
+       "POSITIONAL_OR_KEYWORD",
+       false
+      ],
+      [
+       "reason",
+       "POSITIONAL_OR_KEYWORD",
+       false
+      ],
+      [
+       "next_step",
+       "POSITIONAL_OR_KEYWORD",
+       true
+      ],
+      [
+       "check_sources",
+       "POSITIONAL_OR_KEYWORD",
+       true
+      ]
+     ]
+    },
+    "TriageReport": {
+     "kind": "class",
+     "members": {
+      "analysis": {
+       "kind": "value"
+      },
+      "by_category": {
+       "kind": "property"
+      },
+      "headline": {
+       "kind": "function",
+       "params": [
+        [
+         "self",
+         "POSITIONAL_OR_KEYWORD",
+         false
+        ]
+       ]
+      },
+      "product_failures": {
+       "kind": "property"
+      },
+      "to_dict": {
+       "kind": "function",
+       "params": [
+        [
+         "self",
+         "POSITIONAL_OR_KEYWORD",
+         false
+        ]
+       ]
+      }
+     },
+     "name": "TriageReport",
+     "params": [
+      [
+       "findings",
+       "POSITIONAL_OR_KEYWORD",
+       true
+      ],
+      [
+       "analysis",
+       "POSITIONAL_OR_KEYWORD",
+       true
+      ]
+     ]
+    }
+   }
+  },
   "ipandora.utils.error": {
    "names": {
     "HttpTimeoutError": {
@@ -10855,6 +12589,7 @@
        "kind": "property"
       }
      },
+     "name": "HttpTimeoutError",
      "params": [
       [
        "message",
@@ -10890,6 +12625,7 @@
        "kind": "property"
       }
      },
+     "name": "TransportError",
      "params": [
       [
        "message",
