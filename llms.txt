@@ -7,6 +7,7 @@ Documentation is Markdown in the repository and is the single source. The refere
 ## Start here
 
 - [Support matrix](docs/guide/support.md): what the framework tests and how far each item is verified -- verified in CI on the real thing, unverified (by design, stand-ins only), or not supported (CLI and MCP servers as systems under test are planned; platform mini programs are out of scope)
+- [Upgrading from v1.13](docs/guide/upgrade.md): every change an upgrade meets -- comparisons that count trial noise once (#232), `--partial` scored as scores, Python 3.10 dropped, `api.mark` parameters removed, `hierarchical_bootstrap()` deprecated, run ids with a random suffix -- each with who is affected, how to tell and what to do
 - [Quick start](docs/guide/quickstart.md): install, `ipandora init`, first run, accept the judgement baseline
 - [Why not plain pytest](docs/guide/why.md): what pytest and its plugins already do, and what this adds
 - [AGENTS.md template for test projects](src/ipandora/templates/project/AGENTS.md): rules for agents writing tests, each tied to a gate or a report signal
