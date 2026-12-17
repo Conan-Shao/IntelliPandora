@@ -352,6 +352,34 @@ def pytest_unconfigure(config):
     _PATCHED.clear()
 
 
+def pytest_sessionstart(session):
+    _redact_terminal(session.config)
+
+
+def _redact_terminal(config) -> None:
+    """
+    What pytest prints of a failure -- its message, the error, the stdout and
+    log it captured -- goes through the masking the report goes through
+    (decision 33 §A3). That output is the run's CI log, often public: a token a
+    case printed, or an assertion that quoted one, was written there as it was
+    while the report beside it masked it. Every line pytest writes passes
+    through the writer's write(): line(), sep() and the source it shows too.
+    On xdist the workers' reports are printed here, by the controller.
+    """
+    _reporter = config.pluginmanager.get_plugin('terminalreporter')
+    _writer = getattr(_reporter, '_tw', None)
+    if _writer is None or getattr(_writer, '_ipandora_redacts', False):
+        return
+    from ipandora.core.report.redact import redact_text
+    _write = _writer.write
+
+    def write(msg, *args, **kwargs):
+        return _write(redact_text(msg) if isinstance(msg, str) else msg, *args, **kwargs)
+
+    _writer.write = write
+    _writer._ipandora_redacts = True
+
+
 @pytest.hookimpl(trylast=True)
 def pytest_collection_modifyitems(config, items):
     """

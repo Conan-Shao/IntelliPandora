@@ -135,6 +135,46 @@ def _redact_colon_pairs(text: str) -> str:
     return ''.join(_out)
 
 
+# A judgement on a credential-named value: its claim `password == '…'`, its text
+# `password = '…' (expected '…')`. Neither `key: value` nor `key=value`, so the
+# expected value went into the report and the committed judgement baseline as written
+# (decision 33 §A3). The operator has a space on each side: `password=x` is a pair, above.
+JUDGED = re.compile(
+    r'(?<![A-Za-z0-9_\'"-])'
+    r'(?P<name>[A-Za-z0-9_-]{1,64}(?:\.[A-Za-z0-9_-]{1,64}|\[[0-9]{1,6}\]){0,16})'
+    r'[ \t]+(?:==|!=|<=|>=|=|<|>)[ \t]+')
+EXPECTED = re.compile(r'[ \t]*\((?:expected|应为)[ \t]+')
+
+
+def _redact_judged(text: str) -> str:
+    _out, _pos = [], 0
+    for _key in JUDGED.finditer(text):
+        if _key.start() < _pos or not SECRET_KEYS.search(_key.group('name')):
+            continue
+        _at = _key.end()
+        while True:
+            _value = COLON_VALUE.match(text, _at)
+            if _value is None:
+                break
+            _val = _value.group(0)
+            if _val[:1] in ('"', "'") and len(_val) > 2:
+                _masked = _val[0] + MASK + _val[0]
+            elif _val[:1] not in ('"', "'") and _val != MASK:
+                _masked = MASK
+            else:
+                _masked = _val                  # empty, or masked already
+            _out.append(text[_pos:_value.start()])
+            _out.append(_masked)
+            _pos = _value.end()
+            # `(expected 'hunter2')` after the actual value is the same credential
+            _then = EXPECTED.match(text, _pos)
+            if _then is None:
+                break
+            _at = _then.end()
+    _out.append(text[_pos:])
+    return ''.join(_out)
+
+
 # One key=value run of a form body, a query string or a cookie line:
 # `password=hunter2` in `username=alice&password=hunter2`.
 SEGMENT = re.compile(r'[^&?;\s]+')
@@ -265,6 +305,8 @@ def redact_text(value: str) -> str:
     _out = MNEMONIC.sub(MASK, _out)
     if '=' in _out:
         _out = _redact_pairs(_out)
+    if '=' in _out or '<' in _out or '>' in _out:
+        _out = _redact_judged(_out)
     if ':' in _out or '：' in _out:
         _out = _redact_colon_pairs(_out)
     return _out

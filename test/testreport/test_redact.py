@@ -184,3 +184,47 @@ class TestWhatLeavesForAnAgent:
         monkeypatch.setattr(store, 'load', lambda run_id: _run)
         _explained = repr(api.explain('run-x'))
         assert JWT not in _explained and 'hunter2' not in _explained
+
+
+class TestJudgedValues:
+    """A judgement on a credential-named value: its claim and its text (decision 33 §A3)."""
+
+    @pytest.mark.parametrize('text, masked', [
+        ("password == 'hunter2'", "password == '{m}'"),
+        ("password = 'hunter2' (expected 'hunter2')", "password = '{m}' (expected '{m}')"),  # pragma: allowlist secret
+        ("token = 'a' (应为 'b')", "token = '{m}' (应为 '{m}')"),
+        ('user.token != abc123', 'user.token != {m}'),
+        ('items[0].api_key >= 5', 'items[0].api_key >= {m}'),
+        ('session_id < 9', 'session_id < {m}'),
+        ('secret > "x"', 'secret > "{m}"'),
+        ("[FAIL] password == 'q' (derived) | password = 'w' (expected 'q')",
+         "[FAIL] password == '{m}' (derived) | password = '{m}' (expected '{m}')"),
+        ("x=1 password = 'p' and name == 'n'", "x=1 password = '{m}' and name == 'n'"),
+    ])
+    def test_the_value_is_masked(self, text, masked):
+        assert redact_text(text) == masked.format(m=MASK)
+
+    @pytest.mark.parametrize('text', [
+        'count == 3', "status = 'ok' (expected 'PAID')", "password == ''", "password == '{}'".format(MASK),
+        "the password is 'hunter2'",    # no operator
+    ])
+    def test_the_rest_is_left(self, text):
+        assert redact_text(text) == text
+
+    def test_without_spaces_it_is_a_pair(self):
+        assert redact_text('password==hunter2') == 'password={}'.format(MASK)
+
+    def test_only_the_judged_value_and_its_expected_one(self):
+        # what follows the expected value is not part of it
+        assert redact_text("token = 'a' (expected 'b'), status = 'ok'") == \
+            "token = '{m}' (expected '{m}'), status = 'ok'".format(m=MASK)
+        assert redact_text("token = {m} (expected 'b')".format(m=MASK)) == \
+            "token = {m} (expected '{m}')".format(m=MASK)
+
+    def test_a_judgement_on_another_value_first(self):
+        # a clause on a value that is no credential does not end the search
+        assert redact_text("count == 3 and password == 'p'") == "count == 3 and password == '{}'".format(MASK)
+
+    @pytest.mark.parametrize('text', ['password == ', 'password == ""', "token = '' (expected '')"])
+    def test_nothing_to_mask(self, text):
+        assert redact_text(text) == text
