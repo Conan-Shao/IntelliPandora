@@ -160,3 +160,22 @@ class TestCardSchemes:
     ])
     def test_just_outside_them(self, prefix, length):
         assert not is_card(_luhn_complete(prefix, length))
+
+
+class TestNestedKeys:
+    """CR70: a credential-named key whose value is another `key: value` showed the secret after it."""
+
+    @pytest.mark.parametrize('text,masked', [
+        ('credentials: password: hunter2', 'credentials: password: ' + MASK),  # pragma: allowlist secret
+        ('bad config at secret: api_key: sk-live-123', 'bad config at secret: api_key: ' + MASK),
+        ('credentials: db: hunter2', 'credentials: db: ' + MASK),
+        ('secret: a: b: deep', 'secret: a: b: ' + MASK),
+        ('credentials:\tpassword:\thunter2', 'credentials:\tpassword:\t' + MASK),  # pragma: allowlist secret
+        ('credentials: password: hunter2, user: alice', 'credentials: password: {}, user: alice'.format(MASK)),
+    ])
+    def test_the_innermost_value_is_masked(self, text, masked):
+        assert redact_text(text) == masked
+
+    def test_a_value_with_a_colon_and_no_space_is_one_value(self):
+        # `user:pass` is a credential written with a colon in it, not a key: all of it goes
+        assert redact_text('token: user:pass') == 'token: ' + MASK
