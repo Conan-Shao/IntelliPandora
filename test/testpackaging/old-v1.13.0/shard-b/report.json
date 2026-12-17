@@ -1,0 +1,200 @@
+{
+  "title": "IntelliPandora Test Report",
+  "run_id": "run-20261217-134725-787",
+  "selector": "tests/test_b.py",
+  "env": "",
+  "generated": "2026-12-17 13:47:26",
+  "duration": 1.053,
+  "ok": true,
+  "view": "tests",
+  "verdict": {
+    "status": "review",
+    "label": "通过，但需要复核",
+    "releasable": true,
+    "sentence": "1 条用例通过了但什么都没判定。",
+    "reasons": [
+      {
+        "kind": "unverified",
+        "count": 1
+      }
+    ]
+  },
+  "totals": {
+    "total": 4,
+    "passed": 2,
+    "failed": 0,
+    "error": 0,
+    "skipped": 1,
+    "blocked": 0,
+    "gap": 0,
+    "unverified": 1
+  },
+  "pass_rate": "100.0%",
+  "pass_rate_basis": {
+    "passed": 2,
+    "denominator": 2,
+    "not_counted": {
+      "skipped": 1,
+      "unverified": 1
+    }
+  },
+  "pass_rate_note": "不计入分母：跳过 1 条、未判定 1 条",
+  "gate_weakened": false,
+  "collect_error": "",
+  "baseline": "",
+  "judgement_changes": [],
+  "weakened": 0,
+  "against_baseline": {},
+  "against_run": {},
+  "triage": {
+    "headline": "1 data",
+    "by_category": {
+      "data": 1
+    },
+    "blames_system_under_test": 0,
+    "findings": [
+      {
+        "nodeid": "tests/test_b.py::test_skips",
+        "category": "data",
+        "confidence": "high",
+        "reason": "前置条件不满足，用例没有执行：no data in this environment",
+        "next_step": "检查这条用例依赖的账号、夹具或数据状态",
+        "check_sources": []
+      }
+    ]
+  },
+  "check_totals": {
+    "passed": 2,
+    "failed": 0,
+    "gap": 0
+  },
+  "by_source": {
+    "derived": {
+      "passed": 2,
+      "failed": 0
+    }
+  },
+  "gaps": [],
+  "coverage": [],
+  "coverage_axes": [],
+  "shards": [],
+  "merge_conflicts": [],
+  "duplicates": 0,
+  "flaky": [],
+  "cases": [
+    {
+      "name": "test_skips",
+      "nodeid": "tests/test_b.py::test_skips",
+      "status": "SKIPPED",
+      "duration": 0.001,
+      "message": "no data in this environment",
+      "category": "data",
+      "reason": "前置条件不满足，用例没有执行：no data in this environment",
+      "next_step": "检查这条用例依赖的账号、夹具或数据状态",
+      "confidence": "high",
+      "suite": "test_b.py",
+      "title": "",
+      "dims": {},
+      "flaky": "",
+      "checks": [],
+      "exchanges": [],
+      "artifacts": [],
+      "faults": [],
+      "trace_id": "",
+      "trace_url": "",
+      "checks_passed": 0,
+      "checks_failed": 0,
+      "gaps": []
+    },
+    {
+      "name": "test_param[1]",
+      "nodeid": "tests/test_b.py::test_param[1]",
+      "status": "PASS",
+      "duration": 0.001,
+      "message": "",
+      "category": "",
+      "reason": "",
+      "next_step": "",
+      "confidence": "",
+      "suite": "test_b.py",
+      "title": "",
+      "dims": {},
+      "flaky": "",
+      "checks": [
+        {
+          "name": "n > 0",
+          "ok": true,
+          "kind": "assert",
+          "expr": "n = 1 (expected > 0)",
+          "src": "derived",
+          "claim": "n > 0"
+        }
+      ],
+      "exchanges": [],
+      "artifacts": [],
+      "faults": [],
+      "trace_id": "",
+      "trace_url": "",
+      "checks_passed": 1,
+      "checks_failed": 0,
+      "gaps": []
+    },
+    {
+      "name": "test_param[2]",
+      "nodeid": "tests/test_b.py::test_param[2]",
+      "status": "PASS",
+      "duration": 0.0,
+      "message": "",
+      "category": "",
+      "reason": "",
+      "next_step": "",
+      "confidence": "",
+      "suite": "test_b.py",
+      "title": "",
+      "dims": {},
+      "flaky": "",
+      "checks": [
+        {
+          "name": "n > 0",
+          "ok": true,
+          "kind": "assert",
+          "expr": "n = 2 (expected > 0)",
+          "src": "derived",
+          "claim": "n > 0"
+        }
+      ],
+      "exchanges": [],
+      "artifacts": [],
+      "faults": [],
+      "trace_id": "",
+      "trace_url": "",
+      "checks_passed": 1,
+      "checks_failed": 0,
+      "gaps": []
+    },
+    {
+      "name": "test_dropped",
+      "nodeid": "tests/test_b.py::test_dropped",
+      "status": "UNVERIFIED",
+      "duration": 0.0,
+      "message": "通过了，但没有任何判定：没有 Check、没有成立的 assert、没有 pytest.raises",
+      "category": "",
+      "reason": "",
+      "next_step": "",
+      "confidence": "",
+      "suite": "test_b.py",
+      "title": "",
+      "dims": {},
+      "flaky": "",
+      "checks": [],
+      "exchanges": [],
+      "artifacts": [],
+      "faults": [],
+      "trace_id": "",
+      "trace_url": "",
+      "checks_passed": 0,
+      "checks_failed": 0,
+      "gaps": []
+    }
+  ]
+}

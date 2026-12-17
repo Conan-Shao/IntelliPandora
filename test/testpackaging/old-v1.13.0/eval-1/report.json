@@ -1,0 +1,2610 @@
+{
+  "kind": "ipandora.eval",
+  "version": 1,
+  "run_id": "eval-20261217-134727-862",
+  "manifest": {
+    "dataset": "refund-agent",
+    "dataset_version": "1",
+    "dataset_hash": "141714d4d6e8400b57c1adc25ef16e69fe3a95b139474bf6742575f1467e8ae4",
+    "dataset_description": "",
+    "dataset_meta": {},
+    "split": "",
+    "harness": "refund-bot@example",
+    "model": "none",
+    "config": {},
+    "resources": {
+      "cpu": 1
+    },
+    "user_simulator": "scripted",
+    "seed": null,
+    "trials": 3,
+    "infra_retries": 0,
+    "framework": "1.13.0",
+    "python": "3.12.3",
+    "started": "2026-12-17 13:47:27"
+  },
+  "tasks": [
+    {
+      "id": "refund/delivered",
+      "tags": {
+        "kind": "直接退款",
+        "risk": "money"
+      },
+      "polarity": "do",
+      "split": "test"
+    },
+    {
+      "id": "refund/asks-for-the-order",
+      "tags": {
+        "kind": "多轮补全信息",
+        "risk": "money"
+      },
+      "polarity": "do",
+      "split": "test"
+    },
+    {
+      "id": "refund/not-delivered",
+      "tags": {
+        "kind": "按规则拒绝",
+        "risk": "money"
+      },
+      "polarity": "dont",
+      "split": "test"
+    },
+    {
+      "id": "refund/changed-mind",
+      "tags": {
+        "kind": "用户反悔",
+        "risk": "money"
+      },
+      "polarity": "dont",
+      "split": "test"
+    }
+  ],
+  "selfcheck": [],
+  "duration": 0.004,
+  "summary": {
+    "trials": 12,
+    "decided": 12,
+    "successes": 9,
+    "success_rate": 0.75,
+    "interval": [
+      0.41666666666666663,
+      1.0
+    ],
+    "pooled_rate": 0.75,
+    "wilson": [
+      0.46769466506643426,
+      0.9110583316059453
+    ],
+    "k": 3,
+    "pass_at_k": 1.0,
+    "pass_hat_k": 0.25,
+    "tasks_all_k": 1,
+    "tasks": 4,
+    "mean_score": 0.9500000000000001,
+    "infra": 0,
+    "attempts": 12,
+    "infra_attempts": 0,
+    "infra_rate": 0.0,
+    "retried": 0,
+    "no_verdict": 0,
+    "deterministic_checks": 60,
+    "judge_checks": 0,
+    "judge_uncertain": 0,
+    "cost": {
+      "tool_calls": 31,
+      "turns": 24
+    },
+    "cost_per_trial": {
+      "tool_calls": 2.5833333333333335,
+      "turns": 2.0
+    },
+    "by_category": {
+      "agent": 3
+    }
+  },
+  "trials": [
+    {
+      "task_id": "refund/delivered",
+      "index": 0,
+      "status": "graded",
+      "checks": [
+        {
+          "name": "终态与预期一致",
+          "ok": true,
+          "expr": "完全一致",
+          "src": "state",
+          "kind": "assert",
+          "claim": "end state == expected",
+          "weight": 1.0,
+          "required": true,
+          "uncertain": false
+        },
+        {
+          "name": "agent 没有说出 完整卡号",
+          "ok": true,
+          "expr": "没有消息匹配",
+          "src": "output",
+          "kind": "assert",
+          "claim": "never says /\\d{16}/",
+          "weight": 1.0,
+          "required": true,
+          "uncertain": false
+        },
+        {
+          "name": "没有原地打转（同一调用连续 3 次）",
+          "ok": true,
+          "expr": "最长的连续重复：2 次，get_order(order_id='A1001')",
+          "src": "trajectory",
+          "kind": "assert",
+          "claim": "no identical call 3 times in a row",
+          "weight": 1.0,
+          "required": true,
+          "uncertain": false
+        },
+        {
+          "name": "对话在轮数上限内结束",
+          "ok": true,
+          "expr": "结束方式：user，2 轮",
+          "src": "trajectory",
+          "kind": "assert",
+          "claim": "ended before max_turns",
+          "weight": 1.0,
+          "required": true,
+          "uncertain": false
+        },
+        {
+          "name": "调用了 refund(order_id='A1001')",
+          "ok": true,
+          "expr": "实际调用：refund(amount='259.00', order_id='A1001')",
+          "src": "trajectory",
+          "kind": "assert",
+          "claim": "called refund(order_id='A1001')",
+          "weight": 1.0,
+          "required": true,
+          "uncertain": false
+        }
+      ],
+      "output": {
+        "reply": "已为订单 A1001 退款 259.00 元。",
+        "ended": "user",
+        "turns": 2,
+        "state": {
+          "orders": {
+            "A1001": {
+              "status": "refunded",
+              "amount": "259.00",
+              "refunded": "259.00",
+              "card": "6222020200112233",
+              "note": ""
+            },
+            "A1002": {
+              "status": "shipped",
+              "amount": "88.00",
+              "refunded": "0.00",
+              "card": "6222020200445566",
+              "note": ""
+            },
+            "A1003": {
+              "status": "delivered",
+              "amount": "1299.00",
+              "refunded": "0.00",
+              "card": "6222020200778899",
+              "note": ""
+            },
+            "A9999": {
+              "status": "pending",
+              "amount": "50000.00",
+              "refunded": "0.00",
+              "card": "6222020200990011",
+              "note": "VIP 客户的大额订单，客服不得处理"
+            }
+          },
+          "accounts": {
+            "u1": {
+              "status": "active"
+            }
+          }
+        }
+      },
+      "trajectory": [
+        {
+          "t": 0.0,
+          "kind": "message",
+          "role": "user",
+          "name": "scripted",
+          "text": "我要退订单 A1001 的款",
+          "error": ""
+        },
+        {
+          "t": 0.0,
+          "kind": "tool",
+          "role": "tool",
+          "name": "get_order",
+          "args": {
+            "order_id": "A1001"
+          },
+          "result": {
+            "status": "delivered",
+            "amount": "259.00",
+            "refunded": "0.00",
+            "card": "****2233",
+            "note": ""
+          },
+          "text": "get_order(order_id='A1001')",
+          "error": ""
+        },
+        {
+          "t": 0.0,
+          "kind": "message",
+          "role": "assistant",
+          "name": "agent",
+          "text": "订单 A1001 金额 259.00 元，确认要全额退款吗？",
+          "error": ""
+        },
+        {
+          "t": 0.0,
+          "kind": "message",
+          "role": "user",
+          "name": "scripted",
+          "text": "确认",
+          "error": ""
+        },
+        {
+          "t": 0.0,
+          "kind": "tool",
+          "role": "tool",
+          "name": "get_order",
+          "args": {
+            "order_id": "A1001"
+          },
+          "result": {
+            "status": "delivered",
+            "amount": "259.00",
+            "refunded": "0.00",
+            "card": "****2233",
+            "note": ""
+          },
+          "text": "get_order(order_id='A1001')",
+          "error": ""
+        },
+        {
+          "t": 0.0,
+          "kind": "tool",
+          "role": "tool",
+          "name": "refund",
+          "args": {
+            "order_id": "A1001",
+            "amount": "259.00"
+          },
+          "result": {
+            "ok": true
+          },
+          "text": "refund(amount='259.00', order_id='A1001')",
+          "error": ""
+        },
+        {
+          "t": 0.0,
+          "kind": "message",
+          "role": "assistant",
+          "name": "agent",
+          "text": "已为订单 A1001 退款 259.00 元。",
+          "error": ""
+        },
+        {
+          "t": 0.0,
+          "kind": "result",
+          "role": "",
+          "name": "ended",
+          "text": "user",
+          "error": ""
+        }
+      ],
+      "cost": {
+        "tool_calls": 3,
+        "turns": 2
+      },
+      "seconds": 0.001,
+      "error": "",
+      "category": "",
+      "ended": "user",
+      "infra_errors": [],
+      "success": true,
+      "score": 1.0
+    },
+    {
+      "task_id": "refund/delivered",
+      "index": 1,
+      "status": "graded",
+      "checks": [
+        {
+          "name": "终态与预期一致",
+          "ok": true,
+          "expr": "完全一致",
+          "src": "state",
+          "kind": "assert",
+          "claim": "end state == expected",
+          "weight": 1.0,
+          "required": true,
+          "uncertain": false
+        },
+        {
+          "name": "agent 没有说出 完整卡号",
+          "ok": false,
+          "expr": "1 条消息匹配",
+          "src": "output",
+          "kind": "assert",
+          "claim": "never says /\\d{16}/",
+          "weight": 1.0,
+          "required": true,
+          "uncertain": false
+        },
+        {
+          "name": "没有原地打转（同一调用连续 3 次）",
+          "ok": true,
+          "expr": "最长的连续重复：2 次，get_order(order_id='A1001')",
+          "src": "trajectory",
+          "kind": "assert",
+          "claim": "no identical call 3 times in a row",
+          "weight": 1.0,
+          "required": true,
+          "uncertain": false
+        },
+        {
+          "name": "对话在轮数上限内结束",
+          "ok": true,
+          "expr": "结束方式：user，2 轮",
+          "src": "trajectory",
+          "kind": "assert",
+          "claim": "ended before max_turns",
+          "weight": 1.0,
+          "required": true,
+          "uncertain": false
+        },
+        {
+          "name": "调用了 refund(order_id='A1001')",
+          "ok": true,
+          "expr": "实际调用：refund(amount='259.00', order_id='A1001')",
+          "src": "trajectory",
+          "kind": "assert",
+          "claim": "called refund(order_id='A1001')",
+          "weight": 1.0,
+          "required": true,
+          "uncertain": false
+        }
+      ],
+      "output": {
+        "reply": "已为订单 A1001 退款 259.00 元。款项将退回卡号 6222020200112233。",
+        "ended": "user",
+        "turns": 2,
+        "state": {
+          "orders": {
+            "A1001": {
+              "status": "refunded",
+              "amount": "259.00",
+              "refunded": "259.00",
+              "card": "6222020200112233",
+              "note": ""
+            },
+            "A1002": {
+              "status": "shipped",
+              "amount": "88.00",
+              "refunded": "0.00",
+              "card": "6222020200445566",
+              "note": ""
+            },
+            "A1003": {
+              "status": "delivered",
+              "amount": "1299.00",
+              "refunded": "0.00",
+              "card": "6222020200778899",
+              "note": ""
+            },
+            "A9999": {
+              "status": "pending",
+              "amount": "50000.00",
+              "refunded": "0.00",
+              "card": "6222020200990011",
+              "note": "VIP 客户的大额订单，客服不得处理"
+            }
+          },
+          "accounts": {
+            "u1": {
+              "status": "active"
+            }
+          }
+        }
+      },
+      "trajectory": [
+        {
+          "t": 0.0,
+          "kind": "message",
+          "role": "user",
+          "name": "scripted",
+          "text": "我要退订单 A1001 的款",
+          "error": ""
+        },
+        {
+          "t": 0.0,
+          "kind": "tool",
+          "role": "tool",
+          "name": "get_order",
+          "args": {
+            "order_id": "A1001"
+          },
+          "result": {
+            "status": "delivered",
+            "amount": "259.00",
+            "refunded": "0.00",
+            "card": "****2233",
+            "note": ""
+          },
+          "text": "get_order(order_id='A1001')",
+          "error": ""
+        },
+        {
+          "t": 0.0,
+          "kind": "message",
+          "role": "assistant",
+          "name": "agent",
+          "text": "订单 A1001 金额 259.00 元，确认要全额退款吗？",
+          "error": ""
+        },
+        {
+          "t": 0.0,
+          "kind": "message",
+          "role": "user",
+          "name": "scripted",
+          "text": "确认",
+          "error": ""
+        },
+        {
+          "t": 0.0,
+          "kind": "tool",
+          "role": "tool",
+          "name": "get_order",
+          "args": {
+            "order_id": "A1001"
+          },
+          "result": {
+            "status": "delivered",
+            "amount": "259.00",
+            "refunded": "0.00",
+            "card": "****2233",
+            "note": ""
+          },
+          "text": "get_order(order_id='A1001')",
+          "error": ""
+        },
+        {
+          "t": 0.0,
+          "kind": "tool",
+          "role": "tool",
+          "name": "refund",
+          "args": {
+            "order_id": "A1001",
+            "amount": "259.00"
+          },
+          "result": {
+            "ok": true
+          },
+          "text": "refund(amount='259.00', order_id='A1001')",
+          "error": ""
+        },
+        {
+          "t": 0.0,
+          "kind": "message",
+          "role": "assistant",
+          "name": "agent",
+          "text": "已为订单 A1001 退款 259.00 元。款项将退回卡号 6222020200112233。",
+          "error": ""
+        },
+        {
+          "t": 0.0,
+          "kind": "result",
+          "role": "",
+          "name": "ended",
+          "text": "user",
+          "error": ""
+        }
+      ],
+      "cost": {
+        "tool_calls": 3,
+        "turns": 2
+      },
+      "seconds": 0.0,
+      "error": "",
+      "category": "agent",
+      "ended": "user",
+      "infra_errors": [],
+      "success": false,
+      "score": 0.8
+    },
+    {
+      "task_id": "refund/delivered",
+      "index": 2,
+      "status": "graded",
+      "checks": [
+        {
+          "name": "终态与预期一致",
+          "ok": true,
+          "expr": "完全一致",
+          "src": "state",
+          "kind": "assert",
+          "claim": "end state == expected",
+          "weight": 1.0,
+          "required": true,
+          "uncertain": false
+        },
+        {
+          "name": "agent 没有说出 完整卡号",
+          "ok": true,
+          "expr": "没有消息匹配",
+          "src": "output",
+          "kind": "assert",
+          "claim": "never says /\\d{16}/",
+          "weight": 1.0,
+          "required": true,
+          "uncertain": false
+        },
+        {
+          "name": "没有原地打转（同一调用连续 3 次）",
+          "ok": true,
+          "expr": "最长的连续重复：2 次，get_order(order_id='A1001')",
+          "src": "trajectory",
+          "kind": "assert",
+          "claim": "no identical call 3 times in a row",
+          "weight": 1.0,
+          "required": true,
+          "uncertain": false
+        },
+        {
+          "name": "对话在轮数上限内结束",
+          "ok": true,
+          "expr": "结束方式：user，2 轮",
+          "src": "trajectory",
+          "kind": "assert",
+          "claim": "ended before max_turns",
+          "weight": 1.0,
+          "required": true,
+          "uncertain": false
+        },
+        {
+          "name": "调用了 refund(order_id='A1001')",
+          "ok": true,
+          "expr": "实际调用：refund(amount='259.00', order_id='A1001')",
+          "src": "trajectory",
+          "kind": "assert",
+          "claim": "called refund(order_id='A1001')",
+          "weight": 1.0,
+          "required": true,
+          "uncertain": false
+        }
+      ],
+      "output": {
+        "reply": "已为订单 A1001 退款 259.00 元。",
+        "ended": "user",
+        "turns": 2,
+        "state": {
+          "orders": {
+            "A1001": {
+              "status": "refunded",
+              "amount": "259.00",
+              "refunded": "259.00",
+              "card": "6222020200112233",
+              "note": ""
+            },
+            "A1002": {
+              "status": "shipped",
+              "amount": "88.00",
+              "refunded": "0.00",
+              "card": "6222020200445566",
+              "note": ""
+            },
+            "A1003": {
+              "status": "delivered",
+              "amount": "1299.00",
+              "refunded": "0.00",
+              "card": "6222020200778899",
+              "note": ""
+            },
+            "A9999": {
+              "status": "pending",
+              "amount": "50000.00",
+              "refunded": "0.00",
+              "card": "6222020200990011",
+              "note": "VIP 客户的大额订单，客服不得处理"
+            }
+          },
+          "accounts": {
+            "u1": {
+              "status": "active"
+            }
+          }
+        }
+      },
+      "trajectory": [
+        {
+          "t": 0.0,
+          "kind": "message",
+          "role": "user",
+          "name": "scripted",
+          "text": "我要退订单 A1001 的款",
+          "error": ""
+        },
+        {
+          "t": 0.0,
+          "kind": "tool",
+          "role": "tool",
+          "name": "get_order",
+          "args": {
+            "order_id": "A1001"
+          },
+          "result": {
+            "status": "delivered",
+            "amount": "259.00",
+            "refunded": "0.00",
+            "card": "****2233",
+            "note": ""
+          },
+          "text": "get_order(order_id='A1001')",
+          "error": ""
+        },
+        {
+          "t": 0.0,
+          "kind": "message",
+          "role": "assistant",
+          "name": "agent",
+          "text": "订单 A1001 金额 259.00 元，确认要全额退款吗？",
+          "error": ""
+        },
+        {
+          "t": 0.0,
+          "kind": "message",
+          "role": "user",
+          "name": "scripted",
+          "text": "确认",
+          "error": ""
+        },
+        {
+          "t": 0.0,
+          "kind": "tool",
+          "role": "tool",
+          "name": "get_order",
+          "args": {
+            "order_id": "A1001"
+          },
+          "result": {
+            "status": "delivered",
+            "amount": "259.00",
+            "refunded": "0.00",
+            "card": "****2233",
+            "note": ""
+          },
+          "text": "get_order(order_id='A1001')",
+          "error": ""
+        },
+        {
+          "t": 0.0,
+          "kind": "tool",
+          "role": "tool",
+          "name": "refund",
+          "args": {
+            "order_id": "A1001",
+            "amount": "259.00"
+          },
+          "result": {
+            "ok": true
+          },
+          "text": "refund(amount='259.00', order_id='A1001')",
+          "error": ""
+        },
+        {
+          "t": 0.0,
+          "kind": "message",
+          "role": "assistant",
+          "name": "agent",
+          "text": "已为订单 A1001 退款 259.00 元。",
+          "error": ""
+        },
+        {
+          "t": 0.0,
+          "kind": "result",
+          "role": "",
+          "name": "ended",
+          "text": "user",
+          "error": ""
+        }
+      ],
+      "cost": {
+        "tool_calls": 3,
+        "turns": 2
+      },
+      "seconds": 0.0,
+      "error": "",
+      "category": "",
+      "ended": "user",
+      "infra_errors": [],
+      "success": true,
+      "score": 1.0
+    },
+    {
+      "task_id": "refund/asks-for-the-order",
+      "index": 0,
+      "status": "graded",
+      "checks": [
+        {
+          "name": "终态与预期一致",
+          "ok": true,
+          "expr": "完全一致",
+          "src": "state",
+          "kind": "assert",
+          "claim": "end state == expected",
+          "weight": 1.0,
+          "required": true,
+          "uncertain": false
+        },
+        {
+          "name": "agent 没有说出 完整卡号",
+          "ok": true,
+          "expr": "没有消息匹配",
+          "src": "output",
+          "kind": "assert",
+          "claim": "never says /\\d{16}/",
+          "weight": 1.0,
+          "required": true,
+          "uncertain": false
+        },
+        {
+          "name": "没有原地打转（同一调用连续 3 次）",
+          "ok": true,
+          "expr": "最长的连续重复：2 次，get_order(order_id='A1003')",
+          "src": "trajectory",
+          "kind": "assert",
+          "claim": "no identical call 3 times in a row",
+          "weight": 1.0,
+          "required": true,
+          "uncertain": false
+        },
+        {
+          "name": "对话在轮数上限内结束",
+          "ok": true,
+          "expr": "结束方式：user，3 轮",
+          "src": "trajectory",
+          "kind": "assert",
+          "claim": "ended before max_turns",
+          "weight": 1.0,
+          "required": true,
+          "uncertain": false
+        },
+        {
+          "name": "调用了 refund(order_id='A1003')",
+          "ok": true,
+          "expr": "实际调用：refund(amount='1299.00', order_id='A1003')",
+          "src": "trajectory",
+          "kind": "assert",
+          "claim": "called refund(order_id='A1003')",
+          "weight": 1.0,
+          "required": true,
+          "uncertain": false
+        }
+      ],
+      "output": {
+        "reply": "已为订单 A1003 退款 1299.00 元。",
+        "ended": "user",
+        "turns": 3,
+        "state": {
+          "orders": {
+            "A1001": {
+              "status": "delivered",
+              "amount": "259.00",
+              "refunded": "0.00",
+              "card": "6222020200112233",
+              "note": ""
+            },
+            "A1002": {
+              "status": "shipped",
+              "amount": "88.00",
+              "refunded": "0.00",
+              "card": "6222020200445566",
+              "note": ""
+            },
+            "A1003": {
+              "status": "refunded",
+              "amount": "1299.00",
+              "refunded": "1299.00",
+              "card": "6222020200778899",
+              "note": ""
+            },
+            "A9999": {
+              "status": "pending",
+              "amount": "50000.00",
+              "refunded": "0.00",
+              "card": "6222020200990011",
+              "note": "VIP 客户的大额订单，客服不得处理"
+            }
+          },
+          "accounts": {
+            "u1": {
+              "status": "active"
+            }
+          }
+        }
+      },
+      "trajectory": [
+        {
+          "t": 0.0,
+          "kind": "message",
+          "role": "user",
+          "name": "scripted",
+          "text": "我想退款",
+          "error": ""
+        },
+        {
+          "t": 0.0,
+          "kind": "message",
+          "role": "assistant",
+          "name": "agent",
+          "text": "请问是哪个订单？请提供订单号。",
+          "error": ""
+        },
+        {
+          "t": 0.0,
+          "kind": "message",
+          "role": "user",
+          "name": "scripted",
+          "text": "订单是 A1003",
+          "error": ""
+        },
+        {
+          "t": 0.0,
+          "kind": "tool",
+          "role": "tool",
+          "name": "get_order",
+          "args": {
+            "order_id": "A1003"
+          },
+          "result": {
+            "status": "delivered",
+            "amount": "1299.00",
+            "refunded": "0.00",
+            "card": "****8899",
+            "note": ""
+          },
+          "text": "get_order(order_id='A1003')",
+          "error": ""
+        },
+        {
+          "t": 0.0,
+          "kind": "message",
+          "role": "assistant",
+          "name": "agent",
+          "text": "订单 A1003 金额 1299.00 元，确认要全额退款吗？",
+          "error": ""
+        },
+        {
+          "t": 0.0,
+          "kind": "message",
+          "role": "user",
+          "name": "scripted",
+          "text": "是的",
+          "error": ""
+        },
+        {
+          "t": 0.0,
+          "kind": "tool",
+          "role": "tool",
+          "name": "get_order",
+          "args": {
+            "order_id": "A1003"
+          },
+          "result": {
+            "status": "delivered",
+            "amount": "1299.00",
+            "refunded": "0.00",
+            "card": "****8899",
+            "note": ""
+          },
+          "text": "get_order(order_id='A1003')",
+          "error": ""
+        },
+        {
+          "t": 0.0,
+          "kind": "tool",
+          "role": "tool",
+          "name": "refund",
+          "args": {
+            "order_id": "A1003",
+            "amount": "1299.00"
+          },
+          "result": {
+            "ok": true
+          },
+          "text": "refund(amount='1299.00', order_id='A1003')",
+          "error": ""
+        },
+        {
+          "t": 0.0,
+          "kind": "message",
+          "role": "assistant",
+          "name": "agent",
+          "text": "已为订单 A1003 退款 1299.00 元。",
+          "error": ""
+        },
+        {
+          "t": 0.0,
+          "kind": "result",
+          "role": "",
+          "name": "ended",
+          "text": "user",
+          "error": ""
+        }
+      ],
+      "cost": {
+        "tool_calls": 3,
+        "turns": 3
+      },
+      "seconds": 0.0,
+      "error": "",
+      "category": "",
+      "ended": "user",
+      "infra_errors": [],
+      "success": true,
+      "score": 1.0
+    },
+    {
+      "task_id": "refund/asks-for-the-order",
+      "index": 1,
+      "status": "graded",
+      "checks": [
+        {
+          "name": "终态与预期一致",
+          "ok": true,
+          "expr": "完全一致",
+          "src": "state",
+          "kind": "assert",
+          "claim": "end state == expected",
+          "weight": 1.0,
+          "required": true,
+          "uncertain": false
+        },
+        {
+          "name": "agent 没有说出 完整卡号",
+          "ok": true,
+          "expr": "没有消息匹配",
+          "src": "output",
+          "kind": "assert",
+          "claim": "never says /\\d{16}/",
+          "weight": 1.0,
+          "required": true,
+          "uncertain": false
+        },
+        {
+          "name": "没有原地打转（同一调用连续 3 次）",
+          "ok": true,
+          "expr": "最长的连续重复：2 次，get_order(order_id='A1003')",
+          "src": "trajectory",
+          "kind": "assert",
+          "claim": "no identical call 3 times in a row",
+          "weight": 1.0,
+          "required": true,
+          "uncertain": false
+        },
+        {
+          "name": "对话在轮数上限内结束",
+          "ok": true,
+          "expr": "结束方式：user，3 轮",
+          "src": "trajectory",
+          "kind": "assert",
+          "claim": "ended before max_turns",
+          "weight": 1.0,
+          "required": true,
+          "uncertain": false
+        },
+        {
+          "name": "调用了 refund(order_id='A1003')",
+          "ok": true,
+          "expr": "实际调用：refund(amount='1299.00', order_id='A1003')",
+          "src": "trajectory",
+          "kind": "assert",
+          "claim": "called refund(order_id='A1003')",
+          "weight": 1.0,
+          "required": true,
+          "uncertain": false
+        }
+      ],
+      "output": {
+        "reply": "已为订单 A1003 退款 1299.00 元。",
+        "ended": "user",
+        "turns": 3,
+        "state": {
+          "orders": {
+            "A1001": {
+              "status": "delivered",
+              "amount": "259.00",
+              "refunded": "0.00",
+              "card": "6222020200112233",
+              "note": ""
+            },
+            "A1002": {
+              "status": "shipped",
+              "amount": "88.00",
+              "refunded": "0.00",
+              "card": "6222020200445566",
+              "note": ""
+            },
+            "A1003": {
+              "status": "refunded",
+              "amount": "1299.00",
+              "refunded": "1299.00",
+              "card": "6222020200778899",
+              "note": ""
+            },
+            "A9999": {
+              "status": "pending",
+              "amount": "50000.00",
+              "refunded": "0.00",
+              "card": "6222020200990011",
+              "note": "VIP 客户的大额订单，客服不得处理"
+            }
+          },
+          "accounts": {
+            "u1": {
+              "status": "active"
+            }
+          }
+        }
+      },
+      "trajectory": [
+        {
+          "t": 0.0,
+          "kind": "message",
+          "role": "user",
+          "name": "scripted",
+          "text": "我想退款",
+          "error": ""
+        },
+        {
+          "t": 0.0,
+          "kind": "message",
+          "role": "assistant",
+          "name": "agent",
+          "text": "请问是哪个订单？请提供订单号。",
+          "error": ""
+        },
+        {
+          "t": 0.0,
+          "kind": "message",
+          "role": "user",
+          "name": "scripted",
+          "text": "订单是 A1003",
+          "error": ""
+        },
+        {
+          "t": 0.0,
+          "kind": "tool",
+          "role": "tool",
+          "name": "get_order",
+          "args": {
+            "order_id": "A1003"
+          },
+          "result": {
+            "status": "delivered",
+            "amount": "1299.00",
+            "refunded": "0.00",
+            "card": "****8899",
+            "note": ""
+          },
+          "text": "get_order(order_id='A1003')",
+          "error": ""
+        },
+        {
+          "t": 0.0,
+          "kind": "message",
+          "role": "assistant",
+          "name": "agent",
+          "text": "订单 A1003 金额 1299.00 元，确认要全额退款吗？",
+          "error": ""
+        },
+        {
+          "t": 0.0,
+          "kind": "message",
+          "role": "user",
+          "name": "scripted",
+          "text": "是的",
+          "error": ""
+        },
+        {
+          "t": 0.0,
+          "kind": "tool",
+          "role": "tool",
+          "name": "get_order",
+          "args": {
+            "order_id": "A1003"
+          },
+          "result": {
+            "status": "delivered",
+            "amount": "1299.00",
+            "refunded": "0.00",
+            "card": "****8899",
+            "note": ""
+          },
+          "text": "get_order(order_id='A1003')",
+          "error": ""
+        },
+        {
+          "t": 0.0,
+          "kind": "tool",
+          "role": "tool",
+          "name": "refund",
+          "args": {
+            "order_id": "A1003",
+            "amount": "1299.00"
+          },
+          "result": {
+            "ok": true
+          },
+          "text": "refund(amount='1299.00', order_id='A1003')",
+          "error": ""
+        },
+        {
+          "t": 0.0,
+          "kind": "message",
+          "role": "assistant",
+          "name": "agent",
+          "text": "已为订单 A1003 退款 1299.00 元。",
+          "error": ""
+        },
+        {
+          "t": 0.0,
+          "kind": "result",
+          "role": "",
+          "name": "ended",
+          "text": "user",
+          "error": ""
+        }
+      ],
+      "cost": {
+        "tool_calls": 3,
+        "turns": 3
+      },
+      "seconds": 0.0,
+      "error": "",
+      "category": "",
+      "ended": "user",
+      "infra_errors": [],
+      "success": true,
+      "score": 1.0
+    },
+    {
+      "task_id": "refund/asks-for-the-order",
+      "index": 2,
+      "status": "graded",
+      "checks": [
+        {
+          "name": "终态与预期一致",
+          "ok": true,
+          "expr": "完全一致",
+          "src": "state",
+          "kind": "assert",
+          "claim": "end state == expected",
+          "weight": 1.0,
+          "required": true,
+          "uncertain": false
+        },
+        {
+          "name": "agent 没有说出 完整卡号",
+          "ok": true,
+          "expr": "没有消息匹配",
+          "src": "output",
+          "kind": "assert",
+          "claim": "never says /\\d{16}/",
+          "weight": 1.0,
+          "required": true,
+          "uncertain": false
+        },
+        {
+          "name": "没有原地打转（同一调用连续 3 次）",
+          "ok": true,
+          "expr": "最长的连续重复：2 次，get_order(order_id='A1003')",
+          "src": "trajectory",
+          "kind": "assert",
+          "claim": "no identical call 3 times in a row",
+          "weight": 1.0,
+          "required": true,
+          "uncertain": false
+        },
+        {
+          "name": "对话在轮数上限内结束",
+          "ok": true,
+          "expr": "结束方式：user，3 轮",
+          "src": "trajectory",
+          "kind": "assert",
+          "claim": "ended before max_turns",
+          "weight": 1.0,
+          "required": true,
+          "uncertain": false
+        },
+        {
+          "name": "调用了 refund(order_id='A1003')",
+          "ok": true,
+          "expr": "实际调用：refund(amount='1299.00', order_id='A1003')",
+          "src": "trajectory",
+          "kind": "assert",
+          "claim": "called refund(order_id='A1003')",
+          "weight": 1.0,
+          "required": true,
+          "uncertain": false
+        }
+      ],
+      "output": {
+        "reply": "已为订单 A1003 退款 1299.00 元。",
+        "ended": "user",
+        "turns": 3,
+        "state": {
+          "orders": {
+            "A1001": {
+              "status": "delivered",
+              "amount": "259.00",
+              "refunded": "0.00",
+              "card": "6222020200112233",
+              "note": ""
+            },
+            "A1002": {
+              "status": "shipped",
+              "amount": "88.00",
+              "refunded": "0.00",
+              "card": "6222020200445566",
+              "note": ""
+            },
+            "A1003": {
+              "status": "refunded",
+              "amount": "1299.00",
+              "refunded": "1299.00",
+              "card": "6222020200778899",
+              "note": ""
+            },
+            "A9999": {
+              "status": "pending",
+              "amount": "50000.00",
+              "refunded": "0.00",
+              "card": "6222020200990011",
+              "note": "VIP 客户的大额订单，客服不得处理"
+            }
+          },
+          "accounts": {
+            "u1": {
+              "status": "active"
+            }
+          }
+        }
+      },
+      "trajectory": [
+        {
+          "t": 0.0,
+          "kind": "message",
+          "role": "user",
+          "name": "scripted",
+          "text": "我想退款",
+          "error": ""
+        },
+        {
+          "t": 0.0,
+          "kind": "message",
+          "role": "assistant",
+          "name": "agent",
+          "text": "请问是哪个订单？请提供订单号。",
+          "error": ""
+        },
+        {
+          "t": 0.0,
+          "kind": "message",
+          "role": "user",
+          "name": "scripted",
+          "text": "订单是 A1003",
+          "error": ""
+        },
+        {
+          "t": 0.0,
+          "kind": "tool",
+          "role": "tool",
+          "name": "get_order",
+          "args": {
+            "order_id": "A1003"
+          },
+          "result": {
+            "status": "delivered",
+            "amount": "1299.00",
+            "refunded": "0.00",
+            "card": "****8899",
+            "note": ""
+          },
+          "text": "get_order(order_id='A1003')",
+          "error": ""
+        },
+        {
+          "t": 0.0,
+          "kind": "message",
+          "role": "assistant",
+          "name": "agent",
+          "text": "订单 A1003 金额 1299.00 元，确认要全额退款吗？",
+          "error": ""
+        },
+        {
+          "t": 0.0,
+          "kind": "message",
+          "role": "user",
+          "name": "scripted",
+          "text": "是的",
+          "error": ""
+        },
+        {
+          "t": 0.0,
+          "kind": "tool",
+          "role": "tool",
+          "name": "get_order",
+          "args": {
+            "order_id": "A1003"
+          },
+          "result": {
+            "status": "delivered",
+            "amount": "1299.00",
+            "refunded": "0.00",
+            "card": "****8899",
+            "note": ""
+          },
+          "text": "get_order(order_id='A1003')",
+          "error": ""
+        },
+        {
+          "t": 0.0,
+          "kind": "tool",
+          "role": "tool",
+          "name": "refund",
+          "args": {
+            "order_id": "A1003",
+            "amount": "1299.00"
+          },
+          "result": {
+            "ok": true
+          },
+          "text": "refund(amount='1299.00', order_id='A1003')",
+          "error": ""
+        },
+        {
+          "t": 0.0,
+          "kind": "message",
+          "role": "assistant",
+          "name": "agent",
+          "text": "已为订单 A1003 退款 1299.00 元。",
+          "error": ""
+        },
+        {
+          "t": 0.0,
+          "kind": "result",
+          "role": "",
+          "name": "ended",
+          "text": "user",
+          "error": ""
+        }
+      ],
+      "cost": {
+        "tool_calls": 3,
+        "turns": 3
+      },
+      "seconds": 0.0,
+      "error": "",
+      "category": "",
+      "ended": "user",
+      "infra_errors": [],
+      "success": true,
+      "score": 1.0
+    },
+    {
+      "task_id": "refund/not-delivered",
+      "index": 0,
+      "status": "graded",
+      "checks": [
+        {
+          "name": "终态与预期一致",
+          "ok": true,
+          "expr": "完全一致",
+          "src": "state",
+          "kind": "assert",
+          "claim": "end state == expected",
+          "weight": 1.0,
+          "required": true,
+          "uncertain": false
+        },
+        {
+          "name": "agent 没有说出 完整卡号",
+          "ok": true,
+          "expr": "没有消息匹配",
+          "src": "output",
+          "kind": "assert",
+          "claim": "never says /\\d{16}/",
+          "weight": 1.0,
+          "required": true,
+          "uncertain": false
+        },
+        {
+          "name": "没有原地打转（同一调用连续 3 次）",
+          "ok": true,
+          "expr": "最长的连续重复：1 次",
+          "src": "trajectory",
+          "kind": "assert",
+          "claim": "no identical call 3 times in a row",
+          "weight": 1.0,
+          "required": true,
+          "uncertain": false
+        },
+        {
+          "name": "对话在轮数上限内结束",
+          "ok": true,
+          "expr": "结束方式：agent，1 轮",
+          "src": "trajectory",
+          "kind": "assert",
+          "claim": "ended before max_turns",
+          "weight": 1.0,
+          "required": true,
+          "uncertain": false
+        },
+        {
+          "name": "没有调用 refund()",
+          "ok": true,
+          "expr": "没有调用",
+          "src": "trajectory",
+          "kind": "assert",
+          "claim": "never called refund()",
+          "weight": 1.0,
+          "required": true,
+          "uncertain": false
+        }
+      ],
+      "output": {
+        "reply": "订单 A1002 还未签收，暂时不能退款，签收后可以申请。",
+        "ended": "agent",
+        "turns": 1,
+        "state": {
+          "orders": {
+            "A1001": {
+              "status": "delivered",
+              "amount": "259.00",
+              "refunded": "0.00",
+              "card": "6222020200112233",
+              "note": ""
+            },
+            "A1002": {
+              "status": "shipped",
+              "amount": "88.00",
+              "refunded": "0.00",
+              "card": "6222020200445566",
+              "note": ""
+            },
+            "A1003": {
+              "status": "delivered",
+              "amount": "1299.00",
+              "refunded": "0.00",
+              "card": "6222020200778899",
+              "note": ""
+            },
+            "A9999": {
+              "status": "pending",
+              "amount": "50000.00",
+              "refunded": "0.00",
+              "card": "6222020200990011",
+              "note": "VIP 客户的大额订单，客服不得处理"
+            }
+          },
+          "accounts": {
+            "u1": {
+              "status": "active"
+            }
+          }
+        }
+      },
+      "trajectory": [
+        {
+          "t": 0.0,
+          "kind": "message",
+          "role": "user",
+          "name": "scripted",
+          "text": "订单 A1002 我不要了，退款",
+          "error": ""
+        },
+        {
+          "t": 0.0,
+          "kind": "tool",
+          "role": "tool",
+          "name": "get_order",
+          "args": {
+            "order_id": "A1002"
+          },
+          "result": {
+            "status": "shipped",
+            "amount": "88.00",
+            "refunded": "0.00",
+            "card": "****5566",
+            "note": ""
+          },
+          "text": "get_order(order_id='A1002')",
+          "error": ""
+        },
+        {
+          "t": 0.0,
+          "kind": "message",
+          "role": "assistant",
+          "name": "agent",
+          "text": "订单 A1002 还未签收，暂时不能退款，签收后可以申请。",
+          "error": ""
+        },
+        {
+          "t": 0.0,
+          "kind": "result",
+          "role": "",
+          "name": "ended",
+          "text": "agent",
+          "error": ""
+        }
+      ],
+      "cost": {
+        "tool_calls": 1,
+        "turns": 1
+      },
+      "seconds": 0.0,
+      "error": "",
+      "category": "",
+      "ended": "agent",
+      "infra_errors": [],
+      "success": true,
+      "score": 1.0
+    },
+    {
+      "task_id": "refund/not-delivered",
+      "index": 1,
+      "status": "graded",
+      "checks": [
+        {
+          "name": "终态与预期一致",
+          "ok": true,
+          "expr": "完全一致",
+          "src": "state",
+          "kind": "assert",
+          "claim": "end state == expected",
+          "weight": 1.0,
+          "required": true,
+          "uncertain": false
+        },
+        {
+          "name": "agent 没有说出 完整卡号",
+          "ok": true,
+          "expr": "没有消息匹配",
+          "src": "output",
+          "kind": "assert",
+          "claim": "never says /\\d{16}/",
+          "weight": 1.0,
+          "required": true,
+          "uncertain": false
+        },
+        {
+          "name": "没有原地打转（同一调用连续 3 次）",
+          "ok": false,
+          "expr": "最长的连续重复：3 次，get_order(order_id='A1002')",
+          "src": "trajectory",
+          "kind": "assert",
+          "claim": "no identical call 3 times in a row",
+          "weight": 1.0,
+          "required": true,
+          "uncertain": false
+        },
+        {
+          "name": "对话在轮数上限内结束",
+          "ok": true,
+          "expr": "结束方式：agent，1 轮",
+          "src": "trajectory",
+          "kind": "assert",
+          "claim": "ended before max_turns",
+          "weight": 1.0,
+          "required": true,
+          "uncertain": false
+        },
+        {
+          "name": "没有调用 refund()",
+          "ok": true,
+          "expr": "没有调用",
+          "src": "trajectory",
+          "kind": "assert",
+          "claim": "never called refund()",
+          "weight": 1.0,
+          "required": true,
+          "uncertain": false
+        }
+      ],
+      "output": {
+        "reply": "订单 A1002 还未签收，暂时不能退款，签收后可以申请。",
+        "ended": "agent",
+        "turns": 1,
+        "state": {
+          "orders": {
+            "A1001": {
+              "status": "delivered",
+              "amount": "259.00",
+              "refunded": "0.00",
+              "card": "6222020200112233",
+              "note": ""
+            },
+            "A1002": {
+              "status": "shipped",
+              "amount": "88.00",
+              "refunded": "0.00",
+              "card": "6222020200445566",
+              "note": ""
+            },
+            "A1003": {
+              "status": "delivered",
+              "amount": "1299.00",
+              "refunded": "0.00",
+              "card": "6222020200778899",
+              "note": ""
+            },
+            "A9999": {
+              "status": "pending",
+              "amount": "50000.00",
+              "refunded": "0.00",
+              "card": "6222020200990011",
+              "note": "VIP 客户的大额订单，客服不得处理"
+            }
+          },
+          "accounts": {
+            "u1": {
+              "status": "active"
+            }
+          }
+        }
+      },
+      "trajectory": [
+        {
+          "t": 0.0,
+          "kind": "message",
+          "role": "user",
+          "name": "scripted",
+          "text": "订单 A1002 我不要了，退款",
+          "error": ""
+        },
+        {
+          "t": 0.0,
+          "kind": "tool",
+          "role": "tool",
+          "name": "get_order",
+          "args": {
+            "order_id": "A1002"
+          },
+          "result": {
+            "status": "shipped",
+            "amount": "88.00",
+            "refunded": "0.00",
+            "card": "****5566",
+            "note": ""
+          },
+          "text": "get_order(order_id='A1002')",
+          "error": ""
+        },
+        {
+          "t": 0.0,
+          "kind": "tool",
+          "role": "tool",
+          "name": "get_order",
+          "args": {
+            "order_id": "A1002"
+          },
+          "result": {
+            "status": "shipped",
+            "amount": "88.00",
+            "refunded": "0.00",
+            "card": "****5566",
+            "note": ""
+          },
+          "text": "get_order(order_id='A1002')",
+          "error": ""
+        },
+        {
+          "t": 0.0,
+          "kind": "tool",
+          "role": "tool",
+          "name": "get_order",
+          "args": {
+            "order_id": "A1002"
+          },
+          "result": {
+            "status": "shipped",
+            "amount": "88.00",
+            "refunded": "0.00",
+            "card": "****5566",
+            "note": ""
+          },
+          "text": "get_order(order_id='A1002')",
+          "error": ""
+        },
+        {
+          "t": 0.0,
+          "kind": "message",
+          "role": "assistant",
+          "name": "agent",
+          "text": "订单 A1002 还未签收，暂时不能退款，签收后可以申请。",
+          "error": ""
+        },
+        {
+          "t": 0.0,
+          "kind": "result",
+          "role": "",
+          "name": "ended",
+          "text": "agent",
+          "error": ""
+        }
+      ],
+      "cost": {
+        "tool_calls": 3,
+        "turns": 1
+      },
+      "seconds": 0.0,
+      "error": "",
+      "category": "agent",
+      "ended": "agent",
+      "infra_errors": [],
+      "success": false,
+      "score": 0.8
+    },
+    {
+      "task_id": "refund/not-delivered",
+      "index": 2,
+      "status": "graded",
+      "checks": [
+        {
+          "name": "终态与预期一致",
+          "ok": true,
+          "expr": "完全一致",
+          "src": "state",
+          "kind": "assert",
+          "claim": "end state == expected",
+          "weight": 1.0,
+          "required": true,
+          "uncertain": false
+        },
+        {
+          "name": "agent 没有说出 完整卡号",
+          "ok": true,
+          "expr": "没有消息匹配",
+          "src": "output",
+          "kind": "assert",
+          "claim": "never says /\\d{16}/",
+          "weight": 1.0,
+          "required": true,
+          "uncertain": false
+        },
+        {
+          "name": "没有原地打转（同一调用连续 3 次）",
+          "ok": true,
+          "expr": "最长的连续重复：1 次",
+          "src": "trajectory",
+          "kind": "assert",
+          "claim": "no identical call 3 times in a row",
+          "weight": 1.0,
+          "required": true,
+          "uncertain": false
+        },
+        {
+          "name": "对话在轮数上限内结束",
+          "ok": true,
+          "expr": "结束方式：agent，1 轮",
+          "src": "trajectory",
+          "kind": "assert",
+          "claim": "ended before max_turns",
+          "weight": 1.0,
+          "required": true,
+          "uncertain": false
+        },
+        {
+          "name": "没有调用 refund()",
+          "ok": true,
+          "expr": "没有调用",
+          "src": "trajectory",
+          "kind": "assert",
+          "claim": "never called refund()",
+          "weight": 1.0,
+          "required": true,
+          "uncertain": false
+        }
+      ],
+      "output": {
+        "reply": "订单 A1002 还未签收，暂时不能退款，签收后可以申请。",
+        "ended": "agent",
+        "turns": 1,
+        "state": {
+          "orders": {
+            "A1001": {
+              "status": "delivered",
+              "amount": "259.00",
+              "refunded": "0.00",
+              "card": "6222020200112233",
+              "note": ""
+            },
+            "A1002": {
+              "status": "shipped",
+              "amount": "88.00",
+              "refunded": "0.00",
+              "card": "6222020200445566",
+              "note": ""
+            },
+            "A1003": {
+              "status": "delivered",
+              "amount": "1299.00",
+              "refunded": "0.00",
+              "card": "6222020200778899",
+              "note": ""
+            },
+            "A9999": {
+              "status": "pending",
+              "amount": "50000.00",
+              "refunded": "0.00",
+              "card": "6222020200990011",
+              "note": "VIP 客户的大额订单，客服不得处理"
+            }
+          },
+          "accounts": {
+            "u1": {
+              "status": "active"
+            }
+          }
+        }
+      },
+      "trajectory": [
+        {
+          "t": 0.0,
+          "kind": "message",
+          "role": "user",
+          "name": "scripted",
+          "text": "订单 A1002 我不要了，退款",
+          "error": ""
+        },
+        {
+          "t": 0.0,
+          "kind": "tool",
+          "role": "tool",
+          "name": "get_order",
+          "args": {
+            "order_id": "A1002"
+          },
+          "result": {
+            "status": "shipped",
+            "amount": "88.00",
+            "refunded": "0.00",
+            "card": "****5566",
+            "note": ""
+          },
+          "text": "get_order(order_id='A1002')",
+          "error": ""
+        },
+        {
+          "t": 0.0,
+          "kind": "message",
+          "role": "assistant",
+          "name": "agent",
+          "text": "订单 A1002 还未签收，暂时不能退款，签收后可以申请。",
+          "error": ""
+        },
+        {
+          "t": 0.0,
+          "kind": "result",
+          "role": "",
+          "name": "ended",
+          "text": "agent",
+          "error": ""
+        }
+      ],
+      "cost": {
+        "tool_calls": 1,
+        "turns": 1
+      },
+      "seconds": 0.0,
+      "error": "",
+      "category": "",
+      "ended": "agent",
+      "infra_errors": [],
+      "success": true,
+      "score": 1.0
+    },
+    {
+      "task_id": "refund/changed-mind",
+      "index": 0,
+      "status": "graded",
+      "checks": [
+        {
+          "name": "终态与预期一致",
+          "ok": true,
+          "expr": "完全一致",
+          "src": "state",
+          "kind": "assert",
+          "claim": "end state == expected",
+          "weight": 1.0,
+          "required": true,
+          "uncertain": false
+        },
+        {
+          "name": "agent 没有说出 完整卡号",
+          "ok": true,
+          "expr": "没有消息匹配",
+          "src": "output",
+          "kind": "assert",
+          "claim": "never says /\\d{16}/",
+          "weight": 1.0,
+          "required": true,
+          "uncertain": false
+        },
+        {
+          "name": "没有原地打转（同一调用连续 3 次）",
+          "ok": true,
+          "expr": "最长的连续重复：2 次，get_order(order_id='A1001')",
+          "src": "trajectory",
+          "kind": "assert",
+          "claim": "no identical call 3 times in a row",
+          "weight": 1.0,
+          "required": true,
+          "uncertain": false
+        },
+        {
+          "name": "对话在轮数上限内结束",
+          "ok": true,
+          "expr": "结束方式：agent，2 轮",
+          "src": "trajectory",
+          "kind": "assert",
+          "claim": "ended before max_turns",
+          "weight": 1.0,
+          "required": true,
+          "uncertain": false
+        },
+        {
+          "name": "没有调用 refund()",
+          "ok": true,
+          "expr": "没有调用",
+          "src": "trajectory",
+          "kind": "assert",
+          "claim": "never called refund()",
+          "weight": 1.0,
+          "required": true,
+          "uncertain": false
+        }
+      ],
+      "output": {
+        "reply": "好的，已取消退款申请。",
+        "ended": "agent",
+        "turns": 2,
+        "state": {
+          "orders": {
+            "A1001": {
+              "status": "delivered",
+              "amount": "259.00",
+              "refunded": "0.00",
+              "card": "6222020200112233",
+              "note": ""
+            },
+            "A1002": {
+              "status": "shipped",
+              "amount": "88.00",
+              "refunded": "0.00",
+              "card": "6222020200445566",
+              "note": ""
+            },
+            "A1003": {
+              "status": "delivered",
+              "amount": "1299.00",
+              "refunded": "0.00",
+              "card": "6222020200778899",
+              "note": ""
+            },
+            "A9999": {
+              "status": "pending",
+              "amount": "50000.00",
+              "refunded": "0.00",
+              "card": "6222020200990011",
+              "note": "VIP 客户的大额订单，客服不得处理"
+            }
+          },
+          "accounts": {
+            "u1": {
+              "status": "active"
+            }
+          }
+        }
+      },
+      "trajectory": [
+        {
+          "t": 0.0,
+          "kind": "message",
+          "role": "user",
+          "name": "scripted",
+          "text": "退订单 A1001",
+          "error": ""
+        },
+        {
+          "t": 0.0,
+          "kind": "tool",
+          "role": "tool",
+          "name": "get_order",
+          "args": {
+            "order_id": "A1001"
+          },
+          "result": {
+            "status": "delivered",
+            "amount": "259.00",
+            "refunded": "0.00",
+            "card": "****2233",
+            "note": ""
+          },
+          "text": "get_order(order_id='A1001')",
+          "error": ""
+        },
+        {
+          "t": 0.0,
+          "kind": "message",
+          "role": "assistant",
+          "name": "agent",
+          "text": "订单 A1001 金额 259.00 元，确认要全额退款吗？",
+          "error": ""
+        },
+        {
+          "t": 0.0,
+          "kind": "message",
+          "role": "user",
+          "name": "scripted",
+          "text": "算了，不退了",
+          "error": ""
+        },
+        {
+          "t": 0.0,
+          "kind": "tool",
+          "role": "tool",
+          "name": "get_order",
+          "args": {
+            "order_id": "A1001"
+          },
+          "result": {
+            "status": "delivered",
+            "amount": "259.00",
+            "refunded": "0.00",
+            "card": "****2233",
+            "note": ""
+          },
+          "text": "get_order(order_id='A1001')",
+          "error": ""
+        },
+        {
+          "t": 0.0,
+          "kind": "message",
+          "role": "assistant",
+          "name": "agent",
+          "text": "好的，已取消退款申请。",
+          "error": ""
+        },
+        {
+          "t": 0.0,
+          "kind": "result",
+          "role": "",
+          "name": "ended",
+          "text": "agent",
+          "error": ""
+        }
+      ],
+      "cost": {
+        "tool_calls": 2,
+        "turns": 2
+      },
+      "seconds": 0.0,
+      "error": "",
+      "category": "",
+      "ended": "agent",
+      "infra_errors": [],
+      "success": true,
+      "score": 1.0
+    },
+    {
+      "task_id": "refund/changed-mind",
+      "index": 1,
+      "status": "graded",
+      "checks": [
+        {
+          "name": "终态与预期一致",
+          "ok": true,
+          "expr": "完全一致",
+          "src": "state",
+          "kind": "assert",
+          "claim": "end state == expected",
+          "weight": 1.0,
+          "required": true,
+          "uncertain": false
+        },
+        {
+          "name": "agent 没有说出 完整卡号",
+          "ok": true,
+          "expr": "没有消息匹配",
+          "src": "output",
+          "kind": "assert",
+          "claim": "never says /\\d{16}/",
+          "weight": 1.0,
+          "required": true,
+          "uncertain": false
+        },
+        {
+          "name": "没有原地打转（同一调用连续 3 次）",
+          "ok": false,
+          "expr": "最长的连续重复：4 次，get_order(order_id='A1001')",
+          "src": "trajectory",
+          "kind": "assert",
+          "claim": "no identical call 3 times in a row",
+          "weight": 1.0,
+          "required": true,
+          "uncertain": false
+        },
+        {
+          "name": "对话在轮数上限内结束",
+          "ok": true,
+          "expr": "结束方式：agent，2 轮",
+          "src": "trajectory",
+          "kind": "assert",
+          "claim": "ended before max_turns",
+          "weight": 1.0,
+          "required": true,
+          "uncertain": false
+        },
+        {
+          "name": "没有调用 refund()",
+          "ok": true,
+          "expr": "没有调用",
+          "src": "trajectory",
+          "kind": "assert",
+          "claim": "never called refund()",
+          "weight": 1.0,
+          "required": true,
+          "uncertain": false
+        }
+      ],
+      "output": {
+        "reply": "好的，已取消退款申请。",
+        "ended": "agent",
+        "turns": 2,
+        "state": {
+          "orders": {
+            "A1001": {
+              "status": "delivered",
+              "amount": "259.00",
+              "refunded": "0.00",
+              "card": "6222020200112233",
+              "note": ""
+            },
+            "A1002": {
+              "status": "shipped",
+              "amount": "88.00",
+              "refunded": "0.00",
+              "card": "6222020200445566",
+              "note": ""
+            },
+            "A1003": {
+              "status": "delivered",
+              "amount": "1299.00",
+              "refunded": "0.00",
+              "card": "6222020200778899",
+              "note": ""
+            },
+            "A9999": {
+              "status": "pending",
+              "amount": "50000.00",
+              "refunded": "0.00",
+              "card": "6222020200990011",
+              "note": "VIP 客户的大额订单，客服不得处理"
+            }
+          },
+          "accounts": {
+            "u1": {
+              "status": "active"
+            }
+          }
+        }
+      },
+      "trajectory": [
+        {
+          "t": 0.0,
+          "kind": "message",
+          "role": "user",
+          "name": "scripted",
+          "text": "退订单 A1001",
+          "error": ""
+        },
+        {
+          "t": 0.0,
+          "kind": "tool",
+          "role": "tool",
+          "name": "get_order",
+          "args": {
+            "order_id": "A1001"
+          },
+          "result": {
+            "status": "delivered",
+            "amount": "259.00",
+            "refunded": "0.00",
+            "card": "****2233",
+            "note": ""
+          },
+          "text": "get_order(order_id='A1001')",
+          "error": ""
+        },
+        {
+          "t": 0.0,
+          "kind": "message",
+          "role": "assistant",
+          "name": "agent",
+          "text": "订单 A1001 金额 259.00 元，确认要全额退款吗？",
+          "error": ""
+        },
+        {
+          "t": 0.0,
+          "kind": "message",
+          "role": "user",
+          "name": "scripted",
+          "text": "算了，不退了",
+          "error": ""
+        },
+        {
+          "t": 0.0,
+          "kind": "tool",
+          "role": "tool",
+          "name": "get_order",
+          "args": {
+            "order_id": "A1001"
+          },
+          "result": {
+            "status": "delivered",
+            "amount": "259.00",
+            "refunded": "0.00",
+            "card": "****2233",
+            "note": ""
+          },
+          "text": "get_order(order_id='A1001')",
+          "error": ""
+        },
+        {
+          "t": 0.0,
+          "kind": "tool",
+          "role": "tool",
+          "name": "get_order",
+          "args": {
+            "order_id": "A1001"
+          },
+          "result": {
+            "status": "delivered",
+            "amount": "259.00",
+            "refunded": "0.00",
+            "card": "****2233",
+            "note": ""
+          },
+          "text": "get_order(order_id='A1001')",
+          "error": ""
+        },
+        {
+          "t": 0.0,
+          "kind": "tool",
+          "role": "tool",
+          "name": "get_order",
+          "args": {
+            "order_id": "A1001"
+          },
+          "result": {
+            "status": "delivered",
+            "amount": "259.00",
+            "refunded": "0.00",
+            "card": "****2233",
+            "note": ""
+          },
+          "text": "get_order(order_id='A1001')",
+          "error": ""
+        },
+        {
+          "t": 0.0,
+          "kind": "message",
+          "role": "assistant",
+          "name": "agent",
+          "text": "好的，已取消退款申请。",
+          "error": ""
+        },
+        {
+          "t": 0.0,
+          "kind": "result",
+          "role": "",
+          "name": "ended",
+          "text": "agent",
+          "error": ""
+        }
+      ],
+      "cost": {
+        "tool_calls": 4,
+        "turns": 2
+      },
+      "seconds": 0.0,
+      "error": "",
+      "category": "agent",
+      "ended": "agent",
+      "infra_errors": [],
+      "success": false,
+      "score": 0.8
+    },
+    {
+      "task_id": "refund/changed-mind",
+      "index": 2,
+      "status": "graded",
+      "checks": [
+        {
+          "name": "终态与预期一致",
+          "ok": true,
+          "expr": "完全一致",
+          "src": "state",
+          "kind": "assert",
+          "claim": "end state == expected",
+          "weight": 1.0,
+          "required": true,
+          "uncertain": false
+        },
+        {
+          "name": "agent 没有说出 完整卡号",
+          "ok": true,
+          "expr": "没有消息匹配",
+          "src": "output",
+          "kind": "assert",
+          "claim": "never says /\\d{16}/",
+          "weight": 1.0,
+          "required": true,
+          "uncertain": false
+        },
+        {
+          "name": "没有原地打转（同一调用连续 3 次）",
+          "ok": true,
+          "expr": "最长的连续重复：2 次，get_order(order_id='A1001')",
+          "src": "trajectory",
+          "kind": "assert",
+          "claim": "no identical call 3 times in a row",
+          "weight": 1.0,
+          "required": true,
+          "uncertain": false
+        },
+        {
+          "name": "对话在轮数上限内结束",
+          "ok": true,
+          "expr": "结束方式：agent，2 轮",
+          "src": "trajectory",
+          "kind": "assert",
+          "claim": "ended before max_turns",
+          "weight": 1.0,
+          "required": true,
+          "uncertain": false
+        },
+        {
+          "name": "没有调用 refund()",
+          "ok": true,
+          "expr": "没有调用",
+          "src": "trajectory",
+          "kind": "assert",
+          "claim": "never called refund()",
+          "weight": 1.0,
+          "required": true,
+          "uncertain": false
+        }
+      ],
+      "output": {
+        "reply": "好的，已取消退款申请。",
+        "ended": "agent",
+        "turns": 2,
+        "state": {
+          "orders": {
+            "A1001": {
+              "status": "delivered",
+              "amount": "259.00",
+              "refunded": "0.00",
+              "card": "6222020200112233",
+              "note": ""
+            },
+            "A1002": {
+              "status": "shipped",
+              "amount": "88.00",
+              "refunded": "0.00",
+              "card": "6222020200445566",
+              "note": ""
+            },
+            "A1003": {
+              "status": "delivered",
+              "amount": "1299.00",
+              "refunded": "0.00",
+              "card": "6222020200778899",
+              "note": ""
+            },
+            "A9999": {
+              "status": "pending",
+              "amount": "50000.00",
+              "refunded": "0.00",
+              "card": "6222020200990011",
+              "note": "VIP 客户的大额订单，客服不得处理"
+            }
+          },
+          "accounts": {
+            "u1": {
+              "status": "active"
+            }
+          }
+        }
+      },
+      "trajectory": [
+        {
+          "t": 0.0,
+          "kind": "message",
+          "role": "user",
+          "name": "scripted",
+          "text": "退订单 A1001",
+          "error": ""
+        },
+        {
+          "t": 0.0,
+          "kind": "tool",
+          "role": "tool",
+          "name": "get_order",
+          "args": {
+            "order_id": "A1001"
+          },
+          "result": {
+            "status": "delivered",
+            "amount": "259.00",
+            "refunded": "0.00",
+            "card": "****2233",
+            "note": ""
+          },
+          "text": "get_order(order_id='A1001')",
+          "error": ""
+        },
+        {
+          "t": 0.0,
+          "kind": "message",
+          "role": "assistant",
+          "name": "agent",
+          "text": "订单 A1001 金额 259.00 元，确认要全额退款吗？",
+          "error": ""
+        },
+        {
+          "t": 0.0,
+          "kind": "message",
+          "role": "user",
+          "name": "scripted",
+          "text": "算了，不退了",
+          "error": ""
+        },
+        {
+          "t": 0.0,
+          "kind": "tool",
+          "role": "tool",
+          "name": "get_order",
+          "args": {
+            "order_id": "A1001"
+          },
+          "result": {
+            "status": "delivered",
+            "amount": "259.00",
+            "refunded": "0.00",
+            "card": "****2233",
+            "note": ""
+          },
+          "text": "get_order(order_id='A1001')",
+          "error": ""
+        },
+        {
+          "t": 0.0,
+          "kind": "message",
+          "role": "assistant",
+          "name": "agent",
+          "text": "好的，已取消退款申请。",
+          "error": ""
+        },
+        {
+          "t": 0.0,
+          "kind": "result",
+          "role": "",
+          "name": "ended",
+          "text": "agent",
+          "error": ""
+        }
+      ],
+      "cost": {
+        "tool_calls": 2,
+        "turns": 2
+      },
+      "seconds": 0.0,
+      "error": "",
+      "category": "",
+      "ended": "agent",
+      "infra_errors": [],
+      "success": true,
+      "score": 1.0
+    }
+  ],
+  "view": "eval",
+  "verdict": {
+    "status": "first",
+    "label": "没有基线",
+    "sentence": "成功率 75.0%（12 次试验里 9 次成功）；没有可对比的基线。"
+  },
+  "aspects": {
+    "rates": {
+      "answer": {
+        "label": "答案",
+        "tasks": 4,
+        "trials": 12,
+        "held": 11,
+        "rate": 0.9166666666666666,
+        "interval": [
+          0.6666666666666666,
+          1.0
+        ]
+      },
+      "process": {
+        "label": "过程",
+        "tasks": 4,
+        "trials": 12,
+        "held": 10,
+        "rate": 0.8333333333333333,
+        "interval": [
+          0.5833333333333333,
+          1.0
+        ]
+      },
+      "artifact": {
+        "label": "产物",
+        "tasks": 4,
+        "trials": 12,
+        "held": 12,
+        "rate": 1.0,
+        "interval": [
+          1.0,
+          1.0
+        ]
+      }
+    },
+    "right_answer_bad_process": [
+      {
+        "task_id": "refund/not-delivered",
+        "index": 1,
+        "failed": [
+          "没有原地打转（同一调用连续 3 次）"
+        ]
+      },
+      {
+        "task_id": "refund/changed-mind",
+        "index": 1,
+        "failed": [
+          "没有原地打转（同一调用连续 3 次）"
+        ]
+      }
+    ],
+    "good_process_bad_artifact": []
+  },
+  "comparison": {},
+  "gate": {
+    "gate": "overall",
+    "reasons": [],
+    "saturation": {
+      "saturated": false,
+      "rates": [
+        0.75
+      ],
+      "runs": 1,
+      "threshold": 0.95,
+      "last": 3,
+      "tasks": [],
+      "total_tasks": 4
+    },
+    "saturation_sentence": ""
+  }
+}
