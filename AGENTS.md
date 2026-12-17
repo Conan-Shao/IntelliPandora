@@ -29,6 +29,7 @@ CI 上的全部作业都要通过，包括删掉 `src/ipandora/ai` 后的那一�
 | 依赖进可选组，不进内核，除非有充分理由 | 评审；`check_components.py` 按类别核对 |
 | 改了 CLI 参数或 `src/ipandora/conf/config.yaml`，重新生成参考文档：`python scripts/check_docs.py --write` | `check_docs.py` |
 | 用户手册（`docs/guide/`）里的 Python 代码要能运行；示例里 import 的名字必须存在 | `test/testdocs/` |
+| 支持矩阵（`docs/guide/support.md`）里写成"已验证"的，写明由哪个 CI 作业（`工作流文件:作业名`）、跑哪些测试验证；作业改名、测试挪走，矩阵跟着改 | `test/testdocs/test_support_matrix.py`：作业不存在、测试不存在、作业并不跑那些测试，或者写了"已验证"却没写验证者，都会失败 |
 | bandit 报出的问题能修就修；确认不构成问题的，在该行标 `# nosec Bxxx`，并在**上一行**写 `# bandit Bxxx: 理由` | `security_report.py`：没有理由的标注会让扫描失败，每一处都公开列在安全报告里 |
 | 新能力要有测试，测试要能在实现被改坏时失败 | 评审；`scripts/mutation.py` 做变异测试 |
 | 改了决定结论的模块，每个模块的变异得分不低于 90%：`core/eval` 里 `--suite eval` 列的那些（统计、判分、校准、轨迹、安全、故障注入、报告）；测试运行这一侧 `--suite runner` 列的那些（判定清单、运行结果、和上次比较、分片合并、脱敏、失败归因）。活下来的变异，能补测试的补上，补不了的在 CR 报告里写明为什么改了也不影响结果 | `python scripts/mutation.py --suite eval --min-score 90`、`python scripts/mutation.py --suite runner --min-score 90`（不在 CI 里：`eval` 约一个半小时，`runner` 约两个多小时）；模块和测试文件对不上时 `test/testsecurity/test_gates.py` 失败 |
