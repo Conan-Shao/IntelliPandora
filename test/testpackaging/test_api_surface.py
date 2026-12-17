@@ -8,7 +8,7 @@ signatures; every subcommand and option; every key of config.yaml. This tree
 is compared with it. Each breaking change -- a name, parameter, option or key
 removed or renamed, a parameter made required or moved -- must be in an
 entry newer than v1.13.0 that removes or changes something, and the entry
-must name what broke; through test_upgrade_guide.py that entry is in the
+must name what broke in a code span (`Mark.DEPRECATED`, `api.mark(encrypt=...)`); through test_upgrade_guide.py that entry is in the
 upgrade guide. Additions are free.
 
 Recorded with, on a checkout of the release:
@@ -19,7 +19,6 @@ A release records its own (decision 33 §A7).
 """
 import json
 import os
-import re
 import subprocess
 import sys
 
@@ -37,21 +36,15 @@ CHANGELOG = os.path.join(REPO, 'src', 'ipandora', 'CHANGELOG')
 KINDS = ('remove', 'change')
 
 
-def _token(token: str):
-    return re.compile(r'(?<![\w-]){}(?![\w-])'.format(re.escape(token)))
-
-
 def acknowledged(change, changelog: str, release: str = RELEASE) -> bool:
-    """An entry newer than `release` removes or changes something, has a number, and names every token."""
-    for _kind, _numbers, _entry in entries(since(changelog, release)):
-        if _kind in KINDS and _numbers and all(_token(_t).search(_entry) for _t in change['tokens']):
-            return True
-    return False
+    """An entry newer than `release` removes or changes something, has a number, and names every token in code."""
+    return any(_kind in KINDS and _numbers and api.acknowledges(_entry, change['tokens'])
+               for _kind, _numbers, _entry in entries(since(changelog, release)))
 
 
 def unacknowledged(found, changelog: str, release: str = RELEASE):
     return ['{}: {} (CHANGELOG needs a `remove` or `change` entry with a number naming {})'.format(
-        _c['where'], _c['what'], ', '.join('`{}`'.format(_t) for _t in _c['tokens']))
+        _c['where'], _c['what'], ', '.join('`{}`'.format(_t) for _, _t in _c['tokens']))
         for _c in found if not acknowledged(_c, changelog, release)]
 
 
@@ -152,15 +145,18 @@ def test_members_of_classes_and_objects():
     _now = {'kind': 'class', 'params': [], 'members': {'run': _fn()}}
     _found = api.changes(_surface({'C': _cls}), _surface({'C': _now}))
     assert [(_c['where'], _c['what'], _c['tokens']) for _c in _found] == [
-        ('ipandora.x.C.LIMIT', 'removed', ['LIMIT']),
-        ('ipandora.x.C.run', 'parameter `fast` removed or renamed', ['run', 'fast']),
-        ('ipandora.x.C.size', 'removed', ['size'])]
+        ('ipandora.x.C.LIMIT', 'removed', [['py', 'C.LIMIT']]),
+        ('ipandora.x.C.run', 'parameter `fast` removed or renamed', [['py', 'run'], ['param', 'fast']]),
+        ('ipandora.x.C.size', 'removed', [['py', 'C.size']])]
     # an object's members too, and a class member that is itself a class
-    _obj = {'kind': 'object', 'params': None, 'members': {'mark': {'kind': 'class', 'params': [_p('module')],
-                                                                    'members': {'KEYS': {'kind': 'value'}}}}}
-    _gone = {'kind': 'object', 'params': None, 'members': {'mark': {'kind': 'class', 'params': [], 'members': {}}}}
-    assert _whats(_surface({'api': _obj}), _surface({'api': _gone})) == [
-        'parameter `module` removed or renamed', 'removed']
+    _obj = {'kind': 'object', 'params': None, 'members': {'mark': {
+        'kind': 'class', 'name': 'Mark', 'params': [_p('module')], 'members': {'KEYS': {'kind': 'value'}}}}}
+    _gone = {'kind': 'object', 'params': None, 'members': {'mark': {'kind': 'class', 'name': 'Mark', 'params': [],
+                                                                     'members': {}}}}
+    # a member of a class is written with the class's own name, whatever attribute leads to it
+    assert [(_c['what'], _c['tokens']) for _c in api.changes(_surface({'api': _obj}), _surface({'api': _gone}))] == [
+        ('parameter `module` removed or renamed', [['py', 'mark'], ['param', 'module']]),
+        ('removed', [['py', 'Mark.KEYS']])]
 
 
 def test_a_module_gone_or_missing_an_extra():
@@ -193,7 +189,9 @@ LOG = """Unreleased
 * remove (CR90, http): `Mark.DEPRECATED` is gone.
 * fix (#301): `run` no longer takes `fast`.
 * change: `size` is computed.
-* remove (#302): the option `--gone` of `run`.
+* remove (#302): the option `--gone` of `eval run`.
+* change (#303): the output of a run is shorter; read no longer ends early.
+* remove (#304): `ipandora run` lost a flag; `report.timeout` is gone, and `api.mark(encrypt=...)`.
 
 v1.13.0
 ==============
@@ -202,13 +200,22 @@ v1.13.0
 
 
 @pytest.mark.parametrize('tokens, ok', [
-    (['DEPRECATED'], True),
-    (['run', 'fast'], False),           # a fix, not a removal or change
-    (['size'], False),                  # no number
-    (['LIMIT'], False),                 # before the release
-    (['run', '--gone'], True),
-    (['--gon'], False),                 # whole tokens only
-    (['DEPRECATED', 'fast'], False),    # every token in one entry
+    ([['py', 'Mark.DEPRECATED']], True),
+    ([['py', 'run'], ['param', 'fast']], False),     # a fix, not a removal or change
+    ([['py', 'size']], False),                        # no number
+    ([['py', 'LIMIT']], False),                       # before the release
+    ([['cmd', 'eval run'], ['opt', '--gone']], True),
+    ([['opt', '--gon']], False),                      # whole tokens only
+    ([['py', 'Mark.DEPRECATED'], ['param', 'fast']], False),   # every token in one entry
+    ([['py', 'output']], False),                      # a word of prose is not a name (CR74)
+    ([['py', 'read']], False),
+    ([['py', 'run']], False),                         # the `run` of `ipandora run` is a command
+    ([['cmd', 'run']], True),
+    ([['key', 'report.timeout']], True),
+    ([['key', 'timeout']], False),
+    ([['py', 'mark'], ['param', 'encrypt']], True),
+    ([['py', 'api']], False),                         # `api.mark(...)` names a member of api, not api
+    ([['py', 'Mark']], False),
 ])
 def test_what_acknowledges_a_change(tokens, ok):
     assert acknowledged({'where': 'w', 'what': 'x', 'tokens': tokens}, LOG) is ok

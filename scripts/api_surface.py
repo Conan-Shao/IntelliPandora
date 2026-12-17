@@ -38,6 +38,7 @@ import json
 import os
 import re
 import sys
+import typing
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DOCS = ('docs/guide/*.md', 'README.md', 'AGENTS.md', 'src/ipandora/templates/project/AGENTS.md',
@@ -180,7 +181,7 @@ def describe(obj, depth: int = 0):
     if inspect.ismodule(obj):
         return {'kind': 'module'}
     if inspect.isclass(obj):
-        return {'kind': 'class', 'params': signature(obj), 'members': _members(obj, depth=depth)}
+        return {'kind': 'class', 'name': obj.__name__, 'params': signature(obj), 'members': _members(obj, depth=depth)}
     if inspect.isfunction(obj) or inspect.isbuiltin(obj) or inspect.ismethod(obj):
         return {'kind': 'function', 'params': signature(obj)}
     if type(obj).__module__.startswith('ipandora'):
@@ -209,27 +210,59 @@ def _unavailable(module: str, exc: ImportError) -> str:
     return ''
 
 
+def returned(obj):
+    """
+    The framework's classes a function or a class's methods say they return:
+    what `concurrently()` or `stack.compose()` hands back is used as much as
+    they are, whether or not it has a public name of its own.
+    """
+    _callables = [obj] if inspect.isfunction(obj) else \
+        [_v for _v in _own_members(obj).values() if inspect.isfunction(_v)] if inspect.isclass(obj) else []
+    _out = []
+    for _f in _callables:
+        try:
+            _hint = typing.get_type_hints(_f).get('return')
+        except (NameError, TypeError, AttributeError):   # an annotation that does not resolve says nothing
+            _hint = None
+        for _t in [_hint] + list(getattr(_hint, '__args__', None) or ()):
+            if inspect.isclass(_t) and getattr(_t, '__module__', '').startswith('ipandora'):
+                _out.append(_t)
+    return _out
+
+
 def python_surface(names):
-    """{module: {'names': {name: description}}} for the names given, as this interpreter finds them."""
+    """
+    {module: {'names': {name: description}}} for the names given, as this
+    interpreter finds them, and for the classes they say they return.
+    """
+    _todo = {_m: list(_ns) for _m, _ns in names.items()}
     _out = {}
-    for _mod in sorted(names):
+    while _todo:
+        _mod = sorted(_todo)[0]
+        _wanted = _todo.pop(_mod)
+        if _mod in _out and 'names' not in _out[_mod]:
+            continue
         try:
             _module = importlib.import_module(_mod)
         except ImportError as exc:
             _why = _unavailable(_mod, exc)
             _out[_mod] = {'unavailable': _why} if _why else {'missing': True}
             continue
-        _found = {}
-        for _name in sorted(names[_mod]):
+        _found = _out.setdefault(_mod, {'names': {}})['names']
+        for _name in sorted(set(_wanted) - set(_found)):
             if not hasattr(_module, _name):
                 try:     # a submodule named in __all__ or imported whole
                     _found[_name] = describe(importlib.import_module('{}.{}'.format(_mod, _name)))
                 except ImportError:
                     pass
                 continue
-            _found[_name] = describe(getattr(_module, _name))
-        _out[_mod] = {'names': _found}
-    return _out
+            _obj = getattr(_module, _name)
+            _found[_name] = describe(_obj)
+            for _cls in returned(_obj):
+                _known = _out.get(_cls.__module__, {}).get('names', {})
+                if _cls.__name__ not in _known and _cls.__name__ not in _todo.get(_cls.__module__, ()):
+                    _todo.setdefault(_cls.__module__, []).append(_cls.__name__)
+    return dict(sorted(_out.items()))
 
 
 def _subparsers(parser):
@@ -295,8 +328,38 @@ def names_of(record):
 POSITIONAL = ('POSITIONAL_ONLY', 'POSITIONAL_OR_KEYWORD')
 
 
-def _change(where: str, what: str, *tokens: str):
-    return {'where': where, 'what': what, 'tokens': [_t for _t in tokens if _t]}
+def _change(where: str, what: str, *tokens):
+    """tokens: [kind, text] that an entry acknowledging the change names, each in a code span."""
+    return {'where': where, 'what': what, 'tokens': [list(_t) for _t in tokens]}
+
+
+def _py(text):
+    return ('py', text)
+
+
+def _param(text):
+    return ('param', text)
+
+
+# Each kind as it is written in a code span. Only spans count: `run`, `read`, `output` are
+# words of prose too, and 38 of 2109 removals were taken for acknowledged by prose (CR74).
+SHAPES = {
+    # a Python reference: `run`, `runner.run(...)`, `Mark.DEPRECATED` -- not the `run` of `ipandora run`,
+    # and not `Mark` in `Mark.DEPRECATED`: that names a member of it
+    'py': r'(?:^|(?<=\.)){}(?=$|[(\[\s,=:])',
+    # a parameter: `api.mark(encrypt=...)`, `every`
+    'param': r'(?<![\w.-]){}(?![\w-])',
+    'cmd': r'(?<![\w-]){}(?![\w-])',
+    'opt': r'(?<![\w-]){}(?![\w-])',
+    'key': r'(?<![\w.-]){}(?![\w-]|\.\w)',
+}
+
+
+def acknowledges(entry: str, tokens) -> bool:
+    """Every token is in one of the entry's code spans, in the shape of its kind."""
+    _spans = re.findall(r'`([^`\n]+)`', entry)
+    return all(any(re.search(SHAPES[_kind].format(re.escape(_text)), _s) for _s in _spans)
+               for _kind, _text in tokens)
 
 
 def params_changes(where: str, name: str, old, new):
@@ -311,47 +374,50 @@ def params_changes(where: str, name: str, old, new):
     for _name, _kind, _default in old:
         if _kind == 'VAR_POSITIONAL':
             if 'VAR_POSITIONAL' not in _kinds_new:
-                _out.append(_change(where, 'no longer takes *{}'.format(_name), name, _name))
+                _out.append(_change(where, 'no longer takes *{}'.format(_name), _py(name), _param(_name)))
             continue
         if _kind == 'VAR_KEYWORD':
             if 'VAR_KEYWORD' not in _kinds_new:
-                _out.append(_change(where, 'no longer takes **{}'.format(_name), name, _name))
+                _out.append(_change(where, 'no longer takes **{}'.format(_name), _py(name), _param(_name)))
             continue
         if _name not in _new:
-            _out.append(_change(where, 'parameter `{}` removed or renamed'.format(_name), name, _name))
+            _out.append(_change(where, 'parameter `{}` removed or renamed'.format(_name), _py(name), _param(_name)))
             continue
         _, _kind_now, _default_now = _new[_name]
         if _default and not _default_now:
-            _out.append(_change(where, 'parameter `{}` is now required'.format(_name), name, _name))
+            _out.append(_change(where, 'parameter `{}` is now required'.format(_name), _py(name), _param(_name)))
         if _kind in POSITIONAL and _kind_now not in POSITIONAL:
             _out.append(_change(where, 'parameter `{}` can no longer be passed by position'.format(_name),
-                                name, _name))
+                                _py(name), _param(_name)))
         elif _kind != 'POSITIONAL_ONLY' and _kind_now == 'POSITIONAL_ONLY':
             _out.append(_change(where, 'parameter `{}` can no longer be passed by name'.format(_name),
-                                name, _name))
+                                _py(name), _param(_name)))
         elif _kind in POSITIONAL and _kind_now in POSITIONAL and \
                 _old_positional.index(_name) != _new_positional.index(_name):
-            _out.append(_change(where, 'parameter `{}` moved'.format(_name), name, _name))
+            _out.append(_change(where, 'parameter `{}` moved'.format(_name), _py(name), _param(_name)))
     _old_names = {_p[0] for _p in old}
     for _name, _kind, _default in new:
         if _name not in _old_names and not _default and _kind not in ('VAR_POSITIONAL', 'VAR_KEYWORD'):
-            _out.append(_change(where, 'new required parameter `{}`'.format(_name), name, _name))
+            _out.append(_change(where, 'new required parameter `{}`'.format(_name), _py(name), _param(_name)))
     return _out
 
 
-def _described_changes(where: str, name: str, old, new):
+def _described_changes(where: str, ref: str, old, new):
+    """`ref`: how the thing is written in code -- `assert_all`, `Mark.DEPRECATED`, `api.mark`."""
+    _bare = ref.rsplit('.', 1)[-1]
     if new is None:
-        return [_change(where, 'removed', name)]
+        return [_change(where, 'removed', _py(ref))]
     if old.get('params') is not None and new.get('params') is None and new['kind'] not in ('function', 'class'):
-        return [_change(where, 'no longer callable', name)]
+        return [_change(where, 'no longer callable', _py(ref))]
     if old['kind'] == 'module' and new['kind'] != 'module':
-        return [_change(where, 'no longer a module', name)]
-    _out = []
-    _out += params_changes(where, name, old.get('params'), new.get('params'))
+        return [_change(where, 'no longer a module', _py(ref))]
+    _out = params_changes(where, _bare, old.get('params'), new.get('params'))
     if old['kind'] in ('class', 'object'):
         _members = new.get('members', {}) if new['kind'] in ('class', 'object') else {}
+        _owner = old.get('name') or _bare        # a class by its name, an object by what it is called
         for _m, _d in sorted(old.get('members', {}).items()):
-            _out += _described_changes('{}.{}'.format(where, _m), _m, _d, _members.get(_m))
+            _out += _described_changes('{}.{}'.format(where, _m), '{}.{}'.format(_owner, _m), _d,
+                                       _members.get(_m))
     return _out
 
 
@@ -365,37 +431,37 @@ def changes(old, new):
         if 'unavailable' in _now:
             continue
         if 'missing' in _now:
-            _out.append(_change(_mod, 'module removed', _mod.rsplit('.', 1)[-1]))
+            _out.append(_change(_mod, 'module removed', _py(_mod.rsplit('.', 1)[-1])))
             continue
         for _name, _d in sorted(_was['names'].items()):
             _out += _described_changes('{}.{}'.format(_mod, _name), _name, _d, _now['names'].get(_name))
     for _cmd, _was in sorted(old['cli'].items()):
         _now = new['cli'].get(_cmd)
-        _last = _cmd.rsplit(' ', 1)[-1]
+        _c = ('cmd', _cmd[len('ipandora '):] if _cmd != 'ipandora' else 'ipandora')
         if _now is None:
-            _out.append(_change(_cmd, 'subcommand removed', _cmd))
+            _out.append(_change(_cmd, 'subcommand removed', _c))
             continue
         for _o, _d in sorted(_was['options'].items()):
             _n = _now['options'].get(_o)
             if _n is None:
-                _out.append(_change(_cmd, 'option `{}` removed'.format(_o), _last, _o))
+                _out.append(_change(_cmd, 'option `{}` removed'.format(_o), _c, ('opt', _o)))
             elif _d['value'] != _n['value']:
                 _out.append(_change(_cmd, 'option `{}` {} a value'.format(
-                    _o, 'no longer takes' if _d['value'] else 'now takes'), _last, _o))
+                    _o, 'no longer takes' if _d['value'] else 'now takes'), _c, ('opt', _o)))
             elif _n['required'] and not _d['required']:
-                _out.append(_change(_cmd, 'option `{}` is now required'.format(_o), _last, _o))
+                _out.append(_change(_cmd, 'option `{}` is now required'.format(_o), _c, ('opt', _o)))
         for _p, _d in sorted(_was['positionals'].items()):
             _n = _now['positionals'].get(_p)
             if _n is None:
-                _out.append(_change(_cmd, 'argument `{}` removed'.format(_p), _last, _p))
+                _out.append(_change(_cmd, 'argument `{}` removed'.format(_p), _c, _param(_p)))
             elif _n['required'] and not _d['required']:
-                _out.append(_change(_cmd, 'argument `{}` is now required'.format(_p), _last, _p))
+                _out.append(_change(_cmd, 'argument `{}` is now required'.format(_p), _c, _param(_p)))
         for _p, _n in sorted(_now['positionals'].items()):
             if _p not in _was['positionals'] and _n['required']:
-                _out.append(_change(_cmd, 'new required argument `{}`'.format(_p), _last, _p))
+                _out.append(_change(_cmd, 'new required argument `{}`'.format(_p), _c, _param(_p)))
     for _key in old['config']:
         if _key not in new['config']:
-            _out.append(_change('config.yaml', 'key `{}` removed'.format(_key), _key))
+            _out.append(_change('config.yaml', 'key `{}` removed'.format(_key), ('key', _key)))
     return _out
 
 
