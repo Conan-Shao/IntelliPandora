@@ -197,9 +197,11 @@ def classify(nodeid: str, outcome: str, message: str, locator_failures=None, fau
         # failed after it -- a widget not found, a timeout -- followed from that (core/android.py, core/ios.py)
         _e = app_events[0]
         _what = {'crash': 'App 崩溃', 'hang': 'App 无响应，被系统看门狗终止'}.get(_e.get('kind'), 'App 无响应（ANR）')
+        # what died and why, when the event says: without either, no empty "：" before the full stop
+        _which = '{}{}'.format(_e.get('package') or '', '（{}）'.format(_e['detail'][:160]) if _e.get('detail') else '')
         return _finding(Category.DEFECT, Confidence.HIGH,
-                        '{}：{}{}。用例执行期间被测 App 自己出了问题，是产品缺陷'.format(
-                            _what, _e.get('package', ''), '（{}）'.format(_e['detail'][:160]) if _e.get('detail') else ''))
+                        '{}{}。用例执行期间被测 App 自己出了问题，是产品缺陷'.format(
+                            _what, '：' + _which if _which else ''))
 
     if PERF_FAILED_MARKER in _message and outcome != 'skipped':
         # a measurement could not be taken (the app crashed: app_events, above)

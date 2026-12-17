@@ -21,6 +21,7 @@ This script is that practice, automated and scored, which is what the plan's
     scripts/mutation.py core/report/junit.py --tests test/testreport/test_junit.py
     scripts/mutation.py core/assertion --min-score 80
     scripts/mutation.py --suite eval --min-score 90      # what decides a verdict; see AGENTS.md
+    scripts/mutation.py --suite runner --min-score 90    # what decides a test run's verdict and what a report carries
 
 Scope every run. Mutating all of src/ at once means re-running the suite once
 per mutant across ~10k lines; pairing one module with its own tests keeps a run
@@ -236,6 +237,37 @@ SUITES = {
                 'test_report_mutants.py', 'test_eval.py', 'test_plan.py', 'test_tool_faults.py', 'test_aspects.py',
                 'test_infra_retries.py', 'test_dataset_e6.py', 'test_pass_k.py', 'test_process.py',
                 'test_replay.py', 'test_gate.py', 'test_inspect_tool_calls.py', 'test_tool_errors.py'))),
+    ),
+    # what decides a test run's verdict, and what a report may carry (docs/design/decisions/32 §A2):
+    # the judgement inventory and whether it got weaker, the comparison with an earlier run, merging
+    # shards, failure attribution, redaction. test_parallel.py and test_run_command.py are left out, as is
+    # test_merge.py's TestTheCommand: they start pytest or the CLI in other processes -- seconds to a minute a
+    # mutant -- and those processes import the module unmutated.
+    'runner': (
+        ('core/runner/inventory.py', ' '.join((
+            'test/testrunner/test_judgements.py', 'test/testrunner/test_review_cr1.py',
+            'test/testrunner/test_runner.py', 'test/testreport/test_verdict.py',
+            'test/testrunner/test_inventory_mutants.py'))),
+        ('core/runner/result.py', ' '.join((
+            'test/testrunner/test_runner.py', 'test/testrunner/test_judgements.py',
+            'test/testrunner/test_review_cr1.py', 'test/testreport/test_verdict.py', 'test/testreport/test_report.py',
+            'test/testreport/test_report_cr1.py', 'test/testreport/test_history.py', 'test/testreport/test_redact.py',
+            'test/testreport/test_redact_cr1.py', 'test/testtriage/test_triage.py', 'test/testai/test_ai_triage.py',
+            'test/testassertion/test_review_cr1.py', 'test/testrunner/test_result_mutants.py'))),
+        ('core/report/compare.py', ' '.join((
+            'test/testreport/test_verdict.py', 'test/testreport/test_compare_perf.py', 'test/testreport/test_report.py',
+            'test/testreport/test_report_cr1.py', 'test/testreport/test_history.py',
+            'test/testreport/test_compare_mutants.py'))),
+        ('core/report/merge.py', 'test/testreport/test_merge.py test/testreport/test_merge_mutants.py '
+                                 '--deselect=test/testreport/test_merge.py::TestTheCommand'),
+        ('core/report/redact.py', ' '.join((
+            'test/testreport/test_redact.py', 'test/testreport/test_redact_card.py', 'test/testreport/test_redact_cr1.py',
+            'test/testreport/test_redact_diff.py', 'test/testreport/test_report.py',
+            'test/testreport/test_report_cr1.py', 'test/testreport/test_redact_mutants.py'))),
+        # core/triage/category.py is left out: constants only, which mutmut does not mutate
+        ('core/triage/rules.py', ' '.join((
+            'test/testtriage/test_triage.py', 'test/testai/test_ai_triage.py', 'test/testskill/test_skill.py',
+            'test/testtriage/test_rules_mutants.py'))),
     ),
 }
 """`--suite NAME`: modules run one after another, each against its own tests."""
