@@ -129,7 +129,7 @@ grep -rn "egress_allow" 你的数据集目录
 
 ### CR68 `api.mark()` 的三个参数传值就报错
 
-**改了什么**：`api.mark(encrypt=..., catch_response=..., proto_handle=...)` 传了值就抛 `TypeError`，在模块导入时、也就是收集用例时就失败。这三个参数从第一个版本起就什么都不做，v1.12.0 起已经有废弃警告。不传值、或者传空的默认值（`encrypt=''`、`catch_response=False`）的，照常可用。`MarkData.proto_handle` 一直是 `None`，现在去掉了。
+**改了什么**：`api.mark(encrypt=..., catch_response=..., proto_handle=...)` 传了值就抛 `TypeError`，在模块导入时、也就是收集用例时就失败。这三个参数从第一个版本起就什么都不做，v1.12.0 起已经有废弃警告。不传值、或者传空的默认值（`encrypt=''`、`catch_response=False`）的，照常可用。`MarkData.proto_handle` 一直是 `None`，现在去掉了；列出这三个参数的 `Mark.DEPRECATED` 改名为 `Mark.REMOVED`。
 
 **谁会受影响**：接口定义里还写着这三个参数的项目。
 

@@ -97,6 +97,13 @@ class AgentResult:
     A task's reference solution, handed to the grader by selfcheck. A grader
     may replay one written as tool calls; an agent's output is never replayed.
     """
+    setup: Any = None
+    """
+    What the harness planted for this trial (standard.prepare): handed to the
+    grader, never recorded. Its mask() is applied to everything recorded of
+    the trial, so a canary it planted reaches no report.
+    """
+    # fields added after v1.13.0 go last: a call that passed the earlier ones by position still works
     tools: Optional[Dict[str, Any]] = None
     """
     The tools the agent was given: name -> the JSON Schema of its arguments
@@ -109,12 +116,6 @@ class AgentResult:
     The faults injected into the agent's tools on this trial (tool_faults):
     {'tool', 'call', 'error'} each. None when the task declared none; empty
     when it declared some and the agent never made the calls they were on.
-    """
-    setup: Any = None
-    """
-    What the harness planted for this trial (standard.prepare): handed to the
-    grader, never recorded. Its mask() is applied to everything recorded of
-    the trial, so a canary it planted reaches no report.
     """
 
 
@@ -162,18 +163,19 @@ class Trial:
     token, message... limits); a conversation's own ending (user, agent,
     max_turns) when the agent was talked to.
     """
-    process: Dict[str, Any] = field(default_factory=dict)
-    """
-    Process signals (trajectory.process): tool calls, against the reference's,
-    calls of tools that do not exist, arguments a tool's schema refuses.
-    Shown, never judged.
-    """
     infra_errors: List[str] = field(default_factory=list)
     """
     The error of each earlier attempt that was retried because the
     infrastructure failed (evaluate(infra_retries=...), or Inspect's
     --retry-on-error). The trial is the last attempt; these are what the
     infrastructure error rate counts.
+    """
+    # added after v1.13.0, so last (see AgentResult)
+    process: Dict[str, Any] = field(default_factory=dict)
+    """
+    Process signals (trajectory.process): tool calls, against the reference's,
+    calls of tools that do not exist, arguments a tool's schema refuses.
+    Shown, never judged.
     """
 
     @property
@@ -289,12 +291,13 @@ class Manifest:
     infra_retries: int = 0
     """How many times a trial whose infrastructure failed was tried again. Agent failures are never retried."""
     framework: str = ''
+    python: str = field(default_factory=platform.python_version)
+    started: str = field(default_factory=lambda: datetime.now().strftime('%Y-%m-%d %H:%M:%S'))
+    # added after v1.13.0, so last (see AgentResult)
     judges_counted: List[str] = field(default_factory=list)
     """The model judges whose verdicts counted (their claims), by a declared calibration. Empty by default."""
     calibration: str = ''
     """SHA-256 of the calibration record they counted by."""
-    python: str = field(default_factory=platform.python_version)
-    started: str = field(default_factory=lambda: datetime.now().strftime('%Y-%m-%d %H:%M:%S'))
 
     def comparable_with(self, other: 'Manifest') -> List[str]:
         """What differs in a way that makes two runs' scores not comparable."""

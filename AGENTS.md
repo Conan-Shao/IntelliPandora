@@ -37,6 +37,7 @@ CI 上的全部作业都要通过，包括删掉 `src/ipandora/ai` 后的那一�
 | 并行时结论必须和串行一致：在用例进程里记录的东西，经报告的 `user_properties` 回传，不在主进程里直接读用例 | `test/testrunner/test_parallel.py` 逐字节比对判定清单 |
 | CI 作业只有在私有仓库里才可以切到自托管 runner；能写的作业和发布流程永远用 GitHub 托管的机器；自托管机器上不用 sudo | `check_runners.py`；见 `docs/dev/self-hosted-runner.md` |
 | 文档、代码注释、提交信息里不写真实的凭据、内网地址、真实邮箱 | `check_secrets.py` |
+| 公开接口（手册里 import 的名字、`__all__`、命令行、配置键）不兼容的改动——删名字、删参数或改名、参数变成必填或挪了位置、删选项或配置键——在 CHANGELOG 记一条 `remove` 或 `change`，带编号，写出那个名字；新字段加在数据类的最后 | `test/testpackaging/test_api_surface.py` 和上一个版本的接口基准比；条目再经 `test/testdocs/test_upgrade_guide.py` 进升级指南 |
 | 改了行为，在 `src/ipandora/CHANGELOG` 最上面的 `Unreleased` 下记一条（没有就加上这个标题）；不要自己加版本号，把 `Unreleased` 改成 `vX.Y.Z` 就是发布 | 评审；CI 的 `version` 作业在每个 PR 上写出合入后是否发布，只有第一个标题是未打标签的版本号时才发布 |
 
 ## 文档放在哪

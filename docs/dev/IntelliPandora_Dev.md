@@ -41,6 +41,7 @@
   2. PR 上 CI 的 `version` 作业会写出"Merging this releases vX.Y.Z"和发布说明；版本号比已有标签旧、标题不是 `vX.Y.Z` 时它就失败，合入前就能发现。合入后，main 上这个提交的 CI 全部通过（约 15 分钟），`tag` 作业自动打标签 `vX.Y.Z`，并在标签上启动 `release.yml`。不用手动打标签。CI 有作业失败就不会打标签：重跑（Re-run failed jobs）通过后，`tag` 作业随之运行。
   3. `release.yml` 跑完 `build` 后停在 `publish` → Actions 里打开这次运行，Review deployments → 勾选 `pypi` → Approve and deploy。不批准就不会发布。
   4. `release` 创建 GitHub release、挂上 SBOM。发完用 `pip install intellipandora==X.Y.Z` 在干净的虚拟环境里装一次确认。
+  5. 录下新版本的公开接口基准，以后的改动和它比：在新标签的检出上运行 `python scripts/api_surface.py --root <检出目录> --out test/testpackaging/surface-vX.Y.Z.json`，删掉旧的基准，把 `test/testpackaging/test_api_surface.py` 的 `RELEASE` 改成 `vX.Y.Z`，开 PR 合入（决策 33 §A1）。
 
   `version` 作业在每个 PR 和每次合入时都运行，只读、不需要写权限。第一个标题是 `Unreleased`（平时的 PR 都是这样），或者第一个版本已经有标签，结论是不发布，`tag` 作业跳过；第一个版本比已有的最新版本标签还旧，`version` 失败。`tag` 作业只在 main 上运行，要等 CI 的其他作业全部通过；它是 CI 里唯一有写权限的作业，不检出代码、不运行仓库里的脚本。它用 `GITHUB_TOKEN` 打标签，GitHub 不会因为这个标签再触发工作流，所以它显式启动 `release.yml`（`workflow_dispatch`，只在标签上运行，在分支上运行会被第一步拒绝）。
 
