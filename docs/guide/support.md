@@ -22,6 +22,7 @@
 | | 状态 | 验证 | 说明 |
 |---|---|---|---|
 | Python 3.11、3.12 | 已验证 | `ci.yml:test` `test/` | 每次合入 main 跑全量测试 |
+| Python 3.13 | 未验证 | — | 本地全量通过，CI 未跑（2026-12-17，3.13.18，Linux）：带 `ai/` 和去掉 `ai/` 各一遍，含可复现测试和真实 Chromium。安装元数据还没有写 3.13，CI 跑过之后再加 |
 | Python 3.10 | 不支持 | — | 2026-12 起：已停止维护，pillow 等依赖的安全修复版本要求 3.11 |
 | Linux | 已验证 | `ci.yml:test` `test/` | CI 的全部作业 |
 | macOS | 已验证（部分） | `ios.yml:simulator` `test/testios/test_on_simulator.py` | 只有 iOS 验收作业在 macOS 上跑 |
