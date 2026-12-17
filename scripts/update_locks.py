@@ -15,8 +15,12 @@ What CI installs is resolved here, once, with three properties a plain
   (`uv --exclude-newer`). Malicious releases are usually caught and yanked
   within days, which makes the newest release the riskiest one to adopt. The
   admission rule in docs/design/decisions/15 is enforced by the resolver, not by memory;
-- one file covers Python 3.11-3.12 and every platform (`--universal`), so the
-  CI matrix and a developer laptop install the same versions.
+- one file covers every Python from PYTHON_FLOOR on and every platform
+  (`--universal`), so the CI matrix and a developer laptop install the same
+  versions;
+- the tools lock is resolved under the pins of the runtime lock (CONSTRAINTS),
+  so `make install && make install-tools` in one environment leaves every
+  package at the version the tests ran against.
 
 A version already in a lock stays as long as it satisfies the inputs: uv
 keeps what the output file pins. Newer versions -- within the cooldown --
@@ -64,6 +68,15 @@ LOCKS = {
     # the Appium client, resolved together so the two cannot disagree on a
     # shared dependency.
     'bench.txt': (['setup.py', 'requirements/build.in', 'requirements/bench.in'], ['android']),
+}
+
+# output -> locks whose pins it is resolved under. tools.txt goes into the
+# same environment as ci.txt (`make install && make install-tools`). Resolved
+# on its own, it pinned certifi older than selenium needs and python-dateutil
+# 3.0.0, past botocore's bound, and installing it moved them under the tests
+# (CR72). ci.txt comes first in LOCKS, so it is resolved before tools.txt.
+CONSTRAINTS = {
+    'tools.txt': ['requirements/ci.txt'],
 }
 
 # npm projects whose package-lock.json is regenerated the same way: hashed
@@ -166,6 +179,8 @@ def command(uv: str, inputs, extras, output, until: str, upgrade: bool = False, 
             '--generate-hashes', '--exclude-newer', until, *python_security_flags(until), '--quiet',
             '--custom-compile-command', 'python scripts/update_locks.py',
             '-o', os.path.join('requirements', output)]
+    for _constraint in CONSTRAINTS.get(output, ()):
+        _cmd += ['--constraint', _constraint]
     for _extra in extras:
         _cmd += ['--extra', _extra]
     if upgrade:
