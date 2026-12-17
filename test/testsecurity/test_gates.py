@@ -17,6 +17,7 @@ All offline: the scanners themselves are replaced, the logic around them is not.
 """
 import datetime
 import os
+import re
 import sys
 
 import pytest
@@ -435,6 +436,13 @@ def test_every_suite_names_modules_and_tests_that_exist():
         for _module, _tests in _suite:
             assert os.path.isfile(os.path.join(mutation.REPO, mutation.resolve(_module)))
             for _t in _tests.split():
+                if _t.startswith('--deselect='):
+                    # a test left out by its node id: the file, and the class or test in it, must exist
+                    _file, _, _name = _t[len('--deselect='):].partition('::')
+                    with open(os.path.join(mutation.REPO, _file), encoding='utf-8') as fh:
+                        assert re.search(r'^\s*(class|def) {}\b'.format(re.escape(_name.split('::')[-1])),
+                                         fh.read(), re.MULTILINE), _t
+                    continue
                 assert os.path.isfile(os.path.join(mutation.REPO, _t)), _t
 
 

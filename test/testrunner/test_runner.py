@@ -258,6 +258,13 @@ class TestStdoutIsProtocolSafe:
         import sys
         from ipandora.utils.log import log_to_stderr, logger
 
+        # the console handler holds the stdout of when the logger was made; a host that replaced
+        # sys.stdout since (mutmut runs the tests so) leaves none on today's: one is added for the test
+        _added = None
+        if not any(isinstance(h, logging.StreamHandler) and getattr(h, 'stream', None) is sys.stdout
+                   for h in logger.handlers):
+            _added = logging.StreamHandler(sys.stdout)
+            logger.addHandler(_added)
         _originals = [(h, h.stream) for h in logger.handlers
                       if isinstance(h, logging.StreamHandler)
                       and getattr(h, 'stream', None) is sys.stdout]
@@ -268,6 +275,8 @@ class TestStdoutIsProtocolSafe:
         finally:
             for _handler, _stream in _originals:
                 _handler.setStream(_stream)
+            if _added is not None:
+                logger.removeHandler(_added)
 
 
 class TestShortReason:
