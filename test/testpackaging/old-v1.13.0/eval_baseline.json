@@ -16,11 +16,11 @@
     },
     "seed": null,
     "split": "",
-    "started": "2026-12-17 13:47:27",
+    "started": "2026-12-17 14:19:54",
     "trials": 3,
     "user_simulator": "scripted"
   },
-  "run_id": "eval-20261217-134727-862",
+  "run_id": "eval-20261217-141954-251",
   "tasks": {
     "refund/asks-for-the-order": {
       "score": [

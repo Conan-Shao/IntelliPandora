@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<testsuites name="IntelliPandora Test Report" time="1.097" tests="10" failures="2" errors="0" skipped="1">
-  <testsuite name="test_a.py" time="0.004" tests="6" failures="2" errors="0" skipped="0" timestamp="2026-12-17 13:47:21" hostname="run-20261217-134720-674">
+<testsuites name="IntelliPandora Test Report" time="0.969" tests="10" failures="2" errors="0" skipped="1">
+  <testsuite name="test_a.py" time="0.003" tests="6" failures="2" errors="0" skipped="0" timestamp="2026-12-17 14:19:49" hostname="run-20261217-141948-394">
     <testcase name="test_stable" classname="tests.test_a" time="0.001">
       <properties>
         <property name="ipandora.checks.passed" value="1" />
@@ -47,15 +47,15 @@
 判定 1 条，失败 1 条:
   [FAIL] assert (failed) · assert 1 == 2</failure>
     </testcase>
-    <testcase name="test_signed_in" classname="tests.test_a" time="0.001">
+    <testcase name="test_signed_in" classname="tests.test_a" time="0.000">
       <properties>
         <property name="ipandora.checks.passed" value="1" />
         <property name="ipandora.checks.failed" value="0" />
       </properties>
     </testcase>
   </testsuite>
-  <testsuite name="test_b.py" time="0.003" tests="4" failures="0" errors="0" skipped="1" timestamp="2026-12-17 13:47:21" hostname="run-20261217-134720-674">
-    <testcase name="test_skips" classname="tests.test_b" time="0.001">
+  <testsuite name="test_b.py" time="0.000" tests="4" failures="0" errors="0" skipped="1" timestamp="2026-12-17 14:19:49" hostname="run-20261217-141948-394">
+    <testcase name="test_skips" classname="tests.test_b" time="0.000">
       <properties>
         <property name="ipandora.status" value="SKIPPED" />
         <property name="ipandora.category" value="data" />
@@ -71,13 +71,13 @@ no data in this environment
         <property name="ipandora.checks.failed" value="0" />
       </properties>
     </testcase>
-    <testcase name="test_param[2]" classname="tests.test_b" time="0.001">
+    <testcase name="test_param[2]" classname="tests.test_b" time="0.000">
       <properties>
         <property name="ipandora.checks.passed" value="1" />
         <property name="ipandora.checks.failed" value="0" />
       </properties>
     </testcase>
-    <testcase name="test_dropped" classname="tests.test_b" time="0.001">
+    <testcase name="test_dropped" classname="tests.test_b" time="0.000">
       <properties>
         <property name="ipandora.checks.passed" value="1" />
         <property name="ipandora.checks.failed" value="0" />

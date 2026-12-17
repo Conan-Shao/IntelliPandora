@@ -45,10 +45,14 @@ def _load(path):
 GUIDE = os.path.join(REPO, 'docs', 'guide', 'upgrade.md')
 
 DOCUMENTED = {
-    # release -> {(what, table, field): the change in the upgrade guide that makes it differ}
+    # release -> {(where, path...): the change in the upgrade guide that makes it differ}
     'v1.13.0': {
         ('eval table', 'main', 'low'): '#232',      # the success-rate interval no longer counts trial noise twice
         ('eval table', 'main', 'high'): '#232',
+        # a plain assert with a one-line explanation is a defect, not "unknown" (CR29): so one more
+        # failure blames the system under test
+        ('run', 'triage', 'tests/test_a.py::test_always_fails'): 'CR29',
+        ('run', 'verdict', 'reasons', 'failed', 'blames'): 'CR29',
     },
 }
 
@@ -111,6 +115,24 @@ def _plain(value):
     return _round(json.loads(json.dumps(value)))
 
 
+def _drop(conclusions, documented, where='run'):
+    """The conclusions without what the upgrade guide says differs."""
+    _out = json.loads(json.dumps(conclusions))
+    for _path in documented:
+        if _path[0] != where:
+            continue
+        _node = _out
+        for _key in _path[1:-1]:
+            _node = _node.get(_key) if isinstance(_node, dict) else None
+        if isinstance(_node, dict):
+            _node.pop(_path[-1], None)
+    return _out
+
+
+def _same_run(now, was, documented):
+    assert _plain(_drop(now, documented)) == _plain(_drop(was, documented))
+
+
 def test_the_data_is_the_release_s(home, release):
     _work, _project, _env, _data, _expected, _documented = home
     assert _expected['release'] == release[1:]
@@ -124,7 +146,7 @@ def test_a_run_against_the_old_history_and_baseline(home):
     _code, _ = _run(_env, _project, 'run', 'tests', '--fail-on-weakened', '--no-store', '--no-ai')
     _report = old_data.latest_report(os.path.join(_work, 'reports'))
     _now = dict(old_data.conclusions_of_a_run(_report), exit=_code)
-    assert _plain(_now) == _plain(_expected['second'])
+    _same_run(_now, _expected['second'], _documented)
 
 
 def test_the_old_shards_merged(home, tmp_path):
@@ -133,7 +155,7 @@ def test_the_old_shards_merged(home, tmp_path):
                     '-o', str(tmp_path / 'merged'), '--baseline', os.path.join(_data, 'judgements.json'),
                     '--compare-with', os.path.join(_data, _expected['first_report']), '--fail-on-weakened')
     _now = dict(old_data.conclusions_of_a_run(str(tmp_path / 'merged' / 'report.json')), exit=_code)
-    assert _plain(_now) == _plain(_expected['merged'])
+    _same_run(_now, _expected['merged'], _documented)
 
 
 def test_the_stored_run_explained(home):
@@ -158,7 +180,7 @@ r = report.build(store.load({!r}))
 print(json.dumps(r.to_dict(), default=str))
 '''.format(_id))
     _first = {_k: _v for _k, _v in _expected['first'].items() if _k not in ('exit', 'run_id', 'stored')}
-    assert _plain(old_data.conclusions(_built)) == _plain(_first)
+    _same_run(old_data.conclusions(_built), _first, _documented)
 
 
 def test_the_old_evaluation_runs_read(home):
@@ -200,7 +222,8 @@ def test_the_old_evaluations_compared(home):
                         os.path.join(_data, 'eval-2', 'report.json'), '--name', 'one', '--name', 'two')
     _was = _expected['eval-compare']
     assert _code == _was['exit']
-    assert _compared(_text) == _compared(_was['text']) and _compared(_text)[1]
+    assert _compared(_text) == _compared(_was['text'])
+    assert len(_compared(_text)[0]) == 2 and len(_compared(_text)[1]) == 1    # the lines were read
 
 
 def test_the_old_records_tabled(home):
@@ -218,3 +241,13 @@ def test_the_old_records_tabled(home):
                 assert _new['low'] <= _new['success_rate'] <= _new['high']
                 _differ += (_new['low'], _new['high']) != (_old['low'], _old['high'])
     assert _was['main'] and _differ == len(_was['main'])
+
+
+def test_an_old_spec_against_the_old_baseline(home, tmp_path):
+    # the release's own example: a spec a user wrote against that release, run again after upgrading
+    _work, _project, _env, _data, _expected, _documented = home
+    _out = str(tmp_path / 'now')
+    _code, _ = _run(_env, _project, 'eval', 'run', os.path.join(_data, 'agent', 'spec.py'), '-k', '3',
+                    '-o', _out, '--baseline', os.path.join(_data, 'eval_baseline.json'))
+    assert _plain(old_data.eval_conclusions(os.path.join(_out, 'report.json'), _code)) == \
+        _plain(_expected['eval-run'])

@@ -1,10 +1,10 @@
 {
   "title": "IntelliPandora Test Report",
-  "run_id": "run-20261217-134725-787",
+  "run_id": "run-20261217-141952-760",
   "selector": "tests/test_b.py",
   "env": "",
-  "generated": "2026-12-17 13:47:26",
-  "duration": 1.053,
+  "generated": "2026-12-17 14:19:53",
+  "duration": 0.838,
   "ok": true,
   "view": "tests",
   "verdict": {
