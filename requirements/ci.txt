@@ -3089,9 +3089,9 @@ selenium==4.52.0 \
     # via
     #   intellipandora (setup.py)
     #   appium-python-client
-semver==3.1.3 \
-    --hash=sha256:3d0612c1d1e7fd52371329f466b0de4a84ffb57fc082b546b9d90657ce77b835 \
-    --hash=sha256:87c113ec65f76e40fa471cce41041382cecf8516240d97e0d8b29d866a0557d1
+semver==3.2.0 \
+    --hash=sha256:7a90434311f2d9914b1902490439d2c37b9477cd27958ff5f67021afa3e5db0b \
+    --hash=sha256:adf2c822d2d8908a1dce0121da7da6511851fbd33080e61da8d2ba1e0677e8f3
     # via inspect-ai
 setuptools==84.2.1 \
     --hash=sha256:3ff8b3b5492a0aa66960f4419365a86b84e013070d4313e4d4a6894f5d64d6bc \
