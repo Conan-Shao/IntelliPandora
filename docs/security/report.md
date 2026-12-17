@@ -5,7 +5,7 @@
 >
 > 组件如何准入见 [`docs/design/decisions/15`](../design/decisions/15-第三方组件安全准入与漏洞扫描.md)，已准入的组件见 [组件登记表](components.md)，已登记的漏洞例外见 [例外登记](exceptions.md)。
 
-状态日期：2026-12-15
+状态日期：2026-12-17
 
 ## 结论
 
@@ -17,7 +17,7 @@
 | 依赖漏洞 | `requirements/bench.txt`：Android 对比作业专用：框架的 android 组 + Appium 客户端（不安装到用户环境） | 通过：43 个包，0 个已知漏洞 |
 | 依赖漏洞 | `bench/android/package-lock.json`：Android 对比作业专用：Appium 服务端与 UiAutomator2 驱动（npm，不安装到用户环境） | 通过：254 个包，3 个已知漏洞（均已登记例外） |
 | 依赖漏洞 | `bench/ios/package-lock.json`：iOS 验收作业专用：Appium 服务端与 XCUITest 驱动（npm，不安装到用户环境） | 通过：262 个包，3 个已知漏洞（均已登记例外） |
-| 自身代码 | `src/`，bandit 静态扫描 | 通过：0 个未处理问题，46 处经评估标注（理由见下） |
+| 自身代码 | `src/`，bandit 静态扫描 | 通过：0 个未处理问题，45 处经评估标注（理由见下） |
 | 许可证 | 运行环境 131 个分发包、工具链与对比作业 110 个（含间接依赖） | 通过：其余在白名单内，text-unidecode 经人工审查（见下） |
 | npm 锁文件 | 273 个包（含间接依赖）：哈希、来源、许可证 | 通过：全部来自 npm 官方仓库、带 sha512；许可证在白名单内，BlueOak-1.0.0、CC-BY-3.0、WTFPL 经人工审查（见下） |
 | 组件登记 | 41 个直接依赖与 CI 动作 | 通过：与代码声明一致 |
@@ -54,7 +54,6 @@ bandit 报出、经评估不构成问题的地方，在源码里标注 `# nosec`
 | B311 | `src/ipandora/core/eval/annotate.py` | resampling for a confidence interval, not secrecy |
 | B311 | `src/ipandora/core/eval/annotate.py` | sampling rows for people to label, not secrecy |
 | B311 | `src/ipandora/core/eval/batch.py` | resampling for a confidence interval, not secrecy |
-| B311 | `src/ipandora/core/eval/stats.py` | resampling for a confidence interval, not secrecy |
 | B311 | `src/ipandora/core/eval/stats.py` | resampling for a confidence interval, not secrecy |
 | B311 | `src/ipandora/core/eval/stats.py` | resampling for a confidence interval, not secrecy |
 | B311 | `src/ipandora/utils/variable.py` | test data |
@@ -242,7 +241,7 @@ bandit 报出、经评估不构成问题的地方，在源码里标注 `# nosec`
 | boolean-py | 5.0 | BSD-2-Clause | 通过 |
 | build | 1.6.1 | MIT | 通过 |
 | cachecontrol | 0.14.4 | Apache-2.0 | 通过 |
-| certifi | 2026.10.19 | Mozilla Public License 2.0 (MPL 2.0) | 通过 |
+| certifi | 2026.10.23 | Mozilla Public License 2.0 (MPL 2.0) | 通过 |
 | chardet | 7.7.0 | 0BSD | 通过 |
 | charset-normalizer | 3.5.2 | MIT | 通过 |
 | click | 8.5.0 | BSD-3-Clause | 通过 |
@@ -281,7 +280,7 @@ bandit 报出、经评估不构成问题的地方，在源码里标注 `# nosec`
 | pyparsing | 3.3.3 | MIT | 通过 |
 | pyproject-hooks | 1.3.3 | MIT | 通过 |
 | pytest | 9.1.1 | MIT | 通过 |
-| python-dateutil | 3.0.0 | BSD License / Apache Software License | 通过 |
+| python-dateutil | 2.9.0.post0 | BSD License / Apache Software License | 通过 |
 | pyyaml | 6.0.3 | MIT License | 通过 |
 | referencing | 0.37.0 | MIT | 通过 |
 | requests | 2.34.2 | Apache Software License | 通过 |

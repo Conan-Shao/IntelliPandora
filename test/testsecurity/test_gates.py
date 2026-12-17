@@ -763,6 +763,41 @@ def test_lock_upgrades_go_through_the_cooldown_in_every_lock():
         update_locks.main(['--upgrade', '--upgrade-package', 'boto3'])
 
 
+def _pins(name: str) -> dict:
+    """package -> the versions a lock under requirements/ pins it at (one per marker branch)."""
+    _pins = {}
+    with open(os.path.join(REPO, 'requirements', name), encoding='utf-8') as _f:
+        for _line in _f:
+            _m = re.match(r'([A-Za-z0-9][A-Za-z0-9._-]*)==([^\s;\\]+)', _line)
+            if _m:
+                _pins.setdefault(_m.group(1).lower().replace('_', '-'), set()).add(_m.group(2))
+    return _pins
+
+
+def test_the_tools_lock_keeps_the_runtime_lock_pins():
+    # AGENTS.md installs both into one environment. Resolved on their own, tools.txt
+    # pinned certifi older than selenium needs and python-dateutil past botocore's
+    # bound, and installing it changed what the tests ran against (CR72)
+    _ci, _tools = _pins('ci.txt'), _pins('tools.txt')
+    assert len(_ci) > 100 and len(_tools) > 50              # the files were read
+    _shared = sorted(set(_ci) & set(_tools))
+    assert 'certifi' in _shared and 'python-dateutil' in _shared
+    _moved = {_p: (_tools[_p], _ci[_p]) for _p in _shared if not _tools[_p] <= _ci[_p]}
+    assert not _moved, 'run scripts/update_locks.py --only tools.txt: {}'.format(_moved)
+
+
+def test_the_tools_lock_is_resolved_under_the_runtime_lock():
+    import update_locks
+    _cmd = update_locks.command('uv', ['requirements/tools.in'], [], 'tools.txt', '2026-10-26T00:00:00Z')
+    assert _cmd[_cmd.index('--constraint') + 1] == 'requirements/ci.txt'
+    assert '--constraint' not in update_locks.command('uv', ['setup.py'], ['ai'], 'ci.txt', '2026-10-26T00:00:00Z')
+    # the runtime lock is regenerated before the lock that follows it
+    _order = list(update_locks.LOCKS)
+    for _output, _under in update_locks.CONSTRAINTS.items():
+        for _lock in _under:
+            assert _order.index(os.path.basename(_lock)) < _order.index(_output)
+
+
 def _order_dependent(tmp_path):
     """Two test files: the second passes only if the first ran before it in the same process."""
     (tmp_path / 'test_a.py').write_text("import os\n\n\ndef test_sets():\n    os.environ['FLAKES_DEMO'] = '1'\n")
