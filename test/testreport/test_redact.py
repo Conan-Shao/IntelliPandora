@@ -228,3 +228,21 @@ class TestJudgedValues:
     @pytest.mark.parametrize('text', ['password == ', 'password == ""', "token = '' (expected '')"])
     def test_nothing_to_mask(self, text):
         assert redact_text(text) == text
+
+
+class TestAKeyAfterAQuote:
+    """`"token: abc"` -- a quoted text that is itself `key: value` (CR76)."""
+
+    @pytest.mark.parametrize('text, masked', [
+        ('- paragraph: "token: abc"', '- paragraph: "token: {m}"'),        # a page's text in its snapshot
+        ('msg="password: hunter"', 'msg="password: {m}"'),                 # a log line quoting it
+        ("note 'api_key: z' here", "note 'api_key: {m}' here"),
+        ('"token": "x"', '"token": "{m}"'),                                 # a JSON key, as before
+    ])
+    def test_the_value_is_masked(self, text, masked):
+        assert redact_text(text) == masked.format(m=MASK)
+
+    def test_a_key_inside_a_word_is_still_no_key(self):
+        assert redact_text('my_token: abc') == 'my_token: {}'.format(MASK)
+        assert redact_text('"x"token: abc') == '"x"token: {}'.format(MASK)
+        assert redact_text('note "count: 3"') == 'note "count: 3"'
