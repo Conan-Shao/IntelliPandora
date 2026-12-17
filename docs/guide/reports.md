@@ -89,7 +89,7 @@ HTML 和 JSON 出自同一份数据。**脱敏在 `build()` 时完成，不在�
 
 会被掩码的东西，靠两个独立信号识别：
 
-- **字段名**：`password` `token` `api_key` `mnemonic` `signedTx` `Authorization` `Cookie`、卡的安全码 `cvv` `cvc` `security_code` …。JSON 里的字段、请求头，以及 `key=value` 形式的文本都按名字认：表单请求体 `username=alice&password=…`、URL 查询串 `?access_token=…`、消息里的 `password=…`；还有冒号形式：消息里引用的字典 `{'password': '…'}`、JSON 片段 `"token": "…"`、YAML 行 `password: …`、终态比较的差异 `users.u1.token：'…'，应为 …`（路径里任何一段是凭据名都算），以及文本里整行的 `Cookie: …`、`Authorization: …`。凭据名后面紧跟着又一层 `键: 值` 时（`credentials: password: …`），遮最里面那个值；冒号后面不带空格的（`token: user:pass`）算一个值，整个遮掉
+- **字段名**：`password` `token` `api_key` `mnemonic` `signedTx` `Authorization` `Cookie`、卡的安全码 `cvv` `cvc` `security_code` …。JSON 里的字段、请求头，以及 `key=value` 形式的文本都按名字认：表单请求体 `username=alice&password=…`、URL 查询串 `?access_token=…`、消息里的 `password=…`；还有冒号形式：消息里引用的字典 `{'password': '…'}`、JSON 片段 `"token": "…"`、YAML 行 `password: …`、终态比较的差异 `users.u1.token：'…'，应为 …`（路径里任何一段是凭据名都算），以及文本里整行的 `Cookie: …`、`Authorization: …`。凭据名后面紧跟着又一层 `键: 值` 时（`credentials: password: …`），遮最里面那个值；冒号后面不带空格的（`token: user:pass`）算一个值，整个遮掉；还有判定的写法：对凭据名的值写的判定（`that(pw, 'password') == …`），它的说明 `password == '…'` 和结果 `password = '…' (expected '…')` 里的值都遮掉，判定基线里存的也是遮过的
 - **值的形状**：以太坊私钥 `0x[64位hex]`、JWT、`sk-` 前缀、AWS AKIA、GitHub 令牌（`ghp_` 等、`github_pat_`）、PEM 私钥块、助记词
 - **银行卡号**：只留后四位（`****2233`），文本里的、JSON 里以数字存的都算，可以用空格或连字符分组，紧挨着汉字写的（`卡号6222…`）也算。要同时满足卡组织的号段、该号段的长度和 Luhn 校验位，所以订单号、毫秒时间戳、手机号不受影响；银联（62 开头、16 到 19 位）不要求 Luhn，因为有的银联卡没有校验位，同样长度、62 开头的业务编号也会被掩码。卡组织和支付平台公开的测试卡号（`4242424242424242`、`4111111111111111`、`5555555555554444` 等，名单在 `redact.PUBLIC_TEST_CARDS`）不掩码：它们不是任何人的卡，测支付接口时要看得到
 
@@ -98,6 +98,10 @@ HTML 和 JSON 出自同一份数据。**脱敏在 `build()` 时完成，不在�
 评测报告（`ipandora eval run`）和导出给人工标注的样本同样脱敏：agent 的输出、轨迹、评分器和评委的说明都会掩码，成本里的数字保留。交给模型做根因分析的提示里，用例 id 的参数部分整个隐藏（`test_login[参数已隐藏]`）：参数可能就是密码，而密码没有可识别的形状。
 
 同样的掩码也用在交给 agent 的内容上：MCP 的 `run_tests` 摘要和 `explain_failure` 的失败消息、traceback，以及开启 LLM 归因时发给模型的提示。这些内容通常会被发往模型服务商，所以和报告一样处理，并且先掩码再截断。框架自己的运行存档（`~/.ipandora/runs`）只在本机，保留原文，只有本人可读。
+
+`ipandora run` 打在终端里的内容也一样掩码：pytest 给失败用例打出的消息、异常、捕获的 stdout 和日志、显示的源码行。终端输出就是 CI 日志，开源项目的 CI 日志是公开的。源码行里出现凭据形状的内容时会被遮，显示可能不完整。
+
+`test/testsecurity/test_published_outputs.py` 守着这些出口：在每个证据通道里埋上假凭据，用串行、多进程、分片合并各跑一遍，再把报告、JUnit、报告历史、判定基线、合并报告、终端输出、MCP 工具的返回、评测报告和记录全部扫一遍，任何一处出现就失败。存档是唯一允许出现的地方。
 
 **报告会显示"什么都没证明"的部分**：
 
