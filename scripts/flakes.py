@@ -67,6 +67,15 @@ _FAILED = re.compile(r'^(?:FAILED|ERROR) (.+?)(?: - .*)?$', re.MULTILINE)
 _SUMMARY = re.compile(r'^=*\s*(\d+ \w+.*?) in [\d.]+s', re.MULTILINE)
 # what pytest printed of each failure: a failure under load cannot be brought back by a seed, so it is kept here
 _DETAILS = re.compile(r'^=+ (?:FAILURES|ERRORS) =+$.*?(?=^=+ short test summary info =+$)', re.MULTILINE | re.DOTALL)
+# one test's part of it starts "____ test_x[1] ____"; a round where everything failed is not printed whole
+_ONE = re.compile(r'^_{3,} .+ _{3,}$', re.MULTILINE)
+DETAILED = 10
+
+
+def _split(details):
+    """pytest's FAILURES or ERRORS section, one part per test."""
+    _starts = [_m.start() for _m in _ONE.finditer(details)]
+    return [details[_a:_b] for _a, _b in zip(_starts, _starts[1:] + [len(details)])]
 
 
 def _round(paths, label, env_extra, extra_args, plugin_dir):
@@ -84,8 +93,11 @@ def _round(paths, label, env_extra, extra_args, plugin_dir):
     print('   {}'.format(_summary[-1] if _summary else 'pytest exited {} with no summary'.format(_done.returncode)))
     for _nodeid in _failed:
         print('   失败：{}'.format(_nodeid))
-    for _details in _DETAILS.findall(_out) if _failed else ():
-        print(_details.rstrip())
+    _parts = [_p for _d in (_DETAILS.findall(_out) if _failed else ()) for _p in _split(_d)]
+    for _part in _parts[:DETAILED]:
+        print(_part.rstrip())
+    if len(_parts) > DETAILED:
+        print('   （另有 {} 个失败的详细输出没有打印）'.format(len(_parts) - DETAILED))
     if _done.returncode not in (0, 1) and not _failed:
         print(_out[-2000:])
         _failed = ['<pytest exited {}: {}>'.format(_done.returncode, label)]
