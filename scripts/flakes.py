@@ -21,8 +21,9 @@ parallel round runs on pytest-xdist workers (the `parallel` extra). The run
 is the full suite by default and takes as long as one full run per round;
 it changes nothing in the repository.
 
-Prints each round's result and, at the end, every test that failed in some
-round, with the rounds it failed in. Exit status 1 when any test failed.
+Prints each round's result and what pytest printed of each failure (a
+failure that only shows under load cannot be brought back by a seed) and, at
+the end, every test that failed in some round, with the rounds it failed in. Exit status 1 when any test failed.
 Not a CI gate: run it before merging a change to fixtures, shared state,
 concurrency or anything that talks to a service.
 """
@@ -64,6 +65,8 @@ def pytest_collection_modifyitems(session, config, items):
 _FAILED = re.compile(r'^(?:FAILED|ERROR) (.+?)(?: - .*)?$', re.MULTILINE)
 # any count first: a round that only skipped says "3 skipped in 0.1s"
 _SUMMARY = re.compile(r'^=*\s*(\d+ \w+.*?) in [\d.]+s', re.MULTILINE)
+# what pytest printed of each failure: a failure under load cannot be brought back by a seed, so it is kept here
+_DETAILS = re.compile(r'^=+ (?:FAILURES|ERRORS) =+$.*?(?=^=+ short test summary info =+$)', re.MULTILINE | re.DOTALL)
 
 
 def _round(paths, label, env_extra, extra_args, plugin_dir):
@@ -81,6 +84,8 @@ def _round(paths, label, env_extra, extra_args, plugin_dir):
     print('   {}'.format(_summary[-1] if _summary else 'pytest exited {} with no summary'.format(_done.returncode)))
     for _nodeid in _failed:
         print('   失败：{}'.format(_nodeid))
+    for _details in _DETAILS.findall(_out) if _failed else ():
+        print(_details.rstrip())
     if _done.returncode not in (0, 1) and not _failed:
         print(_out[-2000:])
         _failed = ['<pytest exited {}: {}>'.format(_done.returncode, label)]

@@ -27,6 +27,7 @@ from ipandora.core import perf, perf_web
 from ipandora.core.assertion.check import Kind
 from ipandora.core.evidence import recorder
 from ipandora.core.triage.rules import Category, classify
+from test.ports import closed_port
 
 pytest.importorskip('playwright', reason='web tests need the `web` extra')
 pytest.importorskip('pytest_playwright', reason='web tests need the `web` extra')
@@ -385,10 +386,13 @@ class TestThrottle:
 
     @staticmethod
     def rounds(tab, site, ms):
-        """How many rounds of the work page's loop take `ms` on this machine, unthrottled."""
+        """How many rounds of the work page's loop take `ms` on this machine, unthrottled: the median of 5 windows."""
         tab.goto(site + '/work.html?n=0')
-        _per_ms = tab.evaluate('''() => { const t = performance.now(); let x = 0, i = 0;
-            while (performance.now() - t < 100) { for (let j = 0; j < 1000; j++, i++) x += Math.sqrt(i) } return i / 100 }''')
+        _per_ms = tab.evaluate('''() => { const rates = []; let x = 0;
+            for (let w = 0; w < 5; w++) { const t = performance.now(); let i = 0;
+                while (performance.now() - t < 50) { for (let j = 0; j < 1000; j++, i++) x += Math.sqrt(i) }
+                rates.push(i / (performance.now() - t)) }
+            return rates.sort((a, b) => a - b)[2] }''')
         return int(_per_ms * ms)
 
     def test_the_network_latency_is_in_the_first_byte(self, site, tab, case):
@@ -403,10 +407,14 @@ class TestThrottle:
         assert min(_slow.load.values) >= 1000, _slow.load.values
 
     def test_the_cpu_is_slowed(self, site, tab, case):
-        _url = '{}/work.html?n={}'.format(site, self.rounds(tab, site, 40))
+        # A 20 ms task blocks nothing; thirty times slower, about 600 ms, of which some 550 past the line.
+        # It was 40 ms and six times, sized from one 100 ms window: with two runs of the suite on the machine,
+        # that window had a part of a core, the task came out at 12 ms, and six times that was 50-90 ms of
+        # blocking where 100 was asserted (A4 of decision 33). Now the task may run 4 times longer or shorter
+        # than it was sized and both bounds hold.
+        _url = '{}/work.html?n={}'.format(site, self.rounds(tab, site, 20))
         _own = perf.page_load(tab, _url, runs=3)
-        _slow = perf.page_load(tab, _url, runs=3, prefix='slow_', throttle=perf.Throttle(cpu=6))
-        # a 40 ms task blocks nothing; six times slower, about 240 ms, of which some 190 past the line
+        _slow = perf.page_load(tab, _url, runs=3, prefix='slow_', throttle=perf.Throttle(cpu=30))
         assert _own.tbt.median < 30 and _slow.tbt.median >= 100, (_own.tbt.values, _slow.tbt.values)
 
     def test_an_interaction_on_a_slower_cpu(self, site, tab, case):
@@ -481,10 +489,7 @@ class TestWhatCR44Found:
         assert '限速' not in str(exc.value)
 
     def test_a_load_that_fails_otherwise_is_raised_as_it_is(self, tab, case):
-        import socket
-        with socket.socket() as _s:
-            _s.bind(('127.0.0.1', 0))
-            _port = _s.getsockname()[1]
+        _port = closed_port()
         with pytest.raises(Exception) as exc:
             perf.page_load(tab, 'http://127.0.0.1:{}/'.format(_port), runs=2, throttle=perf.Throttle(cpu=2))
         assert not isinstance(exc.value, perf.PerfError) and 'ERR_CONNECTION_REFUSED' in str(exc.value)

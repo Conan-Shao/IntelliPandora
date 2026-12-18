@@ -11,7 +11,6 @@ everything else the service's own answer, untouched.
 
 The messages are google.protobuf.Struct: real protobuf, without generated code.
 """
-import socket
 import threading
 import time
 import traceback
@@ -25,6 +24,7 @@ from google.protobuf.struct_pb2 import Struct
 from ipandora.core import faults, rpc, tracing
 from ipandora.core.evidence import Exchange, recorder
 from ipandora.core.triage.rules import Category, classify
+from test.ports import closed_port
 
 SERVICE = 'shop.Orders'
 
@@ -128,10 +128,8 @@ def stubs(target):
     return Stubs(rpc.channel(target))
 
 
-def closed_port() -> str:
-    with socket.socket() as _s:
-        _s.bind(('127.0.0.1', 0))
-        return '127.0.0.1:{}'.format(_s.getsockname()[1])
+def closed_target() -> str:
+    return '127.0.0.1:{}'.format(closed_port())
 
 
 def until(predicate, seconds=5) -> bool:
@@ -193,7 +191,7 @@ class TestEvidence:
 class TestNoAnswer:
 
     def test_unavailable_is_the_environment(self, case):
-        _target = closed_port()
+        _target = closed_target()
         with pytest.raises(rpc.RpcUnavailableError) as _e:
             stubs(_target).Get(message(id='A1'), timeout=5)
         _err = _e.value
@@ -308,7 +306,7 @@ class TestCallShapes:
 
     def test_a_stream_with_no_answer(self, case):
         with pytest.raises(rpc.RpcUnavailableError):
-            list(stubs(closed_port()).Watch(message(n=2), timeout=5))
+            list(stubs(closed_target()).Watch(message(n=2), timeout=5))
         assert case.exchanges[0]['reason'] == 'UNAVAILABLE'
 
     def test_a_future_and_with_call(self, server, case):
@@ -322,7 +320,7 @@ class TestCallShapes:
         assert ['"A1"' in case.exchanges[0]['request_body'], '"A2"' in case.exchanges[1]['request_body']] == [True] * 2
 
     def test_a_future_with_no_answer(self, case):
-        _f = stubs(closed_port()).Get.future(message(id='A1'), timeout=5)
+        _f = stubs(closed_target()).Get.future(message(id='A1'), timeout=5)
         assert isinstance(_f.exception(), rpc.RpcUnavailableError)
         with pytest.raises(rpc.RpcUnavailableError) as _e:
             _f.result()
@@ -419,7 +417,7 @@ class TestR4:
     def test_wait_for_ready_reaches_grpc(self, case):
         # without it, nothing listening is UNAVAILABLE at once; with it, the call waits for the deadline
         with pytest.raises(rpc.RpcTimeoutError):
-            stubs(closed_port()).Get(message(id='A1'), timeout=0.5, wait_for_ready=True)
+            stubs(closed_target()).Get(message(id='A1'), timeout=0.5, wait_for_ready=True)
 
     def test_binary_metadata_and_the_timeout_errors_text(self, server, case):
         stubs(server.target).Get(message(id='A1'), timeout=5, metadata=(('trace-bin', b'\xe4\xb8\xad\x01'),))
@@ -463,7 +461,7 @@ class TestR4:
         monkeypatch.setattr(faults, '_settings', lambda: {'allowed': True, 'backends': ['nothing']})
         monkeypatch.setenv('IPANDORA_LOCK_DIR', str(tmp_path / 'locks'))
         with faults.injected(faults.Fault('orders', 'down', {}, backend='nothing')):
-            _f = stubs(closed_port()).Get.future(message(id='A1'), timeout=5)
+            _f = stubs(closed_target()).Get.future(message(id='A1'), timeout=5)
             assert until(lambda: case.exchanges[0]['reason'] == 'UNAVAILABLE')
         assert faults.INJECTED_MARKER in str(_f.exception())      # read after the block: the marker it ended under
 

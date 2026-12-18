@@ -96,6 +96,10 @@ python scripts/flakes.py                       # 找偶发失败：打乱顺序�
 
 - 测试放在 `test/` 下按模块分的目录里（`testhttp/`、`testeval/`……）。新能力要有测试，而且测试要能在实现被改坏时失败：用 `scripts/mutation.py` 检查，结果和补测记在决策 14 的进展里。
 - **偶发失败**：依赖前面用例留下的状态（环境变量、模块缓存、文件）或者有竞争（订阅早于主题创建、读到外层运行的进程数）的用例，单独跑和按默认顺序跑都是绿的，换个顺序或并行才会失败。改了 fixture、共享状态、并发，或连外部服务的代码，合入前跑一次 `scripts/flakes.py`：打乱顺序的轮次先打乱文件、再打乱文件内的用例，打印种子，`--seed N` 能重现同样的顺序；并行轮次用 pytest-xdist（`parallel` 安装组）。最后列出在哪几轮失败过的用例，有失败时退出码为 1。每一轮相当于跑一次全量测试，可以只给目录：`python scripts/flakes.py test/testkafka --shuffled 5 --parallel 0`。不是 CI 门禁，CR26 用它找出了三个这样的用例。
+- **负载下才出现的偶发失败**：另开一个副本，两份全量同时跑（`scripts/flakes.py --shuffled 0 --parallel 1`，各在自己的目录里）。这种失败用种子重现不了，所以 `flakes.py` 把每个失败用例的详细输出原样打印出来。决策 33 的 A4 这样找出了四条，其中三条是测试的写法问题，写测试时照着避开：
+  - 不要按所有副本都一样的命令行去杀进程（`pkill -f`）：会杀掉同一台机器上另一份运行的进程。给自己启动的进程带一个这次运行独有的标记，按标记杀。
+  - 要一个"没人在听"的端口时，不要找一个空闲端口再关掉：关掉以后它可能马上分给别的进程。用 `test/ports.py` 的 `closed_port()`，端口一直占着、不监听，连上去必然被拒绝。
+  - 不要用一次计时来决定工作量：负载下那一次可能只分到一部分 CPU。取几次的中位数，判定两边都留出几倍的余量。
 - **私有禁止名单**：`scripts/check_secrets.py` 另外会拦下一份名单里的值（前雇主的内网域名、账号名、内网地址这类），整行任何位置出现、不分大小写都算，`pragma: allowlist secret` 也豁免不了，报错只写第几条、不写值。名单不进仓库：公司域名的哈希猜一下公司名就能确认，所以连哈希也不能放。CI 从仓库密钥 `SECRET_BLOCKLIST` 读（每行一个值），本地放在 `~/.config/ipandora/secret-blocklist`，或用环境变量 `IPANDORA_SECRET_BLOCKLIST_FILE` 指定文件。没有名单时只做原有的检查，脚本会提示一行，CI 会发警告。CI 还用同一份名单检查 PR 的标题、描述和每个提交的信息（`check_secrets.py --blocklist-only -` 从标准输入读）；本地提交前可以自查：`git log --format=%B origin/main..HEAD | python scripts/check_secrets.py --blocklist-only -`。
 - 需要真实服务的验收测试（Kafka、netem、Chaos Mesh、Android 模拟器）在 CI 的独立作业里跑；本地没有对应环境时会跳过，不算失败。
 - **CI 按改动挑作业**（`scripts/ci_changes.py`，CI 的 `changes` 作业）：PR 上，验收作业只在改到对应代码时跑（例如 Android 只看 `core/android.py`、`core/perf.py` 和 `test/testandroid/`），Python 3.11 那遍全量测试不跑，只改文档（`docs/`、`*.md`、`llms.txt`）时只跑文档检查和 `test/testdocs`。改了 CI 工作流、这个脚本、锁文件或打包文件，所有作业都跑。合入 main 后、以及在 Actions 页面手动运行 CI（Run workflow）时，全部作业都跑：发布只看 main 上的那次。私有仓库的 Actions 分钟有限，2026-11 不到半个月就用完了一个月的额度。iOS 验收是另一个工作流，只在改到 iOS 时跑，或手动触发。

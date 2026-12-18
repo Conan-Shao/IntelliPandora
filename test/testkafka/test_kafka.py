@@ -11,7 +11,6 @@ received() as a judgement. The real broker is CI's `kafka` job
 (test_kafka_on_docker.py).
 """
 import json
-import socket
 import textwrap
 
 import confluent_kafka
@@ -23,6 +22,7 @@ from ipandora.core.evidence import Exchange, recorder
 from ipandora.core.runner.api import run
 from ipandora.core.triage import triage
 from ipandora.core.triage.rules import Category, classify
+from test.ports import closed_port
 
 QUIET = {'log_level': 0}
 
@@ -54,9 +54,7 @@ def topic(name):
 
 
 def dead() -> str:
-    with socket.socket() as _s:
-        _s.bind(('127.0.0.1', 0))
-        return '127.0.0.1:{}'.format(_s.getsockname()[1])
+    return '127.0.0.1:{}'.format(closed_port())
 
 
 def by(method, exchanges):
@@ -320,10 +318,15 @@ from ipandora.core.assertion import assert_all
 QUIET = {'log_level': 0}
 
 
+_HELD = []
+
+
 def _dead():
-    with socket.socket() as _s:
-        _s.bind(('127.0.0.1', 0))
-        return '127.0.0.1:{}'.format(_s.getsockname()[1])
+    # bound and never listening, so that no other process is given the port (test/ports.py)
+    _s = socket.socket()
+    _s.bind(('127.0.0.1', 0))
+    _HELD.append(_s)
+    return '127.0.0.1:{}'.format(_s.getsockname()[1])
 
 
 def test_produce_to_brokers_that_are_down():

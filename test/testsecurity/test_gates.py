@@ -821,6 +821,9 @@ def test_flakes_finds_a_test_that_needs_another_to_run_first(tmp_path, capsys, m
     _out = capsys.readouterr().out
     assert '1 个用例在 1 轮里失败过' in _out and 'test_b.py::test_reads' in _out
     assert 'shuffled, seed {}'.format(_seed_where('test_b.py')) in _out        # printed, to run that order again
+    # and what failed, as pytest put it: a failure under load is not brought back by a seed (A4 of decision 33)
+    assert '= FAILURES =' in _out and ">       assert os.environ.get('FLAKES_DEMO')" in _out
+    assert _out.index('= FAILURES =') < _out.index('1 个用例在 1 轮里失败过')
     # the order that hides it passes, and says so
     assert flakes.main([str(tmp_path), '--seed', str(_seed_where('test_a.py'))]) == 0
     assert '1 轮都通过' in capsys.readouterr().out
