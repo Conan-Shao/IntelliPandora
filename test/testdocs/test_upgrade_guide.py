@@ -12,6 +12,8 @@ guide could not point to it.
 import os
 import re
 
+import pytest
+
 REPO = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 CHANGELOG = os.path.join(REPO, 'src', 'ipandora', 'CHANGELOG')
 GUIDE = os.path.join(REPO, 'docs', 'guide', 'upgrade.md')
@@ -22,6 +24,11 @@ KINDS = ('remove', 'deprecate', 'change')
 VERDICTS = 'verdicts can change'
 ENTRY = re.compile(r'^\* (?P<kind>\w+)(?: \((?P<head>[^)]*)\))?:', re.M)
 NUMBER = re.compile(r'(?<![\w#])(#\d+|CR\d+)(?!\d)')
+
+
+KNOWN = ('add', 'fix', 'change', 'remove', 'deprecate', 'dev', 'docs', 'security')
+"""The kinds an entry may have. The checks above read an entry by its kind: one they cannot read escapes them."""
+WELL_FORMED = re.compile(r'^\* (?:{})(?: \([^)]*\))?: \S'.format('|'.join(KNOWN)))
 
 
 def since(changelog: str, release: str = FROM) -> str:
@@ -41,6 +48,20 @@ def entries(text: str):
 
 def covered(kind: str, entry: str) -> bool:
     return kind in KINDS or VERDICTS in entry.lower()
+
+
+def malformed(changelog: str, release: str = FROM):
+    """
+    The lines since `release` that are neither a heading nor an entry of a known kind.
+
+    `* Remove (#12): …`, `- remove (#12): …` or `* remove(#12): …` read as no entry
+    at all, and a removal written that way was in neither the upgrade guide nor
+    the public-surface check (B1 of decision 33).
+    """
+    _lines = since(changelog, release).splitlines()
+    return [_l for _i, _l in enumerate(_lines)
+            if _l.strip() and not WELL_FORMED.match(_l) and not re.fullmatch(r'=+', _l.strip())
+            and not (_i + 1 < len(_lines) and re.fullmatch(r'=+', _lines[_i + 1].strip()))]
 
 
 def problems(changelog: str, guide: str, release: str = FROM):
@@ -118,3 +139,27 @@ def test_verdicts_are_found_in_the_text_too():
     _log = LOG.replace('* fix (#301): nothing an upgrade meets.',
                        '* fix (#301): a rate moved -- Verdicts can change.')
     assert [_p.split()[0] for _p in problems(_log, '#300 CR90 #302 #303 CR91')] == ['#301']
+
+
+def test_every_entry_since_the_release_reads_as_one():
+    assert malformed(_read(CHANGELOG)) == []
+
+
+@pytest.mark.parametrize('line', [
+    '* Remove (#12): a parameter is gone.',          # the kind's case
+    '- remove (#12): a parameter is gone.',          # another bullet
+    '* remove(#12): a parameter is gone.',           # no space before the bracket
+    '* remove (#12) a parameter is gone.',           # no colon
+    '* removed (#12): a parameter is gone.',         # not a kind
+    '* remove (#12):',                               # nothing said
+    'a line carried over from the entry above',
+])
+def test_a_line_the_checks_cannot_read_fails(line):
+    _log = LOG.replace('* fix (#301): nothing an upgrade meets.', line)
+    assert malformed(_log) == [line]
+
+
+def test_headings_and_every_kind_pass():
+    _log = 'Unreleased\n==============\n' + ''.join(
+        '* {} (#1): x\n* {}: y\n'.format(_k, _k) for _k in KNOWN) + '\nv1.13.0\n=====\n- anything below\n'
+    assert malformed(_log) == [] and malformed(LOG) == []

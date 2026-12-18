@@ -8,6 +8,7 @@
 
 - [ ] `pytest test/` 通过
 - [ ] 改了行为：`src/ipandora/CHANGELOG` 的 `Unreleased` 下记了一条
+- [ ] 不兼容（`remove`、`change`）、废弃（`deprecate`）或会改变判定（`verdicts can change`）：条目带 PR 号，升级指南按编号写了一节
 - [ ] 改了命令行参数或默认配置：重新生成了参考文档
 - [ ] 新增或升级了第三方组件：已按决策 15 准入并登记
 - [ ] 新能力的验证程度写进了支持矩阵
