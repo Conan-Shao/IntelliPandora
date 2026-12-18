@@ -429,6 +429,15 @@ def test_mutation_fails_when_no_mutant_was_judged(tmp_path, monkeypatch, capsys)
     assert mutation.judged({'killed': 3, 'survived': 1, 'timeout': 1, 'skipped': 9}) == 5
 
 
+def test_mutation_counts_a_mutant_no_test_ran_as_survived():
+    # A5 of decision 33: core/assertion/check.py had 20 such mutants -- passed() and failed() were called
+    # by none of its tests -- and leaving them out of the score made it 54.8% rather than 43.0%
+    import mutation
+    assert round(mutation.score({'killed': 40, 'survived': 33, 'no_tests': 20, 'skipped': 5}), 1) == 43.0
+    assert mutation.score({'killed': 9, 'timeout': 1, 'no_tests': 0}) == 100.0
+    assert mutation.score({'no_tests': 4}) == 0.0
+
+
 def test_every_suite_names_modules_and_tests_that_exist():
     # a renamed test file would otherwise drop out of the gate without a word
     import mutation
@@ -443,7 +452,9 @@ def test_every_suite_names_modules_and_tests_that_exist():
                         assert re.search(r'^\s*(class|def) {}\b'.format(re.escape(_name.split('::')[-1])),
                                          fh.read(), re.MULTILINE), _t
                     continue
-                assert os.path.isfile(os.path.join(mutation.REPO, _t)), _t
+                # a directory is all the tests in it (--suite assertion: test/testassertion)
+                _path = os.path.join(mutation.REPO, _t)
+                assert os.path.isfile(_path) or os.path.isdir(_path), _t
 
 
 def test_modules_of_a_suite_have_work_directories_of_their_own():

@@ -22,6 +22,7 @@ This script is that practice, automated and scored, which is what the plan's
     scripts/mutation.py core/assertion --min-score 80
     scripts/mutation.py --suite eval --min-score 90      # what decides a verdict; see AGENTS.md
     scripts/mutation.py --suite runner --min-score 90    # what decides a test run's verdict and what a report carries
+    scripts/mutation.py --suite assertion --min-score 90 # the judgement primitives every case is decided by
 
 Scope every run. Mutating all of src/ at once means re-running the suite once
 per mutant across ~10k lines; pairing one module with its own tests keeps a run
@@ -30,8 +31,9 @@ to minutes. `--min-score` turns it into a gate.
 Reading the score
 -----------------
 killed / (killed + survived). Mutants that time out count as killed -- the
-suite noticed, just slowly. `skipped` and `suspicious` are left out of the
-denominator rather than guessed at.
+suite noticed, just slowly. Mutants in code no test runs ("no tests") count as
+survived: nothing would notice them either. `skipped` and `suspicious` are left
+out of the denominator rather than guessed at.
 
 A survivor is not automatically a bug in the tests. Some mutations do not
 change behaviour at all (reordering an unordered set, a log string), and a
@@ -201,10 +203,13 @@ def judged(counts_map: dict) -> int:
 
 def score(counts_map: dict) -> float:
     _killed = counts_map.get('killed', 0) + counts_map.get('timeout', 0)
-    _survived = counts_map.get('survived', 0)
+    # a mutant no test even ran survived too: left out, a function no test calls raised the score
+    _survived = counts_map.get('survived', 0) + counts_map.get('no_tests', 0)
     _total = _killed + _survived
     return (100.0 * _killed / _total) if _total else 0.0
 
+
+ASSERTION_TESTS = 'test/testassertion test/testrunner/test_judgements.py test/testrunner/test_review_cr1.py'
 
 SUITES = {
     # what decides an evaluation's verdict (docs/design/decisions/31 §A2): each
@@ -269,6 +274,17 @@ SUITES = {
             'test/testtriage/test_triage.py', 'test/testai/test_ai_triage.py', 'test/testskill/test_skill.py',
             'test/testtriage/test_rules_mutants.py'))),
     ),
+    # the judgement primitives every case is decided by (docs/design/decisions/33 §A5): a check and its
+    # recording, reading a field, a JSONPath, waiting for a condition, the HTTP judgements.
+    # visual.py is left out: it needs real images and the visual extra.
+    'assertion': (
+        ('core/assertion/check.py', ASSERTION_TESTS),
+        ('core/assertion/field.py', ASSERTION_TESTS),
+        ('core/assertion/jsonpath.py', ASSERTION_TESTS),
+        ('core/assertion/wait.py', ASSERTION_TESTS),
+        ('core/assertion/collector.py', ASSERTION_TESTS),
+        ('core/assertion/http.py', ASSERTION_TESTS + ' test/testhttp/test_http_get.py'),
+    ),
 }
 """`--suite NAME`: modules run one after another, each against its own tests."""
 
@@ -297,11 +313,11 @@ def run(module: str, tests: str, as_json: bool = False, work: str = None):
                          ensure_ascii=False))
     else:
         print('')
-        print('  杀死 {} · 存活 {} · 超时 {}'.format(
+        print('  杀死 {} · 存活 {} · 超时 {} · 没有测试执行到 {}'.format(
             _counts.get('killed', 0), _counts.get('survived', 0),
-            _counts.get('timeout', 0)))
+            _counts.get('timeout', 0), _counts.get('no_tests', 0)))
         print('  变异得分 {:.1f}%'.format(_score))
-        if _counts.get('survived'):
+        if _counts.get('survived') or _counts.get('no_tests'):
             print('')
             print('  看存活的那些：cd {} && mutmut results，然后 mutmut show <name>'.format(_work))
             print('  存活不一定是测试的漏洞——不改变行为的变异本来就杀不掉。')
