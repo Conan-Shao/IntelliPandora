@@ -38,9 +38,11 @@ def _segments(path: str) -> List[Tuple[str, Any]]:
     """
     _out = []
     for _sq, _dq, _idx, _bare in _tokens(path):
-        if _sq:
+        # `is not None`: a quoted empty key, `['']`, is the key '' -- tested for truth, it was
+        # dropped, and `a['']` read `a` itself
+        if _sq is not None:
             _out.append((_KEY, _sq))
-        elif _dq:
+        elif _dq is not None:
             _out.append((_KEY, _dq))
         elif _idx:
             _out.append((_INDEX, int(_idx)))
