@@ -11,6 +11,7 @@ from ipandora.core.triage import (Category, Confidence, classify,
                                   failed_check_sources, has_analyzer,
                                   register_analyzer, triage)
 from ipandora.core.triage import hooks
+from test.ports import closed_port
 
 
 def case(nodeid='t.py::test_x', outcome='failed', message=''):
@@ -284,11 +285,8 @@ class TestWhenTheCaseOpensTheConnectionItself:
         assert line.split(':')[0].split('.')[-1].split()[-1] in _finding.reason
 
     def test_a_real_refused_connection(self, tmp_path):
-        import socket
         from ipandora.core.runner import run
-        with socket.socket() as _s:
-            _s.bind(('127.0.0.1', 0))
-            _port = _s.getsockname()[1]          # free, and nothing listens once closed
+        _port = closed_port()
         (tmp_path / 'test_conn.py').write_text(
             'import socket\nimport urllib.request\n\n'
             'def test_socket():\n    socket.create_connection(("127.0.0.1", {p}), timeout=5)\n\n'
@@ -335,9 +333,7 @@ class TestWhenTheCaseOpensTheConnectionItself:
     def test_eventually_whose_every_read_was_refused(self):
         import socket
         from ipandora.core.assertion import assert_all, eventually, passed
-        with socket.socket() as _s:
-            _s.bind(('127.0.0.1', 0))
-            _port = _s.getsockname()[1]
+        _port = closed_port()
 
         def _probe():
             socket.create_connection(('127.0.0.1', _port), timeout=1).close()
@@ -413,11 +409,8 @@ class TestWhatCR43Found:
 
     @pytest.mark.parametrize('client', ['aiohttp', 'botocore'])
     def test_real_clients(self, client):
-        import socket
         pytest.importorskip(client)
-        with socket.socket() as _s:
-            _s.bind(('127.0.0.1', 0))
-            _url = 'http://127.0.0.1:{}/'.format(_s.getsockname()[1])
+        _url = 'http://127.0.0.1:{}/'.format(closed_port())
 
         def _probe():
             if client == 'aiohttp':

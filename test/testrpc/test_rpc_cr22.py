@@ -5,7 +5,6 @@
 
 Regressions of CR22 (docs/design/reviews/22-CR22.md), the review of D6a gRPC.
 """
-import socket
 import textwrap
 import threading
 
@@ -15,21 +14,20 @@ from ipandora.core import rpc
 from ipandora.core.runner.api import run
 from ipandora.core.triage import triage
 from ipandora.core.triage.rules import Category, classify
+from test.ports import closed_port
 
 from test.testrpc.test_rpc import Server, case, message, server, stubs  # noqa: F401 -- fixtures
 
 
-def closed_port() -> str:
-    with socket.socket() as _s:
-        _s.bind(('127.0.0.1', 0))
-        return '127.0.0.1:{}'.format(_s.getsockname()[1])
+def closed_target() -> str:
+    return '127.0.0.1:{}'.format(closed_port())
 
 
 class TestADoneCallbackIsGivenTheCall:
     """CR22-1: add_done_callback handed grpc's future: its exception() was not translated."""
 
     def test_no_answer(self):
-        _f = stubs(closed_port()).Get.future(message(id='A1'), timeout=5)
+        _f = stubs(closed_target()).Get.future(message(id='A1'), timeout=5)
         _got, _done = [], threading.Event()
         _f.add_done_callback(lambda _fut: (_got.append((_fut, _fut.exception())), _done.set()))
         assert _done.wait(5)
@@ -81,9 +79,9 @@ def test_the_service_says_its_upstream_timed_out():
 
 def test_nothing_listens():
     with socket.socket() as _sock:
-        _sock.bind(('127.0.0.1', 0))
+        _sock.bind(('127.0.0.1', 0))                 # held while the call is made: nobody else is given the port
         _target = '127.0.0.1:{}'.format(_sock.getsockname()[1])
-    rpc.channel(_target).unary_unary('/shop.Pay/Charge')(b'', timeout=5)
+        rpc.channel(_target).unary_unary('/shop.Pay/Charge')(b'', timeout=5)
 '''
 
 

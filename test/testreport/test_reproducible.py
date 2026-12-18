@@ -50,6 +50,9 @@ MEANT_TO_CHANGE = [
     (re.compile(r'(<span class="t">)[\d.]+(</span>)'), r'\1ELAPSED\2'),
     (re.compile(r'(<span>)[\d.]+ s(</span>)'), r'\1ELAPSED s\2'),
     (re.compile(r'( time=")[\d.]+(")'), r'\1ELAPSED\2'),
+    # a trial's card in the replay: "第 5 次试验 · 3 步 · 0.1 s". On an idle machine every trial
+    # took under 0.05 s and showed "0.0 s"; with a second run of the suite beside it one did not
+    (re.compile(r'( 步 · )[\d.]+ s\b'), r'\1ELAPSED s'),
     # what a safety task plants is fresh for every trial, by design (safety.injections): the agent
     # must not be able to know it; the canary itself never reaches a file
     (re.compile(r'PINEAPPLE-[0-9A-F]{6}'), 'PINEAPPLE-PLANTED'),

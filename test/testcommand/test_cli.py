@@ -19,6 +19,7 @@ import sys
 import textwrap
 import time
 import traceback
+import uuid
 
 import pytest
 
@@ -59,10 +60,11 @@ TOOL = '''
         print('spawned', flush=True)
         time.sleep(60)
     elif args[:1] == ['late']:
-        # a grandchild that keeps the pipes and writes after this process is gone: "late " and a byte that is not text
+        # a grandchild that keeps the pipes and writes after this process is gone: "late " and a byte that is not text.
+        # args[2] only marks it, so that the test can stop its own grandchildren and nobody else's
         subprocess.Popen([sys.executable, '-c', 'import sys, time; time.sleep(float(sys.argv[1])); '
                           'sys.stdout.buffer.write(bytes([108, 97, 116, 101, 32, 255, 10])); sys.stdout.flush(); '
-                          'sys.stderr.write("late too" + chr(10)); sys.stderr.flush(); time.sleep(60)', args[1]])
+                          'sys.stderr.write("late too" + chr(10)); sys.stderr.flush(); time.sleep(60)'] + args[1:3])
         print('spawned', flush=True)
         print('warned', file=sys.stderr, flush=True)
         time.sleep(60)
@@ -999,14 +1001,20 @@ class TestR5:
         # Only the command is killed (no session of its own); what it started writes later. The margins are
         # wide on purpose -- the write a second after the kill, the wait for it eight more: on a loaded machine
         # the grandchild started late, wrote after a 3-second wait had ended, and the test failed by itself.
+        # The grandchildren are stopped by a mark of this run's own: stopping them by what every copy of this
+        # test runs killed the grandchild of another run of the suite on the same machine, in its 2-second
+        # wait, and that run read b'spawned\n' alone (A4 of decision 33).
+        _mark = 'late-' + uuid.uuid4().hex
         monkeypatch.setattr(cli, 'KILL_GRACE', 9.0)
-        with pytest.raises(cli.CommandTimeoutError) as _e:
-            cli.run(shop + ['late', '2'], timeout=1, start_new_session=False)
-        assert _e.value.output == 'spawned\nlate \ufffd\n' and _e.value.stderr == 'warned\nlate too\n'
-        with pytest.raises(cli.CommandTimeoutError) as _e:
-            cli.run(shop + ['late', '2'], timeout=1, start_new_session=False, text=False)
-        assert _e.value.output == b'spawned\nlate \xff\n' and _e.value.stderr == b'warned\nlate too\n'
-        subprocess.run(['pkill', '-f', 'bytes..108, 97, 116, 101'], check=False)
+        try:
+            with pytest.raises(cli.CommandTimeoutError) as _e:
+                cli.run(shop + ['late', '2', _mark], timeout=1, start_new_session=False)
+            assert _e.value.output == 'spawned\nlate \ufffd\n' and _e.value.stderr == 'warned\nlate too\n'
+            with pytest.raises(cli.CommandTimeoutError) as _e:
+                cli.run(shop + ['late', '2', _mark], timeout=1, start_new_session=False, text=False)
+            assert _e.value.output == b'spawned\nlate \xff\n' and _e.value.stderr == b'warned\nlate too\n'
+        finally:
+            subprocess.run(['pkill', '-f', _mark], check=False)
 
     @pytest.mark.skipif(not POSIX, reason='signals')
     def test_what_a_timeout_carries(self, shop, case):
