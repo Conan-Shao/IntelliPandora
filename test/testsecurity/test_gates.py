@@ -822,11 +822,23 @@ def test_flakes_finds_a_test_that_needs_another_to_run_first(tmp_path, capsys, m
     assert '1 个用例在 1 轮里失败过' in _out and 'test_b.py::test_reads' in _out
     assert 'shuffled, seed {}'.format(_seed_where('test_b.py')) in _out        # printed, to run that order again
     # and what failed, as pytest put it: a failure under load is not brought back by a seed (A4 of decision 33)
-    assert '= FAILURES =' in _out and ">       assert os.environ.get('FLAKES_DEMO')" in _out
-    assert _out.index('= FAILURES =') < _out.index('1 个用例在 1 轮里失败过')
+    assert '_ test_reads _' in _out and ">       assert os.environ.get('FLAKES_DEMO')" in _out
+    assert _out.index('_ test_reads _') < _out.index('1 个用例在 1 轮里失败过')
     # the order that hides it passes, and says so
     assert flakes.main([str(tmp_path), '--seed', str(_seed_where('test_a.py'))]) == 0
     assert '1 轮都通过' in capsys.readouterr().out
+
+
+def test_flakes_prints_the_details_of_ten_failures_a_round(tmp_path, capsys):
+    # CR77: a round where everything failed -- no browser, a broken install -- printed every traceback
+    import flakes
+    (tmp_path / 'test_all.py').write_text("import pytest\n\n\n@pytest.mark.parametrize('i', range(12))\n"
+                                          "def test_x(i):\n    assert i == 'MARK{}'.format(i)\n")
+    assert flakes.main([str(tmp_path), '--seed', '1']) == 1
+    _out = capsys.readouterr().out
+    assert len(re.findall(r'^_{3,} test_x\[\d+\] _{3,}$', _out, re.MULTILINE)) == flakes.DETAILED == 10
+    assert '另有 2 个失败的详细输出没有打印' in _out
+    assert _out.count('12 个用例在 1 轮里失败过') == 1 and _out.count('test_all.py::test_x[') == 24
 
 
 def test_flakes_checks_its_arguments(capsys):
