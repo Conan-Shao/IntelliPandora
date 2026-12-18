@@ -41,6 +41,7 @@ CI 上的全部作业都要通过，包括删掉 `src/ipandora/ai` 后的那一�
 | 上一个版本写下的文件（报告、判定基线、存档、分片、评测报告和基线、评测记录）照样能读，得出同样的结论；结论不同的，写进升级指南，并在 `DOCUMENTED` 里登记编号 | `test/testpackaging/test_old_data.py` 用旧版本自己生成的数据（`old-vX.Y.Z/`）逐项比对 |
 | 证据新增一个通道、或者运行新增一个对外的产物（文件、终端输出、交给 agent 的返回），在 `test/testsecurity/test_published_outputs.py` 里埋上假凭据、加进扫描；存档以外任何地方出现埋下的值都算泄露 | 评审；`test_published_outputs.py` 扫描现有的每个出口，去掉任何一处的脱敏都会失败 |
 | 改了行为，在 `src/ipandora/CHANGELOG` 最上面的 `Unreleased` 下记一条（没有就加上这个标题）；不要自己加版本号，把 `Unreleased` 改成 `vX.Y.Z` 就是发布 | 评审；CI 的 `version` 作业在每个 PR 上写出合入后是否发布，只有第一个标题是未打标签的版本号时才发布 |
+| CHANGELOG 每条一行，写成 `* 类别 (编号, …): 内容`，类别是 `add`、`fix`、`change`、`remove`、`deprecate`、`dev`、`docs`、`security` 之一。不兼容的改动用 `remove` 或 `change`，废弃用 `deprecate`；会改变判定的，括号里写 `verdicts can change`。这几种条目括号里必须有 PR 号或 CR 号（`#271`、`CR68`），升级指南按这个编号写一节 | `test/testdocs/test_upgrade_guide.py`：上一个版本以来的每一行都要是这个格式；这几种条目没有编号，或编号不在 `docs/guide/upgrade.md` 里，测试失败 |
 
 ## 文档放在哪
 

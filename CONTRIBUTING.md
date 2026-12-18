@@ -40,7 +40,13 @@ git -c core.quotepath=false ls-files -z | xargs -0 python scripts/check_secrets.
 
 - **一个 PR 做一件事。** CI 全绿才合入。
 - **新能力要有测试，测试要能在实现被改坏时失败。** 修缺陷的 PR 带一条修复前失败的用例。
-- **改了行为，在 `src/ipandora/CHANGELOG` 最上面的 `Unreleased` 下记一条。** 不要自己加版本号。
+- **改了行为，在 `src/ipandora/CHANGELOG` 最上面的 `Unreleased` 下记一条。** 不要自己加版本号。每条一行，写成 `* 类别 (编号, …): 内容`：
+  - 类别是 `add`、`fix`、`change`、`remove`、`deprecate`、`dev`、`docs`、`security` 之一；
+  - 不兼容的改动用 `remove` 或 `change`，废弃用 `deprecate`；
+  - 会改变判定的，括号里写 `verdicts can change`；
+  - 这几种条目括号里要有 PR 号或 CR 号，并在 [升级指南](docs/guide/upgrade.md) 里按这个编号写一节：改了什么、谁受影响、怎么判断、要做什么。
+
+  `test/testdocs/test_upgrade_guide.py` 会检查这些。
 - **改了命令行参数或默认配置**，运行 `python scripts/check_docs.py --write` 重新生成参考文档。
 - **用户手册（`docs/guide/`）里的 Python 代码要能通过检查**：示例里 import 的名字必须存在。
 - **新能力的验证程度如实写进 [支持矩阵](docs/guide/support.md)**：CI 里在真实对象上跑过的才写"已验证"。
