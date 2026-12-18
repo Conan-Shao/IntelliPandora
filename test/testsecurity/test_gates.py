@@ -449,14 +449,19 @@ def test_mutation_caps_the_memory_of_what_it_starts(tmp_path, monkeypatch):
     pytest.importorskip('resource')
     _probe = 'import resource; print(resource.getrlimit(resource.RLIMIT_AS)[0])'
     _done = subprocess.run([sys.executable, '-c', _probe], preexec_fn=mutation._memory_cap,
-                           capture_output=True, text=True, check=True)
+                           capture_output=True, text=True, timeout=60)
+    assert _done.returncode == 0, _done.stderr
     assert int(_done.stdout) == mutation.MEMORY_CAP == 4 * 1024 ** 3
-    # what a runaway mutant meets, at a cap small enough for the test to reach it quickly
+    # What a runaway mutant meets, at a cap of 512 MB: asking for 1 GB at once is refused before any of it
+    # is used. It used to fill 512 MB 64 MB at a time, and once in a full run beside other work it failed.
     monkeypatch.setattr(mutation, 'MEMORY_CAP', 512 * 1024 ** 2)
-    _grow = 'x = []\nwhile True:\n    x.append(bytearray(64 * 1024 * 1024))'
-    _done = subprocess.run([sys.executable, '-c', _grow], preexec_fn=mutation._memory_cap,
-                           capture_output=True, text=True, timeout=120)
-    assert _done.returncode != 0 and 'MemoryError' in _done.stderr
+    _done = subprocess.run([sys.executable, '-c', 'x = bytearray(1024 ** 3)'], preexec_fn=mutation._memory_cap,
+                           capture_output=True, text=True, timeout=60)
+    assert _done.returncode != 0 and 'MemoryError' in _done.stderr, (_done.returncode, _done.stderr)
+    # and without the cap the same request is not refused for its size alone
+    _done = subprocess.run([sys.executable, '-c', 'import mmap; mmap.mmap(-1, 1024 ** 3)'],
+                           capture_output=True, text=True, timeout=60)
+    assert _done.returncode == 0, _done.stderr
 
 
 def test_mutation_counts_a_mutant_no_test_ran_as_survived():
