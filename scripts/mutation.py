@@ -196,6 +196,30 @@ def counts(root: str = None) -> dict:
     return {_k: int(_stats.get(_k, 0) or 0) for _k in VERDICTS + ('total',)}
 
 
+MEMORY_CAP = 4 * 1024 ** 3
+"""
+Address space for each process mutmut starts. A mutant that breaks a loop's
+exit -- `_tokens()` in core/assertion/jsonpath.py, for one -- grows a list
+until the machine runs out, and the kernel killed whatever else was running
+beside it. Capped, it raises MemoryError in its own process and counts as
+killed. Every suite's tests run in 2 GB.
+"""
+
+
+def _memory_cap():
+    """In the child, before mutmut starts: cap its address space (POSIX only)."""
+    try:
+        import resource
+    except ImportError:  # pragma: no cover -- Windows
+        return
+    resource.setrlimit(resource.RLIMIT_AS, (MEMORY_CAP, MEMORY_CAP))
+
+
+def unjudged(counts_map: dict) -> int:
+    """Mutants with no verdict of any kind: the total less every verdict counted."""
+    return max(counts_map.get('total', 0) - sum(counts_map.get(_k, 0) for _k in VERDICTS), 0)
+
+
 def judged(counts_map: dict) -> int:
     """How many mutants a verdict was reached on: killed, survived or timed out."""
     return sum(counts_map.get(_k, 0) for _k in ('killed', 'survived', 'timeout'))
@@ -295,15 +319,23 @@ def run(module: str, tests: str, as_json: bool = False, work: str = None):
     print('against  {}'.format(tests))
     _work = work_copy(work)
     write_scoped_config(module, tests, root=_work)
-    subprocess.run([sys.executable, '-m', 'mutmut', 'run'], cwd=_work)
+    subprocess.run([sys.executable, '-m', 'mutmut', 'run'], cwd=_work, preexec_fn=_memory_cap)
     _counts = counts(_work)
 
     if not judged(_counts):
         # mutmut's clean run failed (a test that fails without any mutant, or
         # one that needs a file the copy lacks: see also_copy in setup.cfg),
-        # so not one mutant ran. That used to print "0.0%" and exit 0 -- a
-        # setup problem reading as the worst possible score.
-        print('\n没有任何变异被判定：用例在没有变异时就没有通过。到 {} 下看 mutmut 的输出'.format(_work),
+        # or the tests never ran a line of the module -- mutmut then counts
+        # nothing at all, not even "no tests". Not one mutant was judged. That
+        # used to print "0.0%" and exit 0 -- a setup problem reading as the
+        # worst possible score.
+        print('\n没有任何变异被判定：用例在没有变异时就没有通过，或者一行也没有执行到这个模块。'
+              '到 {} 下看 mutmut 的输出'.format(_work), file=sys.stderr)
+        return None
+    _unjudged = unjudged(_counts)
+    if _unjudged:
+        # an interrupted run: the score would leave them out without a word
+        print('\n{} 个变异没有结果（运行被打断？）。到 {} 下看 mutmut 的输出'.format(_unjudged, _work),
               file=sys.stderr)
         return None
     _score = score(_counts)

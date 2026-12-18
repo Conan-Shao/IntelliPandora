@@ -429,6 +429,36 @@ def test_mutation_fails_when_no_mutant_was_judged(tmp_path, monkeypatch, capsys)
     assert mutation.judged({'killed': 3, 'survived': 1, 'timeout': 1, 'skipped': 9}) == 5
 
 
+def test_mutation_fails_when_some_mutants_have_no_result(tmp_path, monkeypatch, capsys):
+    # CR78: an interrupted run left mutants with no verdict, and the score left them out without a word
+    import mutation
+    monkeypatch.setattr(mutation, 'work_copy', lambda work=None: str(tmp_path))
+    monkeypatch.setattr(mutation, 'write_scoped_config', lambda *a, **k: '')
+    monkeypatch.setattr(mutation.subprocess, 'run', lambda *a, **k: None)
+    monkeypatch.setattr(mutation, 'counts', lambda root=None: {'killed': 9, 'survived': 0, 'total': 12})
+    assert mutation.main(['core/tracing.py', '--tests', 'test/testtracing']) == 2
+    assert '3 个变异没有结果' in capsys.readouterr().err
+    assert mutation.unjudged({'killed': 9, 'survived': 1, 'segfault': 2, 'no_tests': 3, 'total': 15}) == 0
+    assert mutation.unjudged({'killed': 9, 'total': 10}) == 1 and mutation.unjudged({'killed': 3}) == 0
+
+
+def test_mutation_caps_the_memory_of_what_it_starts(tmp_path, monkeypatch):
+    # CR78: a mutant that never left a loop took 6 GB and the kernel killed what ran beside it
+    import subprocess
+    import mutation
+    pytest.importorskip('resource')
+    _probe = 'import resource; print(resource.getrlimit(resource.RLIMIT_AS)[0])'
+    _done = subprocess.run([sys.executable, '-c', _probe], preexec_fn=mutation._memory_cap,
+                           capture_output=True, text=True, check=True)
+    assert int(_done.stdout) == mutation.MEMORY_CAP == 4 * 1024 ** 3
+    # what a runaway mutant meets, at a cap small enough for the test to reach it quickly
+    monkeypatch.setattr(mutation, 'MEMORY_CAP', 512 * 1024 ** 2)
+    _grow = 'x = []\nwhile True:\n    x.append(bytearray(64 * 1024 * 1024))'
+    _done = subprocess.run([sys.executable, '-c', _grow], preexec_fn=mutation._memory_cap,
+                           capture_output=True, text=True, timeout=120)
+    assert _done.returncode != 0 and 'MemoryError' in _done.stderr
+
+
 def test_mutation_counts_a_mutant_no_test_ran_as_survived():
     # A5 of decision 33: core/assertion/check.py had 20 such mutants -- passed() and failed() were called
     # by none of its tests -- and leaving them out of the score made it 54.8% rather than 43.0%
