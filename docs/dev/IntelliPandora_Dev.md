@@ -103,6 +103,14 @@ python scripts/flakes.py                       # 找偶发失败：打乱顺序�
   - 不要用一次计时来决定工作量：负载下那一次可能只分到一部分 CPU。取几次的中位数，判定两边都留出几倍的余量。
 - **私有禁止名单**：`scripts/check_secrets.py` 另外会拦下一份名单里的值（前雇主的内网域名、账号名、内网地址这类），整行任何位置出现、不分大小写都算，`pragma: allowlist secret` 也豁免不了，报错只写第几条、不写值。名单不进仓库：公司域名的哈希猜一下公司名就能确认，所以连哈希也不能放。CI 从仓库密钥 `SECRET_BLOCKLIST` 读（每行一个值），本地放在 `~/.config/ipandora/secret-blocklist`，或用环境变量 `IPANDORA_SECRET_BLOCKLIST_FILE` 指定文件。没有名单时只做原有的检查，脚本会提示一行，CI 会发警告。CI 还用同一份名单检查 PR 的标题、描述和每个提交的信息（`check_secrets.py --blocklist-only -` 从标准输入读）；本地提交前可以自查：`git log --format=%B origin/main..HEAD | python scripts/check_secrets.py --blocklist-only -`。
 - 需要真实服务的验收测试（Kafka、netem、Chaos Mesh、Android 模拟器）在 CI 的独立作业里跑；本地没有对应环境时会跳过，不算失败。
+- **本地按 CI 的 `test` 作业跑**：有 Docker 和 Java 21 时，先按 `ci.yml` 里的哈希下载并校验 elle-cli，再把三个"缺了就算失败"的开关都打开，跳过的就只剩本来由别的作业跑的：
+
+  ```shell
+  IPANDORA_REQUIRE_BROWSER=1 IPANDORA_REQUIRE_CHECKER=1 IPANDORA_REQUIRE_DOCKER=1 \
+    ELLE_CLI_JAR=<elle-cli-0.1.11-standalone.jar 的路径> pytest test/ -n logical
+  ```
+
+  Kafka 用 `IPANDORA_KAFKA_DOCKER=1`，直接连 Toxiproxy 的那一条用 `TOXIPROXY_URL`。netem 要内核有 netem 的队列规则；Chaos Mesh 的 kind 集群要 cgroup v2、helm 和 kubectl。
 - **CI 按改动挑作业**（`scripts/ci_changes.py`，CI 的 `changes` 作业）：PR 上，验收作业只在改到对应代码时跑（例如 Android 只看 `core/android.py`、`core/perf.py` 和 `test/testandroid/`），Python 3.11 那遍全量测试不跑，只改文档（`docs/`、`*.md`、`llms.txt`）时只跑文档检查和 `test/testdocs`。改了 CI 工作流、这个脚本、锁文件或打包文件，所有作业都跑。合入 main 后、以及在 Actions 页面手动运行 CI（Run workflow）时，全部作业都跑：发布只看 main 上的那次。私有仓库的 Actions 分钟有限，2026-11 不到半个月就用完了一个月的额度。iOS 验收是另一个工作流，只在改到 iOS 时跑，或手动触发。
 - `test/integration/` 访问公开网站，默认跳过；设置 `IPANDORA_INTEGRATION=1` 才运行：`IPANDORA_INTEGRATION=1 pytest test/integration -v`。
 - CI 上的全部作业都要通过，包括删掉 `src/ipandora/ai` 之后的那一遍（`test-without-ai`）。
