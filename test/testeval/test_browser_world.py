@@ -630,3 +630,20 @@ class TestAPageThatNeverAnswers:
             assert _w.snapshot()['read'] == {'title': '结算', 'cart': None}
         finally:
             _w.close()
+
+
+class TestWhatCR82Found:
+    """docs/design/reviews/82-CR82.md: failed before its fix."""
+
+    @pytest.mark.parametrize('timeout', [0, -1, True, '5000', None])
+    def test_a_world_without_a_time_limit_is_refused(self, timeout):
+        # Playwright takes 0 for no limit; with #283's limits every look at the page failed at once instead
+        from ipandora.core.eval.browser_world import BrowserWorld
+        with pytest.raises(ValueError, match='timeout is milliseconds'):
+            BrowserWorld('http://127.0.0.1:9/', timeout=timeout)
+
+    def test_count_without_a_time_limit_is_refused(self):
+        from ipandora.core import web
+        for _timeout in (0, -5):
+            with pytest.raises(ValueError, match='more than 0 ms'):
+                web.count(object(), timeout=_timeout)
