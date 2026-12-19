@@ -12,10 +12,12 @@
 
 "已验证"的每一项都写明是谁验证的：CI 的哪个作业（`工作流文件:作业名`，在 `.github/workflows/` 里），跑的是哪些测试。`test/testdocs/test_support_matrix.py` 核对这些作业存在、测试文件存在、而且确实是那个作业在跑；写成"已验证"却没写验证者，测试就失败。
 
-> **CI 暂停期间（2026-12-12 起）**：PR 按本地全量测试合入，本地只有 Linux 和真实的 Chromium。
-> - 由 `ci.yml:test` 验证的各项，除一致性检查和 docker compose 外，都在本地跑过：Python 3.11、3.12，Linux，HTTP，gRPC，命令行工具，契约基准，MCP 服务，Web 与无障碍检查、Web 性能（Chromium），跨服务链路，agent 评测。
-> - 下面这些从 2026-12-12 起没有再验证过：macOS 和 iOS 各项、Android 各项、Kafka、一致性检查、docker compose、Chaos Mesh、tc netem。本地没有模拟器、Docker 和一致性检查器，这些测试在本地是跳过的。
-> - CI 恢复、对应的作业跑绿以后，删掉这一段。
+> **CI 暂停期间（2026-12-12 起）**：PR 按本地全量测试合入，本地是 Linux、真实的 Chromium，2026-12-19 起还有 Docker。
+> - `ci.yml:test` 验证的各项都在本地跑过：Python 3.11、3.12，Linux，HTTP，gRPC，命令行工具，契约基准，MCP 服务，Web 与无障碍检查、Web 性能（Chromium），跨服务链路，agent 评测。2026-12-19 起按这个作业的原样跑（`IPANDORA_REQUIRE_BROWSER`、`IPANDORA_REQUIRE_CHECKER`、`IPANDORA_REQUIRE_DOCKER` 都设上，缺了就算失败），一致性检查（Java 21、按哈希校验的 elle-cli 0.1.11）和 docker compose 也包括在内。
+> - Kafka：`test_kafka_on_docker.py` 的收发消息、broker 停止应答两条在本地 Docker 上跑过（2026-12-19）；注入网络延迟那一条要 netem，见下。
+> - Toxiproxy：直接连真实 Toxiproxy 的那一条在本地跑过（2026-12-19）。
+> - 下面这些从 2026-12-12 起没有再验证过：macOS 和 iOS 各项、Android 各项（本地没有模拟器）；tc netem（本机内核没有 netem 的队列规则：`Specified qdisc kind is unknown`）；Chaos Mesh（kind 起不了集群：本机是 cgroup v1，kind v0.33.0 用的 Kubernetes 1.37 的 kubelet 拒绝在 cgroup v1 上运行）。
+> - 本地跑过的，状态列不改：本地跑一次只说明那一天可用。CI 恢复、对应的作业跑绿以后，删掉这一段。
 
 ## 运行环境
 
