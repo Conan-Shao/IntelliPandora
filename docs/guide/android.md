@@ -65,6 +65,8 @@ def test_pay_in_the_cart_page(android, android_webview):
 | 网页的 HTML | 失败时网页的完整 HTML，路径写在报告里。原样保存、不脱敏：页面里内联的令牌会留在文件里，只作为私有制品保存 |
 | JavaScript 控制台 | 用例期间的浏览器日志（console 输出、未捕获的异常），错误和警告排在前面，凭据先脱敏，直接引用在报告里。最多 200 行 |
 
+取这些时，向 chromedriver 的每个请求最多等 30 秒，每个网页会话全部加起来最多 60 秒；一个请求没有应答，这个会话后面的就不再问，日志里有一条警告。
+
 在网页里查找落空（`find_element` 抛出 `NoSuchElementException`、`WebDriverWait` 超时，或者断言里写的 `find_elements` 是空的），在那个网页的 HTML 里按名字找：CSS 选择器里的 `#id` 和 `[name=...]`、`[aria-label=...]`、`[data-testid=...]` 这类属性值，`By.ID`、`By.NAME`、链接文字，XPath 里引号中的值。有同名元素判为定位写错，没有判为待确认，没取到 HTML 就说没取到。规则和 iOS 的 App 内 H5 完全一样。只有 `android_webview` 接上的会话会被记录，用例里别的 Selenium 驱动（比如桌面浏览器）不受影响。
 
 ## 手机 Chrome 里的网站

@@ -546,3 +546,87 @@ class TestWhatCR66Found:
             assert _r['ok'] is False and 'Timeout' in _r['error'] and time.monotonic() - _start < 1.5
         finally:
             _w.close()
+
+
+# what it guards against is a wait for ever: a failure, not a stuck run. 'thread': a signal does not reach
+# a Playwright call that waits -- the process is ended, with every thread's stack
+@pytest.mark.timeout(120, method='thread')
+class TestAPageThatNeverAnswers:
+    """
+    Decision 34 §A2: a page whose script never ends answers nothing, and page.title(), page.evaluate() and
+    locator.count() -- calls with no time limit, which set_default_timeout() does not reach -- waited for
+    ever with it: the agent's tool call, the grader's read, and the run. Each now ends at the timeout.
+    """
+
+    @staticmethod
+    def _stuck(site):
+        _w = _world(site, read={'cart': '#cart', 'title': ':title'}, storage=['cart'], timeout=600)
+        _w.page.evaluate('setTimeout(() => { for (;;) {} }, 50)')
+        time.sleep(0.3)
+        return _w
+
+    @pytest.mark.parametrize('tool, args', [
+        ('read', {}), ('read', {'selector': '#price'}), ('click', {'selector': '#add'}),
+        ('fill', {'selector': '#qty', 'text': '2'}), ('press', {'selector': '#qty', 'key': 'a'}),
+        ('select', {'selector': '#color', 'value': 'blue'}), ('goto', {'url': 'checkout.html'}),
+    ])
+    def test_a_tool_says_so_within_its_timeout(self, site, tool, args):
+        _w = self._stuck(site)
+        try:
+            _start = time.monotonic()
+            _r = _w.call(tool, **args)
+            assert time.monotonic() - _start < 1.5      # its own 600 ms, not a default
+            assert _r['ok'] is False and 'Timeout 600ms exceeded' in _r['error'], _r
+        finally:
+            _w.close()
+
+    def test_a_page_gone_to_that_stops_answering_once_loaded(self, site):
+        # goto() has its limit; the title read after it had none
+        _w = _world(site, timeout=600)
+        try:
+            _w.page.route('**/loops.html', lambda route: route.fulfill(content_type='text/html', body=(
+                '<title>L</title><script>addEventListener("load", () => setTimeout(() => { for (;;) {} }, 0))'
+                '</script>')))
+            _start = time.monotonic()
+            _r = _w.call('goto', url='loops.html')
+            assert time.monotonic() - _start < 1.5      # its own 600 ms, not a default
+            # the loop starts the moment the page has loaded: the title is asked after, all but always
+            assert _r == {'ok': True, 'url': '/loops.html', 'title': 'L'} or \
+                (_r['ok'] is False and 'Timeout 600ms exceeded' in _r['error']), _r
+        finally:
+            _w.close()
+
+    @pytest.mark.parametrize('read, storage', [({'title': ':title'}, []), ({'cart': '#cart'}, []), ({}, ['cart'])])
+    def test_the_grader_is_told_why_it_has_nothing_to_read(self, site, read, storage):
+        from playwright.sync_api import TimeoutError as PlaywrightTimeout
+        _w = _world(site, read=read, storage=storage, requests=[], timeout=600)
+        try:
+            _w.page.evaluate('setTimeout(() => { for (;;) {} }, 50)')
+            time.sleep(0.3)
+            _start = time.monotonic()
+            with pytest.raises(PlaywrightTimeout, match='Timeout 600ms exceeded'):
+                _w.snapshot()
+            assert time.monotonic() - _start < 1.5      # its own 600 ms, not a default
+        finally:
+            _w.close()
+
+    def test_an_evaluation_on_it_ends_and_judges_nothing(self, site):
+        def _hangs(world):
+            def _respond(messages):
+                world.page.evaluate('setTimeout(() => { for (;;) {} }, 50)')
+                world.page.wait_for_timeout(300)
+                return dialogue.Reply('好的', done=True)
+            return _respond
+        _world_of = lambda task: _world(site, timeout=600)  # noqa: E731
+        _run = evaluate(_tasks(), agent=lambda task: standard.converse(task, _world_of, _hangs),
+                        grade=standard.grader(_world_of))
+        assert [(_t.success, _t.error.split(':')[0]) for _t in _run.trials] == [(None, 'TimeoutError')] * 2
+        assert all('the page did not answer' in _t.error for _t in _run.trials)
+
+    def test_a_page_that_answers_reads_as_before(self, site):
+        _w = _world(site, read={'title': ':title', 'cart': '#cart'})
+        try:
+            assert _w.call('goto', url='checkout.html')['title'] == '结算'
+            assert _w.snapshot()['read'] == {'title': '结算', 'cart': None}
+        finally:
+            _w.close()

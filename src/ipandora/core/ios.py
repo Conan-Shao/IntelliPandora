@@ -588,6 +588,23 @@ def _keep_page(driver, context: str, now: str, base: str, out: List[Dict[str, An
 
 def keep_evidence(nodeid: str, failure: str = '', lookup_failed: bool = False) -> List[Dict[str, Any]]:
     """
+    What `_keep_evidence` keeps, each request to the Appium server within a time limit and all of them
+    within a budget (core/evidence/limits.py): a server that stopped answering held the run in the
+    failure hook for ever (decision 34 §A2). What could not be had for that is said in the log.
+    """
+    from ipandora.core.evidence.limits import bounded
+    _s = current()
+    if _s is None:
+        return []
+    with bounded(_s.driver) as _bound:
+        _out = _keep_evidence(nodeid, failure, lookup_failed)
+    if _bound.exhausted:
+        _log.warning('evidence of %s is incomplete: the Appium server gave %s', nodeid, _bound.reason)
+    return _out
+
+
+def _keep_evidence(nodeid: str, failure: str = '', lookup_failed: bool = False) -> List[Dict[str, Any]]:
+    """
     The screenshot, element tree and device log of the case failing on this
     thread, as its artifacts; the app's crash reports as its app events.
     Each piece is taken on its own: a device that cannot screenshot still

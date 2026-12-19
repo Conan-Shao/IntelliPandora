@@ -219,9 +219,10 @@ COUNT_TIMEOUT = 2000
 """Milliseconds a look at the page for a locator's elements may take before it is given up."""
 
 
-def count(locator) -> int:
+def count(locator, timeout: Optional[float] = None) -> int:
     """
-    `locator.count()`, given up after COUNT_TIMEOUT instead of never.
+    `locator.count()`, given up after `timeout` milliseconds (COUNT_TIMEOUT
+    by default) instead of never: TimeoutError.
 
     Playwright's `count()` takes no time limit, and a page with a JavaScript
     dialog left open (alert / confirm, with a listener that neither accepts
@@ -235,7 +236,8 @@ def count(locator) -> int:
     back to the call that can hang; every caller takes that as "not known".
     """
     import asyncio
-    return locator._sync(asyncio.wait_for(locator._impl_obj.count(), COUNT_TIMEOUT / 1000.0))
+    _limit = COUNT_TIMEOUT if timeout is None else timeout
+    return locator._sync(asyncio.wait_for(locator._impl_obj.count(), _limit / 1000.0))
 
 
 def identity_of(locator) -> Optional[Dict[str, str]]:
