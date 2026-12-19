@@ -362,6 +362,22 @@ def _playwright(value) -> str:
     return _type.__name__ if (getattr(_type, '__module__', '') or '').startswith('playwright.sync_api') else ''
 
 
+def _blank(page) -> bool:
+    """
+    A page never given anything to show: at about:blank with an empty body.
+
+    By its address alone, a page filled with `page.set_content()` -- still
+    about:blank -- was taken for an empty one, and a case that failed on it
+    kept no snapshot (CR76).
+    """
+    if page.url != 'about:blank':
+        return False
+    try:
+        return not page.evaluate('() => !!document.body && document.body.innerHTML.trim().length > 0')
+    except Exception:  # noqa: BLE001 -- a page that cannot be asked is taken for an empty one, as before
+        return True
+
+
 def pages_of(funcargs) -> list:
     """
     The open pages of a case, from its fixtures: every page of the browser
@@ -376,7 +392,7 @@ def pages_of(funcargs) -> list:
     _pages = []
 
     def _add(page):
-        if page not in _pages and not page.is_closed() and page.url != 'about:blank':
+        if page not in _pages and not page.is_closed() and not _blank(page):
             _pages.append(page)
     for _name, _value in list((funcargs or {}).items()):
         _kind = _playwright(_value)

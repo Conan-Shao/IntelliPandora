@@ -313,7 +313,8 @@ jobs:
       - name: Acceptance on Docker
         env:
           IPANDORA_REQUIRE_KAFKA: '1'
-        run: pytest test/testkafka/test_kafka_on_docker.py -v
+        # and the scan of published outputs, with its Kafka channel on this broker image (decision 33 §A3)
+        run: pytest test/testkafka/test_kafka_on_docker.py test/testsecurity/test_published_outputs.py -v
 
   # LLM support must stay optional. If deleting ai/ breaks the suite, then
   # something in core/ grew a dependency on it.

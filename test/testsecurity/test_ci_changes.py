@@ -31,6 +31,9 @@ class TestWhatAChangeRuns:
         (['test/testfaults/kind/setup.sh'], {'code', 'chaos_mesh'}),
         (['src/ipandora/core/netem.py'], {'code', 'netem', 'kafka'}),
         (['test/testkafka/test_kafka.py'], {'code', 'kafka'}),
+        # the leak scan plants credentials in Kafka messages too: the kafka job runs it on a broker
+        (['src/ipandora/core/report/redact.py'], {'code', 'kafka'}),
+        (['test/testsecurity/test_published_outputs.py'], {'code', 'kafka'}),
         (['src/ipandora/core/ios.py', 'test/testios/test_ios.py'], {'code'}),
     ])
     def test_by_what_it_touches(self, files, true):

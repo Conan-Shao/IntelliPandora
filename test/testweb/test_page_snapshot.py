@@ -188,6 +188,19 @@ class TestWhatIsKept:
         assert '# frame {}/help.html\n- heading "Help" [level=2]\n- button "Call me"'.format(site.url) in _orders
         assert '- textbox "Key": ' + MASK in _admin and 's3cr3t' not in _admin
 
+    def test_a_page_filled_in_place_is_kept_too(self, tmp_path):
+        # CR76: set_content() leaves the address at about:blank, and the page was taken for an empty one
+        [_case] = go(tmp_path, '''
+            def test_filled(page, context):
+                page.set_content('<h1>Checkout</h1><label>Card <input type="password" value="4111"></label>')
+                context.new_page()                              # never given anything: still nothing to say of it
+                assert False, 'look at the page'
+        ''').cases
+        _shots = snapshots(_case)
+        assert len(_shots) == 1 and _shots[0]['group'] == 'about:blank', _shots
+        assert '- heading "Checkout" [level=1]' in _shots[0]['text']
+        assert '- textbox "Card": ' + MASK in _shots[0]['text'] and '4111' not in _shots[0]['text']
+
     def test_a_failure_in_a_fixture_with_the_page_open(self, site, tmp_path):
         site('login.html', '<h1>Sign in</h1><div role="alert">Too many attempts</div>')
         [_case] = go(tmp_path, '''
