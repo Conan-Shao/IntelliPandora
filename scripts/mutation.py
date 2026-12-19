@@ -23,6 +23,7 @@ This script is that practice, automated and scored, which is what the plan's
     scripts/mutation.py --suite eval --min-score 90      # what decides a verdict; see AGENTS.md
     scripts/mutation.py --suite runner --min-score 90    # what decides a test run's verdict and what a report carries
     scripts/mutation.py --suite assertion --min-score 90 # the judgement primitives every case is decided by
+    scripts/mutation.py --suite protocols --min-score 90 # contract baselines, MCP, Kafka and command judgements
 
 Scope every run. Mutating all of src/ at once means re-running the suite once
 per mutant across ~10k lines; pairing one module with its own tests keeps a run
@@ -196,6 +197,48 @@ def counts(root: str = None) -> dict:
     return {_k: int(_stats.get(_k, 0) or 0) for _k in VERDICTS + ('total',)}
 
 
+_RESULT = re.compile(r'^\s*(?P<name>\S+)__mutmut_\d+:\s*(?P<verdict>.+?)\s*$')
+_VERDICT_NAMES = {'no tests': 'no_tests'}
+
+
+def function_of(mutant: str) -> str:
+    """
+    The function a mutant is in, as the code names it: `connect`, `Session._call`. mutmut names it
+    `ipandora.core.mcptest.x_connect` or `...xǁSessionǁ_call` (its suffix `__mutmut_N` already gone).
+    """
+    _last = mutant.rsplit('.', 1)[-1]
+    if _last.startswith('xǁ'):
+        return '.'.join(_p for _p in _last[2:].split('ǁ') if _p)
+    return _last[2:] if _last.startswith('x_') else _last
+
+
+def left_out_of(function: str, left_out) -> bool:
+    """Whether `function` is one of `left_out`, or a method of a class in it."""
+    return any(function == _f or function.startswith(_f + '.') for _f in left_out)
+
+
+def counts_without(root: str, left_out) -> dict:
+    """
+    Verdict -> count, as counts() gives it, for the mutants outside the functions `left_out`: mutmut's
+    own export sums them all, so each mutant's verdict is read from `mutmut results --all true`.
+    """
+    _done = subprocess.run([sys.executable, '-m', 'mutmut', 'results', '--all', 'true'],
+                           cwd=root, capture_output=True, text=True)
+    _counts = {_k: 0 for _k in VERDICTS + ('total', 'left_out')}
+    for _line in _done.stdout.splitlines():
+        _m = _RESULT.match(_line)
+        if not _m:
+            continue
+        if left_out_of(function_of(_m.group('name')), left_out):
+            _counts['left_out'] += 1
+            continue
+        _counts['total'] += 1
+        _verdict = _VERDICT_NAMES.get(_m.group('verdict'), _m.group('verdict'))
+        if _verdict in VERDICTS:
+            _counts[_verdict] += 1
+    return _counts
+
+
 MEMORY_CAP = 4 * 1024 ** 3
 """
 Address space for each process mutmut starts. A mutant that breaks a loop's
@@ -309,18 +352,54 @@ SUITES = {
         ('core/assertion/collector.py', ASSERTION_TESTS),
         ('core/assertion/http.py', ASSERTION_TESTS + ' test/testhttp/test_http_get.py'),
     ),
+    # what decides a judgement at the protocol layer (docs/design/decisions/34 §A3): a contract baseline's
+    # comparison and classification, an MCP tool's result and what the evidence records of a server, a
+    # Kafka wait and what it records, a command's result. Tests that start a server stay out -- the MCP
+    # server process, a real broker (CI's kafka job), the contract tests' catalog server, a run in another
+    # process -- and the code only they reach is in LEFT_OUT. librdkafka's mock cluster is in process and
+    # stays in; so do the commands test_cli.py runs, which with kafka.py take the most time: about three hours in all.
+    'protocols': (
+        ('core/contract.py', 'test/testcontract/test_contract_mutants.py test/testcontract/test_contract.py '
+                             '--deselect=test/testcontract/test_contract.py::TestInTheRun '
+                             '--deselect=test/testcontract/test_contract.py::TestTheMcpServer '
+                             '--deselect=test/testcontract/test_contract.py::TestWhatCR41Found::test_on_a_real_server'),
+        ('core/cli.py', 'test/testcommand/test_cli_mutants.py test/testcommand/test_cli.py'),
+        ('core/mcptest.py', 'test/testmcptest/test_mcptest_mutants.py'),
+        ('core/kafka.py', 'test/testkafka/test_kafka_mutants.py test/testkafka/test_kafka.py '
+                          'test/testkafka/test_kafka_cr23.py'),
+    ),
 }
 """`--suite NAME`: modules run one after another, each against its own tests."""
 
+LEFT_OUT = {
+    # Reached only through a server the test starts -- the SDK's transport, the handshake, a call
+    # answered over a pipe -- whose tests take seconds to a minute a mutant (decision 34 §A3). A suite
+    # leaves them out of the score; a single-module run (`mutation.py core/mcptest.py --tests ...`) does not.
+    'core/mcptest.py': ('connect', '_Tee', 'Session.__getattr__', 'Session._call', 'Recording.__aenter__',
+                        'Recording.__aexit__'),
+}
+"""Module -> functions (or classes) of it a suite does not score: their mutants are generated and left out."""
 
-def run(module: str, tests: str, as_json: bool = False, work: str = None):
-    """One module against its tests: (score, counts), or None when no mutant was judged."""
+
+def _relative(module: str) -> str:
+    """`src/ipandora/core/x.py` -> `core/x.py`, as SUITES and LEFT_OUT name it."""
+    _m = module.replace('\\', '/')
+    _prefix = SRC.replace('\\', '/') + '/'
+    return _m[len(_prefix):] if _m.startswith(_prefix) else _m
+
+
+def run(module: str, tests: str, as_json: bool = False, work: str = None, left_out=()):
+    """
+    One module against its tests: (score, counts), or None when no mutant was judged. The mutants in
+    the functions `left_out` are not scored.
+    """
     print('mutating {}'.format(module))
     print('against  {}'.format(tests))
     _work = work_copy(work)
     write_scoped_config(module, tests, root=_work)
     subprocess.run([sys.executable, '-m', 'mutmut', 'run'], cwd=_work, preexec_fn=_memory_cap)
-    _counts = counts(_work)
+    _left_out = tuple(left_out)
+    _counts = counts_without(_work, _left_out) if _left_out else counts(_work)
 
     if not judged(_counts):
         # mutmut's clean run failed (a test that fails without any mutant, or
@@ -349,6 +428,9 @@ def run(module: str, tests: str, as_json: bool = False, work: str = None):
             _counts.get('killed', 0), _counts.get('survived', 0),
             _counts.get('timeout', 0), _counts.get('no_tests', 0)))
         print('  变异得分 {:.1f}%'.format(_score))
+        if _left_out:
+            print('  不计分：{} 个变异，在 {} 里——只有起真实服务的测试走得到，见 LEFT_OUT'.format(
+                _counts.get('left_out', 0), '、'.join(_left_out)))
         if _counts.get('survived') or _counts.get('no_tests'):
             print('')
             print('  看存活的那些：cd {} && mutmut results，然后 mutmut show <name>'.format(_work))
@@ -390,7 +472,8 @@ def main(argv=None) -> int:
         # a suite's modules each in a directory of their own: the survivors of every one can be
         # looked at afterwards (mutmut results, mutmut show), not only the last one's
         _work = os.path.join(WORK, os.path.splitext(os.path.basename(_module))[0]) if _options.suite else None
-        _result = run(_module, _tests, _options.as_json, _work)
+        _left_out = LEFT_OUT.get(_relative(_module), ()) if _options.suite else ()
+        _result = run(_module, _tests, _options.as_json, _work, _left_out)
         if _result is None:
             return 2
         _results.append((_module, _result[0]))
