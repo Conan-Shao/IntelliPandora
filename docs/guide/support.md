@@ -15,7 +15,7 @@
 > **CI 暂停期间（2026-12-12 起）**：PR 按本地全量测试合入，本地是 Linux、真实的 Chromium，2026-12-19 起还有 Docker。
 > - `ci.yml:test` 验证的各项都在本地跑过：Python 3.11、3.12，Linux，HTTP，gRPC，命令行工具，契约基准，MCP 服务，Web 与无障碍检查、Web 性能（Chromium），跨服务链路，agent 评测。2026-12-19 起按这个作业的原样跑（`IPANDORA_REQUIRE_BROWSER`、`IPANDORA_REQUIRE_CHECKER`、`IPANDORA_REQUIRE_DOCKER` 都设上，缺了就算失败），一致性检查（Java 21、按哈希校验的 elle-cli 0.1.11）和 docker compose 也包括在内。
 > - Kafka：`test_kafka_on_docker.py` 的收发消息、broker 停止应答两条在本地 Docker 上跑过（2026-12-19）；注入网络延迟那一条要 netem，见下。
-> - Toxiproxy：直接连真实 Toxiproxy 的那一条在本地跑过（2026-12-19）。
+> - Toxiproxy：直接连真实 Toxiproxy 的那一条在本地跑过（2026-12-19）。它原来只在设了 `TOXIPROXY_URL` 时跑，没有哪个作业设，现在要求 Docker 时自己起一个。
 > - 下面这些从 2026-12-12 起没有再验证过：macOS 和 iOS 各项、Android 各项（本地没有模拟器）；tc netem（本机内核没有 netem 的队列规则：`Specified qdisc kind is unknown`）；Chaos Mesh（kind 起不了集群：本机是 cgroup v1，kind v0.33.0 用的 Kubernetes 1.37 的 kubelet 拒绝在 cgroup v1 上运行）。
 > - 本地跑过的，状态列不改：本地跑一次只说明那一天可用。CI 恢复、对应的作业跑绿以后，删掉这一段。
 
@@ -85,7 +85,7 @@
 | 依赖服务编排（docker compose） | 已验证 | `ci.yml:test` `test/teststack/test_stack.py` | CI 用真实的 Docker。见 [依赖环境](stack.md) |
 | 故障注入：Chaos Mesh | 已验证 | `ci.yml:chaos-mesh` `test/testfaults/test_chaosmesh_on_kind.py` | CI 在 kind 集群里跑。见 [故障注入](faults.md) |
 | 故障注入：tc netem | 已验证 | `ci.yml:netem` `test/testfaults/test_netem_on_docker.py` | CI 在 Docker 里跑 |
-| 故障注入：Toxiproxy | 未验证 | — | 只用按它的接口写的替身测过，没有对真实的 Toxiproxy 跑 |
+| 故障注入：Toxiproxy | 已验证 | `ci.yml:test` `test/teststack/test_stack.py` `test/testfaults/test_faults.py` | 真实的 Toxiproxy（登记过的镜像）：依赖环境里经它注入延迟和断连（2026-11-07 起在 CI 跑）；直接对它建代理、注入、撤销（2026-12-19 起在要求 Docker 的作业里自己起一个，CI 恢复后才算跑过） |
 | 跨服务调用链路 | 已验证（发送一侧） | `ci.yml:test` `test/testtracing/test_tracing.py` `test/testweb/test_tracing_web.py` | 请求带 `traceparent` 已验证；报告里到 Jaeger、Tempo 的链接是按地址模板拼的，没有对真实的链路系统点开验证。见 [跨服务链路](tracing.md) |
 
 ## agent 评测

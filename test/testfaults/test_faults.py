@@ -249,11 +249,55 @@ class TestTriage:
         assert toxi.proxies['db'].toxics == []              # nothing left behind
 
 
-@pytest.mark.skipif(not os.environ.get('TOXIPROXY_URL'), reason='set TOXIPROXY_URL to run against a real Toxiproxy')
-def test_against_a_real_toxiproxy(upstream, monkeypatch, tmp_path):
+def _free_port() -> int:
+    import socket
+    with socket.socket() as _s:
+        _s.bind(('127.0.0.1', 0))
+        return _s.getsockname()[1]
+
+
+@pytest.fixture
+def real_toxiproxy(monkeypatch):
+    """
+    A real Toxiproxy: TOXIPROXY_URL's, or one started in Docker where Docker is required (CI's `test`
+    job, IPANDORA_REQUIRE_DOCKER) -- no job set TOXIPROXY_URL, and this test ran nowhere (CR81).
+    The image is the one the stack tests pin (teststack/compose/faulty.yaml, docs/security/components.md).
+    """
+    if os.environ.get('TOXIPROXY_URL'):
+        yield os.environ['TOXIPROXY_URL']
+        return
+    if not os.environ.get('IPANDORA_REQUIRE_DOCKER'):
+        pytest.skip('set TOXIPROXY_URL, or IPANDORA_REQUIRE_DOCKER to start one in Docker')
+    import subprocess  # nosec B404 -- test code: docker, with arguments
+    _compose = os.path.join(os.path.dirname(os.path.dirname(__file__)), 'teststack', 'compose', 'faulty.yaml')
+    with open(_compose, encoding='utf-8') as _f:
+        _image = re.search(r'ghcr\.io/shopify/toxiproxy@sha256:[0-9a-f]{64}', _f.read()).group()
+    _port = _free_port()        # handed to Toxiproxy to bind: closed_port() (test/ports.py) would hold it
+    _name = 'ipandora-toxiproxy-{}'.format(_port)
+    _run = subprocess.run(['docker', 'run', '-d', '--rm', '--name', _name, '--network', 'host', _image,
+                           '-host', '127.0.0.1', '-port', str(_port)], capture_output=True, text=True)
+    assert _run.returncode == 0, 'IPANDORA_REQUIRE_DOCKER is set and Docker cannot start Toxiproxy: ' + _run.stderr
+    _url = 'http://127.0.0.1:{}'.format(_port)
+    try:
+        _deadline = time.monotonic() + 60
+        while True:
+            try:
+                requests.get(_url + '/version', timeout=2)
+                break
+            except requests.RequestException:
+                assert time.monotonic() < _deadline, 'Toxiproxy did not answer in 60 s'
+                time.sleep(0.5)
+        monkeypatch.setenv('TOXIPROXY_URL', _url)
+        yield _url
+    finally:
+        subprocess.run(['docker', 'rm', '-f', _name], capture_output=True)
+
+
+def test_against_a_real_toxiproxy(real_toxiproxy, upstream, monkeypatch, tmp_path):
     monkeypatch.setattr(faults, '_settings', lambda: {'allowed': True})
     monkeypatch.setenv('IPANDORA_LOCK_DIR', str(tmp_path / 'locks'))
-    _p = faults.proxy('ipandora-selftest', '127.0.0.1:26379', upstream)
+    # a port of its own: Toxiproxy on the host's network, beside another run of the suite
+    _p = faults.proxy('ipandora-selftest', '127.0.0.1:{}'.format(_free_port()), upstream)
     try:
         with faults.injected(faults.reset_peer('ipandora-selftest')):
             with pytest.raises(requests.ConnectionError):
