@@ -237,6 +237,8 @@ def count(locator, timeout: Optional[float] = None) -> int:
     """
     import asyncio
     _limit = COUNT_TIMEOUT if timeout is None else timeout
+    if not _limit > 0:
+        raise ValueError('count() needs a time limit of more than 0 ms, not {!r}'.format(timeout))
     return locator._sync(asyncio.wait_for(locator._impl_obj.count(), _limit / 1000.0))
 
 

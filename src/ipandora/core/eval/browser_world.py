@@ -246,6 +246,10 @@ class BrowserWorld:
         self._kept: Dict[str, int] = {}
         self._dropped: Dict[str, int] = {}
         self._placed = [0] * len(self._places)
+        if isinstance(timeout, bool) or not isinstance(timeout, (int, float)) or not timeout > 0:
+            # Playwright takes 0 for no limit: a page that never answers would hold the evaluation (CR82)
+            raise ValueError('timeout is milliseconds each look at the page may take, more than 0: {!r}'.format(
+                timeout))
         self._timeout = timeout
         self._requests: List[Dict[str, Any]] = []
         self._own = None

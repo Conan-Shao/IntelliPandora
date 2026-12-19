@@ -633,6 +633,35 @@ def uninstall() -> None:
 
 # -- evidence of a failure -------------------------------------------------------------------------
 
+class _u2_limited:
+    """
+    Within it, a uiautomator2 request made without its own `http_timeout` waits at most `seconds`.
+
+    uiautomator2 reads its default -- `uiautomator2.base.HTTP_TIMEOUT`, 300 s -- when a request is made, so
+    it is lowered for the block and put back after. Evidence is taken between cases on this thread; a case
+    on another thread of this process would get the lower limit meanwhile, never a higher one.
+    """
+
+    def __init__(self, seconds: float):
+        self.seconds = seconds
+        self._before = None
+
+    def __enter__(self):
+        try:
+            from uiautomator2 import base
+        except ImportError:
+            return self
+        self._before = base.HTTP_TIMEOUT
+        base.HTTP_TIMEOUT = min(self._before, self.seconds)
+        return self
+
+    def __exit__(self, *exc):
+        if self._before is not None:
+            from uiautomator2 import base
+            base.HTTP_TIMEOUT = self._before
+        return False
+
+
 def _artifacts_dir() -> str:
     from ipandora.core.assertion.visual import ARTIFACTS_VAR
     _dir = os.environ.get(ARTIFACTS_VAR) or os.path.join(tempfile.gettempdir(), 'ipandora-android')
@@ -661,21 +690,34 @@ def keep_evidence(nodeid: str, failure: str = '', lookup_failed: bool = False) -
     _s = current()
     if _s is None:
         return []
+    from ipandora.core.evidence.limits import EVIDENCE_TIMEOUT, _timed_out
     _base = os.path.join(_artifacts_dir(), '{}-{}'.format(_slug(nodeid), int(time.time() * 1000)))
     _out = []
-    try:
-        _s.device.screenshot(_base + '.png')
-        _out.append({'kind': 'screenshot', 'path': os.path.abspath(_base + '.png'), 'group': _s.serial})
-    except Exception as exc:  # noqa: BLE001 -- evidence must never break the run
-        _log.debug('no screenshot of %s: %s', nodeid, exc)
     _xml = None
-    try:
-        _xml = _s.device.dump_hierarchy()
-        with open(_base + '.xml', 'w', encoding='utf-8') as _f:
-            _f.write(_xml)
-        _out.append({'kind': 'hierarchy', 'path': os.path.abspath(_base + '.xml'), 'group': _s.serial})
-    except Exception as exc:  # noqa: BLE001
-        _log.debug('no widget tree of %s: %s', nodeid, exc)
+    _unanswered = ''
+    # uiautomator2 waits up to 300 s for each request: a device whose UiAutomator service stopped answering
+    # held a failing case 11 minutes in this hook, and the next one as long (CR82). Each request here
+    # waits EVIDENCE_TIMEOUT; one that gets no answer stops the next. The log is read over adb, not from
+    # the service, so it is still taken.
+    with _u2_limited(EVIDENCE_TIMEOUT):
+        try:
+            _s.device.screenshot(_base + '.png')
+            _out.append({'kind': 'screenshot', 'path': os.path.abspath(_base + '.png'), 'group': _s.serial})
+        except Exception as exc:  # noqa: BLE001 -- evidence must never break the run
+            _log.debug('no screenshot of %s: %s', nodeid, exc)
+            _unanswered = 'takeScreenshot' if _timed_out(exc) else ''
+        if not _unanswered:
+            try:
+                _xml = _s.device.dump_hierarchy()
+                with open(_base + '.xml', 'w', encoding='utf-8') as _f:
+                    _f.write(_xml)
+                _out.append({'kind': 'hierarchy', 'path': os.path.abspath(_base + '.xml'), 'group': _s.serial})
+            except Exception as exc:  # noqa: BLE001
+                _log.debug('no widget tree of %s: %s', nodeid, exc)
+                _unanswered = 'dumpWindowHierarchy' if _timed_out(exc) else ''
+    if _unanswered:
+        _log.warning('evidence of %s is incomplete: the UiAutomator service gave no answer in %g s to %s',
+                     nodeid, EVIDENCE_TIMEOUT, _unanswered)
     _lookup = asserted_lookup(_s, failure)
     _evidence = recorder.current()
     if _lookup is not None and _evidence is not None:

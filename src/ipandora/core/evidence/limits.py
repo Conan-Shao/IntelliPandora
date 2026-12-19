@@ -54,6 +54,7 @@ def bounded(driver: Any, seconds: Optional[float] = None, budget: Optional[float
     _before = _config.timeout
     _deadline = time.monotonic() + budget
     _execute = _executor.execute
+    _own_execute = _has_own(_executor, 'execute')
 
     def _limited(command, params):
         _left = _deadline - time.monotonic()
@@ -76,6 +77,7 @@ def bounded(driver: Any, seconds: Optional[float] = None, budget: Optional[float
     # made for each request when the client does not keep it alive.
     _conn = getattr(_executor, '_conn', None)
     _request = getattr(_conn, 'request', None)
+    _own_request = _has_own(_conn, 'request')
     if callable(_request):
         _conn.request = lambda *args, **kwargs: _request(*args, **dict(kwargs, retries=False))
     _pool_args = getattr(_config, 'init_args_for_pool_manager', None)
@@ -88,9 +90,9 @@ def bounded(driver: Any, seconds: Optional[float] = None, budget: Optional[float
     try:
         yield _bound
     finally:
-        _restore(_executor, 'execute', _execute)
+        _restore(_executor, 'execute', _execute, _own_execute)
         if callable(_request):
-            _restore(_conn, 'request', _request)
+            _restore(_conn, 'request', _request, _own_request)
         if isinstance(_pool_args, dict):
             if _own_args:
                 del _pool_args['init_args_for_pool_manager']
@@ -104,9 +106,17 @@ def bounded(driver: Any, seconds: Optional[float] = None, budget: Optional[float
 _UNSET = object()
 
 
-def _restore(owner: Any, name: str, original: Any) -> None:
-    """Take away the per-instance replacement: the class's method shows again. Put the original back if it was one."""
-    if name in getattr(owner, '__dict__', {}) and not hasattr(type(owner), name):
+def _has_own(owner: Any, name: str) -> bool:
+    """Whether `name` is the instance's own attribute -- set on it, not its class's method."""
+    return name in getattr(owner, '__dict__', {})
+
+
+def _restore(owner: Any, name: str, original: Any, own: bool) -> None:
+    """
+    Take away the replacement: the instance's own attribute, when it had one -- a wrapper someone put on
+    it, kept as it was (CR82) -- else the class's method shows again.
+    """
+    if own:
         setattr(owner, name, original)
     else:
         delattr(owner, name)

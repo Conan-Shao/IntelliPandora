@@ -185,3 +185,97 @@ class TestEvidence:
             assert android._keep_webviews(_session, str(tmp_path / 'case'), _out) == [None]
         assert time.monotonic() - _started < 6 and _out == []
         assert 'evidence of webview is incomplete: chromedriver gave no answer in 1 s to getPageSource' in caplog.text
+
+
+class TestWhatCR82Found:
+    """docs/design/reviews/82-CR82.md: failed before its fix."""
+
+    def test_a_server_that_answers_with_a_timeout_error_is_still_asked(self, silent, quick):
+        # Selenium raises TimeoutException for an answer whose error is "timeout": the server answered,
+        # so the evidence goes on asking. That error is raised after the request, outside the limit.
+        _url, _handler = silent
+        _handler.answering = True
+        _driver = _remote(_url)
+        _answers = iter([({'status': 500, 'value': {'error': 'timeout', 'message': 'busy', 'stacktrace': ''}}),
+                         None])
+        _execute = _driver.command_executor.execute
+
+        def _execute_with(command, params):
+            _next = next(_answers, None)
+            return _next if _next is not None else _execute(command, params)
+        _driver.command_executor.execute = _execute_with
+        with limits.bounded(_driver) as _bound:
+            with pytest.raises(Exception, match='busy'):
+                _driver.page_source
+            _driver.title
+        assert not _bound.exhausted and _handler.asked == ['/session/s1/title']
+
+    def test_android_native_evidence_waits_its_limit_and_still_reads_the_log(self, tmp_path, monkeypatch, caplog):
+        pytest.importorskip('uiautomator2')
+        from uiautomator2 import base
+        from ipandora.core import android
+        from ipandora.core.assertion.visual import ARTIFACTS_VAR
+        monkeypatch.setenv(ARTIFACTS_VAR, str(tmp_path))
+        _seen = []
+
+        class _Device:
+            def screenshot(self, path):
+                _seen.append(('takeScreenshot', base.HTTP_TIMEOUT))
+                raise TimeoutError('timed out')          # what the socket raises when the service is silent
+
+            def dump_hierarchy(self):
+                _seen.append(('dumpWindowHierarchy', base.HTTP_TIMEOUT))
+                return '<hierarchy/>'
+
+            def shell(self, args, timeout=None):
+                _seen.append((args[0], timeout))
+                return '12-19 10:00:00.000  42  42 E AndroidRuntime: FATAL EXCEPTION: main' if args[0] == 'logcat' \
+                    else '42'
+        _before = base.HTTP_TIMEOUT
+        android._sessions[threading.get_ident()] = android.Session(device=_Device(), serial='S1', package='p')
+        try:
+            with caplog.at_level(logging.WARNING):
+                _out = android.keep_evidence('t::a')
+        finally:
+            android._sessions.pop(threading.get_ident(), None)
+        assert _seen[0] == ('takeScreenshot', limits.EVIDENCE_TIMEOUT)
+        assert 'dumpWindowHierarchy' not in [_s[0] for _s in _seen]      # the same silent service: not asked
+        assert ('logcat', 60) in _seen and [_o['kind'] for _o in _out] == ['device-log']
+        assert 'the UiAutomator service gave no answer in 30 s to takeScreenshot' in caplog.text
+        assert base.HTTP_TIMEOUT == _before
+
+    def test_uiautomator2_reads_its_limit_when_a_request_is_made(self):
+        # what the bound above relies on: a request made without http_timeout reads base.HTTP_TIMEOUT then
+        pytest.importorskip('uiautomator2')
+        from uiautomator2 import base
+        from ipandora.core import android
+
+        class _Server:
+            def jsonrpc_call(self, method, params, timeout):
+                return method, timeout
+        _rpc = base._BaseClient.jsonrpc.fget(_Server())
+        with android._u2_limited(7):
+            assert _rpc.takeScreenshot(1, 80) == ('takeScreenshot', 7)
+            assert _rpc.dumpWindowHierarchy(False, 50) == ('dumpWindowHierarchy', 7)
+        assert _rpc.takeScreenshot(1, 80) == ('takeScreenshot', base.HTTP_TIMEOUT) and base.HTTP_TIMEOUT > 7
+
+    def test_a_wrapper_the_driver_had_is_put_back(self, silent, quick):
+        # #283 put back only what the class had: a per-instance execute (a recorder, a proxy) was deleted
+        _url, _handler = silent
+        _handler.answering = True
+        _driver = _remote(_url)
+        _executor = _driver.command_executor
+        _seen = []
+        _inner = _executor.execute
+
+        def _recording(command, params):
+            _seen.append(command)
+            return _inner(command, params)
+        _executor.execute = _recording
+        _request = _executor._conn.request
+        _executor._conn.request = _request                   # an instance attribute too, now
+        with limits.bounded(_driver):
+            _driver.title
+        assert _executor.execute is _recording and _executor._conn.request is _request
+        _driver.title
+        assert _seen == ['getTitle', 'getTitle']
