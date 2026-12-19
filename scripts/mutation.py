@@ -36,6 +36,11 @@ suite noticed, just slowly. Mutants in code no test runs ("no tests") count as
 survived: nothing would notice them either. `skipped` and `suspicious` are left
 out of the denominator rather than guessed at.
 
+A suite does not score the functions LEFT_OUT names for a module -- code only a
+server the test starts reaches, whose tests are kept out of the suite. Their
+mutants are still made, and the run says how many it did not score; a
+single-module run scores them like any other.
+
 A survivor is not automatically a bug in the tests. Some mutations do not
 change behaviour at all (reordering an unordered set, a log string), and a
 survivor there means the mutation was equivalent, not that a case is missing.

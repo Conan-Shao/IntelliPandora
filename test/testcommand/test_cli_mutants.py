@@ -26,6 +26,17 @@ def case():
     recorder.end('test_cli_mutants::case')
 
 
+class _Clock:
+    """The time module, with perf_counter answered by `ticks`."""
+
+    def __init__(self, ticks):
+        self.perf_counter = ticks
+
+    def __getattr__(self, name):
+        import time
+        return getattr(time, name)
+
+
 class _Path(os.PathLike):
     """A path whose text is not its path, as os.DirEntry's is not."""
 
@@ -102,6 +113,11 @@ class TestRunning:
                      text=False, encoding='latin-1')
         assert _r.stdout == 'é'
 
+    def test_an_encoding_alone_still_replaces_what_it_cannot_decode(self, case):
+        _r = cli.run([sys.executable, '-c', 'import sys; sys.stdout.buffer.write(bytes([0xff]))'],
+                     text=False, encoding='utf-8')
+        assert _r.stdout == '\ufffd'
+
     def test_an_error_handler_alone_gives_text(self, case):
         _r = cli.run([sys.executable, '-c', 'import sys; sys.stdout.buffer.write(bytes([0xff]))'],
                      text=False, errors='backslashreplace')
@@ -114,8 +130,10 @@ class TestRunning:
         assert _raised.value.result.stdout == 'é'
 
     def test_how_long_it_took(self, case, monkeypatch):
-        _ticks = iter([100.0, 100.2345678, 100.2345678])
-        monkeypatch.setattr(cli.time, 'perf_counter', lambda: next(_ticks))
+        # core/cli.py's own clock, not the time module's: anything else in the process reading
+        # time.perf_counter meanwhile would take a tick or end them (CR83)
+        _ticks = iter([100.0, 100.2345678])
+        monkeypatch.setattr(cli, 'time', _Clock(lambda: next(_ticks)))
         assert cli.run([sys.executable, '-c', '']).ms == 234.6
 
     def test_a_traceparent_that_cannot_be_read(self, case, monkeypatch):
@@ -159,6 +177,9 @@ class TestTheHelp:
     def test_the_program(self, args, program):
         assert cli.program_of(NS(args=args)) == program
 
+    def test_the_program_of_what_is_not_a_result(self):
+        assert cli.program_of(object()) == 'tool'
+
     def test_the_lines_that_list_options(self):
         _help = ('Usage: t [--a]\n'
                  '       [--b]\n'
@@ -172,6 +193,7 @@ class TestTheHelp:
                  '\tmore [--h]\n')
         assert cli._option_lines(_help) == ['Usage: t [--a]', '       [--b]', '  --c   c', '  -e, --f  f',
                                             '  usage: again [--g]', '\tmore [--h]']
+        assert cli._option_lines('  see --docs\nusage: t\n') == ['usage: t']        # prose before the usage
 
     def test_the_surface(self):
         _help = ('usage: shop [-h] [--json] [--[no-]color] {list,show} ...\n'
@@ -191,7 +213,7 @@ class TestTheHelp:
                  '  cancel   Cancel\n'
                  '\n'
                  '  later    not under a heading\n')
-        _s = cli.surface(NS(args=['shop', '--help'], stdout=_help, stderr='Options:\n  --verbose\n'))
+        _s = cli.surface(NS(args=['shop', '--help'], stdout=_help, stderr='  --verbose  more\n'))
         assert (_s.kind, _s.name, _s.notes) == ('cli', 'shop', [])
         assert sorted(_s.items) == ['command cancel', 'command list', 'command p', 'command pay', 'command refund',
                                     'command show', 'option --color', 'option --json', 'option --no-color',

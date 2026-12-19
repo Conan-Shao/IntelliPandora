@@ -508,16 +508,21 @@ class TestSurfaceExactly:
 class TestRecordingExactly:
 
     def test_how_long_each_took(self, case, monkeypatch):
-        _ticks = iter([10.0, 10.1234567, 20.0, 20.5])
-        monkeypatch.setattr(mcptest.time, 'perf_counter', lambda: next(_ticks))
+        # core/mcptest.py's own clock, not the time module's: what else reads time.perf_counter is left alone (CR83)
+        _ticks = iter([10.0, 10.1234567, 20.0, 20.5123456, 30.0, 30.25])
+        import time as _time
+        monkeypatch.setattr(mcptest, 'time', NS(perf_counter=lambda: next(_ticks), monotonic=_time.monotonic))
         _r = mcptest.Recording(None)
         _r.log = lambda since: ('', 0) if since is None else ('wrote {}'.format(since), 5)
         _r._sent({'jsonrpc': '2.0', 'id': 1, 'method': 'tools/call', 'params': {'name': 'a'}})
         _r._received({'jsonrpc': '2.0', 'id': 1, 'error': {'code': 1, 'message': None, 'data': None}})
         _r._sent({'jsonrpc': '2.0', 'id': 2, 'method': 'tools/call', 'params': {'name': 'b'}})
         _r.unanswered('timeout', 'late')
-        assert [(_e['ms'], _e['stderr'], _e['error'], _e['response_body']) for _e in case.exchanges] == [
-            (123.5, 'wrote 0', '', None), (500.0, 'wrote 0', 'late', None)]
+        _r._sent({'jsonrpc': '2.0', 'id': 3, 'method': 'tools/call', 'params': {'name': 'c'}})
+        _r._received({'jsonrpc': '2.0', 'id': 3, 'result': {'content': []}})
+        assert [(_e['ms'], _e['stderr'], _e['error'], _e['response_body']) for _e in case.exchanges[:2]] == [
+            (123.5, 'wrote 0', '', None), (512.3, 'wrote 0', 'late', None)]
+        assert (case.exchanges[2]['ms'], case.exchanges[2]['reason']) == (250.0, 'OK')
 
     def test_an_answer_is_ours_only_if_it_is_not_a_request(self, case):
         # the server numbers its own requests: one may carry the id of a request of ours still waiting

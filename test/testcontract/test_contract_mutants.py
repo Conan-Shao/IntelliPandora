@@ -226,13 +226,15 @@ class TestItemsOfASurface:
             ch(B, 'tool a', '不再声明结果的 schema（结构化结果没有了）')]
 
     def test_a_result_schema_that_changed(self):
-        _old = {'tool a': {'output': {'type': 'object', 'properties': {'x': {'type': 'string'}}, 'required': ['x']}}}
-        _new = {'tool a': {'output': {'type': 'object', 'properties': {'x': {'type': ['string', 'null']},
-                                                                       'y': {'type': 'integer'}}}}}
+        _old = {'tool a': {'description': 'a', 'output': {'type': 'object', 'properties': {'x': {'type': 'string'}},
+                                                          'required': ['x']}}}
+        _new = {'tool a': {'description': 'b', 'output': {'type': 'object', 'properties': {
+            'x': {'type': ['string', 'null']}, 'y': {'type': 'integer'}}}}}
         assert contract.compare(_old, _new) == [
             ch(B, 'tool a 的结果 x', '类型从 string 变成 null/string'),
             ch(B, 'tool a 的结果 x', '不再一定会有'),
-            ch(C, 'tool a 的结果 y', '结果里新增了字段')]
+            ch(C, 'tool a 的结果 y', '结果里新增了字段'),
+            ch(D, 'tool a', '描述变了')]                     # what came before the result's changes is kept
 
     def test_a_prompts_arguments(self):
         _old = {'prompt p': {'arguments': {'a': {'required': True, 'description': 'x'}, 'b': {'description': 's'}}}}
