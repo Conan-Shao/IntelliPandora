@@ -19,6 +19,7 @@ import datetime
 import os
 import re
 import sys
+import types
 
 import pytest
 
@@ -500,16 +501,65 @@ def test_modules_of_a_suite_have_work_directories_of_their_own():
         assert len(_stems) == len(set(_stems)), _name
 
 
-@pytest.mark.parametrize('suite', ['eval', 'runner'])
+@pytest.mark.parametrize('suite', ['eval', 'runner', 'assertion', 'protocols'])
 def test_every_suite_runs_each_of_its_modules(tmp_path, monkeypatch, suite):
     import mutation
-    _ran = []
+    _ran, _without = [], []
     monkeypatch.setattr(mutation, 'work_copy', lambda work=None: str(tmp_path))
     monkeypatch.setattr(mutation, 'write_scoped_config', lambda module, tests, root=None: _ran.append((module, tests)))
     monkeypatch.setattr(mutation.subprocess, 'run', lambda *a, **k: None)
     monkeypatch.setattr(mutation, 'counts', lambda root=None: {'killed': 95, 'survived': 5, 'timeout': 0})
+    monkeypatch.setattr(mutation, 'counts_without', lambda root, left_out: _without.append(left_out) or {
+        'killed': 95, 'survived': 5, 'timeout': 0})
     assert mutation.main(['--suite', suite, '--min-score', '90']) == 0
     assert _ran == [(mutation.resolve(_m), _t) for _m, _t in mutation.SUITES[suite]]
+    assert _without == [mutation.LEFT_OUT[_m] for _m, _ in mutation.SUITES[suite] if _m in mutation.LEFT_OUT]
+
+
+def test_what_a_suite_leaves_out_is_named_by_the_function(tmp_path, monkeypatch, capsys):
+    # decision 34 §A3: what only a server the test starts reaches is generated, not scored -- by --suite alone
+    import mutation
+    assert mutation.function_of('ipandora.core.mcptest.x_connect') == 'connect'
+    assert mutation.function_of('ipandora.core.mcptest.x__plain') == '_plain'
+    assert mutation.function_of('ipandora.core.mcptest.xǁSessionǁ_call') == 'Session._call'
+    assert mutation.function_of('ipandora.core.cli.xǁCommandNotFoundErrorǁ__init__') == 'CommandNotFoundError.__init__'
+    assert mutation.left_out_of('_Tee.send', ('_Tee',)) and mutation.left_out_of('connect', ('connect',))
+    assert not mutation.left_out_of('_Teen', ('_Tee',)) and not mutation.left_out_of('Session.translated',
+                                                                                    ('Session._call',))
+    _listing = '\n'.join([
+        '    ipandora.core.mcptest.x_connect__mutmut_1: no tests',
+        '    ipandora.core.mcptest.xǁSessionǁ_call__mutmut_12: survived',
+        '    ipandora.core.mcptest.x_tool_ok__mutmut_3: killed',
+        '    ipandora.core.mcptest.x_tool_ok__mutmut_4: survived',
+        '    ipandora.core.mcptest.xǁRecordingǁ_sent__mutmut_2: no tests',
+        '    ipandora.core.mcptest.xǁRecordingǁ_sent__mutmut_3: timeout',
+        '    ipandora.core.mcptest.x_text__mutmut_1: not checked',
+        'some other line'])
+    monkeypatch.setattr(mutation.subprocess, 'run', lambda *a, **k: types.SimpleNamespace(stdout=_listing))
+    _counts = mutation.counts_without(str(tmp_path), ('connect', 'Session._call'))
+    assert {_k: _v for _k, _v in _counts.items() if _v} == {
+        'killed': 1, 'survived': 1, 'no_tests': 1, 'timeout': 1, 'total': 5, 'left_out': 2}
+    assert mutation.unjudged(_counts) == 1                   # the one not checked: an interrupted run says so
+    _ran = []
+    monkeypatch.setattr(mutation, 'run', lambda module, tests, as_json, work, left_out: _ran.append(
+        (module, left_out)) or (99.0, {}))
+    monkeypatch.setattr(mutation, 'WORK', str(tmp_path / 'work'))
+    assert mutation.main(['core/mcptest.py', '--tests', 'test/testmcptest']) == 0
+    assert mutation.main(['--suite', 'protocols']) == 0
+    assert _ran[0] == ('src/ipandora/core/mcptest.py', ())
+    assert ('src/ipandora/core/mcptest.py', mutation.LEFT_OUT['core/mcptest.py']) in _ran[1:]
+    assert ('src/ipandora/core/cli.py', ()) in _ran[1:]
+
+
+def test_what_is_left_out_exists():
+    # a function renamed would otherwise be scored again -- or, left out by a name that is gone, never noticed
+    import mutation
+    for _module, _functions in mutation.LEFT_OUT.items():
+        with open(os.path.join(mutation.REPO, mutation.resolve(_module)), encoding='utf-8') as fh:
+            _source = fh.read()
+        for _f in _functions:
+            assert re.search(r'^\s*(class|def|async def) {}\b'.format(re.escape(_f.split('.')[-1])), _source,
+                             re.MULTILINE), (_module, _f)
 
 
 def test_a_suite_runs_each_module_and_gates_each(tmp_path, monkeypatch, capsys):
@@ -546,7 +596,8 @@ def test_a_single_run_may_follow_a_suite(tmp_path, monkeypatch):
         (_repo / 'src' / 'ipandora' / _m).write_text('', encoding='utf-8')
     monkeypatch.setattr(mutation, 'REPO', str(_repo))
     monkeypatch.setattr(mutation, 'WORK', str(tmp_path / 'work'))
-    monkeypatch.setattr(mutation, 'run', lambda module, tests, as_json, work: mutation.work_copy(work) and (99.0, {}))
+    monkeypatch.setattr(mutation, 'run', lambda module, tests, as_json, work, left_out: mutation.work_copy(work) and (
+        99.0, {}))
     assert mutation.main(['--suite', 'eval']) == 0
     assert os.path.isfile(str(tmp_path / 'work' / 'stats' / mutation.MARKER))
     assert mutation.work_copy() == str(tmp_path / 'work')

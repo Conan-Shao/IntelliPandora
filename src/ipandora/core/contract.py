@@ -132,8 +132,11 @@ def inline_refs(schema: Any, root: Any = None, seen: tuple = ()) -> Any:
         for _part in _ref[2:].split('/'):
             _target = _target.get(_part) if isinstance(_target, dict) else None
         if isinstance(_target, dict):
+            # a root that is itself a reference -- how pydantic writes a model that contains itself --
+            # drops its definitions too: kept, any change inside them read "$defs changed" (decision 34 §A3)
             _merged = dict(_target)
-            _merged.update({_k: _v for _k, _v in schema.items() if _k != '$ref'})
+            _merged.update({_k: _v for _k, _v in schema.items()
+                            if _k != '$ref' and not (schema is root and _k in ('$defs', 'definitions'))})
             return inline_refs(_merged, root, seen + (_ref,))
     return {_k: inline_refs(_v, root, seen) for _k, _v in schema.items()
             if not (schema is root and _k in ('$defs', 'definitions'))}

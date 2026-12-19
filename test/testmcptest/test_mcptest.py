@@ -14,6 +14,7 @@ server (`ipandora mcp`) the way a user would test theirs.
 """
 import os
 import sys
+import tempfile
 import textwrap
 import time
 import traceback
@@ -167,11 +168,15 @@ class TestEvidence:
         from mcp import Client, StdioServerParameters
         from mcp.client.stdio import stdio_client
 
-        async def _main():
-            _transport = mcptest.Recording(stdio_client(StdioServerParameters(command=SHOP[0], args=SHOP[1:])), 'shop')
+        async def _main(errlog):
+            # the server's stderr to a file of its own: the SDK's default, sys.stderr, may be one the test
+            # runner has closed or replaced -- mutation testing's does
+            _transport = mcptest.Recording(stdio_client(StdioServerParameters(command=SHOP[0], args=SHOP[1:]),
+                                                        errlog=errlog), 'shop')
             async with Client(_transport) as _client:
                 return await _client.call_tool('add', {'a': 5, 'b': 5})
-        assert anyio.run(_main).structured_content == {'result': 10}
+        with tempfile.TemporaryFile('w+') as _errlog:
+            assert anyio.run(_main, _errlog).structured_content == {'result': 10}
         _call = next(_e for _e in case.exchanges if _e['url'] == 'tools/call add')
         assert _call['reason'] == 'OK' and _call['request_headers'] == {'server': 'shop'}
         # what the SDK sends by itself is there too: the handshake, and the tool list it reads to check a result

@@ -628,7 +628,9 @@ def _option_lines(text: str) -> List[str]:
 def program_of(result: Any) -> str:
     """The program a result ran: `git` for git, `pip` for `python -m pip`."""
     _args = getattr(result, 'args', None) or []
-    _args = _args.split() if isinstance(_args, str) else [str(_a) for _a in _args]
+    # each as the command line shows it: a path as its path, bytes decoded -- not str(b'git'), "b'git'"
+    _args = _text(_args).split() if isinstance(_args, (str, bytes)) else \
+        [_text(os.fspath(_a) if isinstance(_a, os.PathLike) else _a) for _a in _args]
     if not _args:
         return 'tool'
     _first = os.path.basename(_args[0])
