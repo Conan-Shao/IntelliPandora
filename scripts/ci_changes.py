@@ -14,7 +14,8 @@ A pull request now runs what its change can break:
 | android    | core/android.py, core/perf.py, test/testandroid/                     |
 | chaos_mesh | core/chaosmesh.py, core/faults.py, the kind setup, its acceptance    |
 | netem      | core/netem.py, core/faults.py, its acceptance                        |
-| kafka      | core/kafka.py, core/netem.py, test/testkafka/                        |
+| kafka      | core/kafka.py, core/netem.py, redaction, test/testkafka/, the scan   |
+|            | of published outputs (it plants credentials in Kafka messages too)   |
 
 Every output is also true when the change touches what all of them run on:
 the CI workflow, this script, the lock files, the package's build files. A
@@ -45,7 +46,8 @@ JOBS = {
     'chaos_mesh': ('src/ipandora/core/chaosmesh.py', 'src/ipandora/core/faults.py', 'test/testfaults/kind/*',
                    'test/testfaults/test_chaosmesh_on_kind.py'),
     'netem': ('src/ipandora/core/netem.py', 'src/ipandora/core/faults.py', 'test/testfaults/test_netem_on_docker.py'),
-    'kafka': ('src/ipandora/core/kafka.py', 'src/ipandora/core/netem.py', 'test/testkafka/*'),
+    'kafka': ('src/ipandora/core/kafka.py', 'src/ipandora/core/netem.py', 'test/testkafka/*',
+              'src/ipandora/core/report/redact.py', 'test/testsecurity/test_published_outputs.py'),
 }
 
 

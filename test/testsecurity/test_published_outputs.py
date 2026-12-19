@@ -28,6 +28,7 @@ import os
 import subprocess
 import sys
 import textwrap
+import time
 
 import pytest
 
@@ -262,6 +263,88 @@ PAGE_PLANTED = {
 }
 
 
+KAFKA_CASE = '''
+    import json
+    import os
+
+    from ipandora.core import kafka
+    from ipandora.core.assertion import assert_all
+
+    with open(__file__.replace('tests/test_kafka.py', 'secrets.json'), encoding='utf-8') as _f:
+        S = json.load(_f)
+    QUIET = {{'log_level': 0}}
+
+
+    def test_kafka():
+        # a message out and back: its key, headers and value recorded both ways, then shown again by a
+        # wait that no message satisfies
+        brokers = os.environ['SHOP_KAFKA']
+        topic = 'paid-' + kafka.group_id('leaks')
+        paid = kafka.consumer({{'bootstrap.servers': brokers, **QUIET}}, topics=[topic])
+        orders = kafka.producer({{'bootstrap.servers': brokers, **QUIET}})
+        orders.produce(topic, key='secret=' + S['kafkakey'], headers={{'authorization': 'Bearer ' + S['kafkahdr']}},
+                       value=json.dumps({{'id': 'A1', 'password': S['kafkaval'], 'card': S['card']}}))
+        assert orders.flush(30) == 0
+        assert_all(kafka.received(paid, lambda m: b'REFUNDED' in m.value(), within=20, name='退款事件'))
+'''
+
+# the Kafka channel: what a message carried, both ways (decision 33 §A3 left it for a broker); needs Docker
+KAFKA_SECRETS = {'kafkakey': 'PLANTkafkakey', 'kafkahdr': 'PLANTkafkahdr', 'kafkaval': 'PLANTkafkaval'}
+KAFKA_PLANTED = {
+    'PLANTkafkakey': 'secret=PLANTkafkakey as a message key',
+    'PLANTkafkahdr': 'authorization: Bearer PLANTkafkahdr in a message header',
+    'PLANTkafkaval': '"password": "PLANTkafkaval" in a message value, sent and received',  # pragma: allowlist secret
+}
+KAFKA_NAME = 'ipandora-kafka-leaks'
+
+
+def kafka_broker():
+    """
+    A broker of its own for the Kafka channel, '127.0.0.1:<port>', or None when it is not asked for.
+
+    Its own container and port, not test_kafka_on_docker.py's: that one pauses its broker, and on
+    xdist workers both can run at once. Asked for as that one is: IPANDORA_KAFKA_DOCKER=1 locally,
+    IPANDORA_REQUIRE_KAFKA in CI, where no broker is a failure.
+    """
+    _required = bool(os.environ.get('IPANDORA_REQUIRE_KAFKA'))
+    if not (_required or os.environ.get('IPANDORA_KAFKA_DOCKER')):
+        return None
+    import socket
+    with socket.socket() as _s:
+        _s.bind(('127.0.0.1', 0))
+        _port = _s.getsockname()[1]
+    _env = {'KAFKA_NODE_ID': '1', 'KAFKA_PROCESS_ROLES': 'broker,controller',
+            'KAFKA_LISTENERS': 'PLAINTEXT://:9092,CONTROLLER://:9093',
+            'KAFKA_ADVERTISED_LISTENERS': 'PLAINTEXT://127.0.0.1:{}'.format(_port),
+            'KAFKA_CONTROLLER_LISTENER_NAMES': 'CONTROLLER',
+            'KAFKA_LISTENER_SECURITY_PROTOCOL_MAP': 'CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT',
+            'KAFKA_CONTROLLER_QUORUM_VOTERS': '1@localhost:9093', 'KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR': '1',
+            'KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR': '1', 'KAFKA_TRANSACTION_STATE_LOG_MIN_ISR': '1',
+            'KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS': '0'}
+    from test.testkafka.test_kafka_on_docker import IMAGE       # the admitted image, pinned in one place
+    subprocess.run(['docker', 'rm', '-f', KAFKA_NAME], capture_output=True)
+    _args = ['docker', 'run', '-d', '--name', KAFKA_NAME, '-p', '127.0.0.1:{}:9092'.format(_port)]
+    for _k, _v in _env.items():
+        _args += ['-e', '{}={}'.format(_k, _v)]
+    try:
+        subprocess.run(_args + [IMAGE], capture_output=True, text=True, check=True)
+    except (OSError, subprocess.CalledProcessError) as exc:
+        if _required:
+            pytest.fail('IPANDORA_REQUIRE_KAFKA is set and Docker cannot start a broker: {}'.format(exc))
+        return None
+    from ipandora.core import kafka
+    _brokers = '127.0.0.1:{}'.format(_port)
+    _deadline = time.monotonic() + 90
+    while True:
+        try:
+            kafka.producer({'bootstrap.servers': _brokers, 'log_level': 0}).list_topics(timeout=2)
+            return _brokers
+        except kafka.KafkaException:
+            if time.monotonic() > _deadline:
+                pytest.fail('the broker for the Kafka channel does not answer')
+            time.sleep(1)
+
+
 def has_browser() -> bool:
     try:
         from playwright.sync_api import sync_playwright
@@ -364,9 +447,15 @@ def published(tmp_path_factory):
     if _web:
         with open(os.path.join(_project, 'tests', 'test_page.py'), 'w', encoding='utf-8') as _f:
             _f.write(textwrap.dedent(PAGE_CASE).format())
+    _kafka = kafka_broker()
+    if _kafka:
+        with open(os.path.join(_project, 'tests', 'test_kafka.py'), 'w', encoding='utf-8') as _f:
+            _f.write(textwrap.dedent(KAFKA_CASE).format())
     with open(os.path.join(_project, 'secrets.json'), 'w', encoding='utf-8') as _f:
-        json.dump(dict(SECRETS, **PAGE_SECRETS), _f)
+        json.dump(dict(SECRETS, **PAGE_SECRETS, **KAFKA_SECRETS), _f)
     _env = environment(_work)
+    if _kafka:
+        _env['SHOP_KAFKA'] = _kafka
     _baseline = os.path.join(_project, 'conf', 'judgements.json')
 
     # one process at a time, accepting the judgements as the baseline; then on four workers
@@ -375,7 +464,7 @@ def published(tmp_path_factory):
     ipandora(_env, _project, _out, 'workers', 'run', 'tests', '-w', '4', '-d', os.path.join(_out, 'workers'),
              '--no-archive', '--junit-xml', os.path.join(_out, 'workers-junit.xml'), '--no-ai')
     # two shards, merged
-    for _shard, _select in (('a', 'test_http or test_command or test_mcp or test_grpc'),
+    for _shard, _select in (('a', 'test_http or test_command or test_mcp or test_grpc or test_kafka'),
                             ('b', 'test_log_and_output or test_error or test_skip or test_claim or test_page')):
         ipandora(_env, _project, _out, 'shard-' + _shard, 'run', _select, '-d', os.path.join(_out, 'shard-' + _shard),
                  '--no-archive', '--no-store', '--no-ai')
@@ -397,7 +486,9 @@ def published(tmp_path_factory):
     _copy_tree(os.path.join(_work, 'history'), os.path.join(_out, 'history'))
     # what a case left beside the report -- a page's snapshot -- is uploaded with it in CI
     _copy_tree(os.path.join(_work, 'artifacts'), os.path.join(_out, 'artifacts'))
-    return _out, os.path.join(_work, 'store'), _web
+    if _kafka:
+        subprocess.run(['docker', 'rm', '-f', KAFKA_NAME], capture_output=True)
+    return _out, os.path.join(_work, 'store'), _web, bool(_kafka)
 
 
 @pytest.fixture(scope='module')
@@ -456,7 +547,7 @@ def leaks(directory: str, markers):
 
 
 def test_nothing_planted_is_published(published):
-    _out, _, _web = published
+    _out, _, _web, _kafka = published
     _files = [_p for _p in glob.glob(os.path.join(_out, '**', '*'), recursive=True) if os.path.isfile(_p)]
     # every way of running wrote what it should: the scan below has something to scan
     for _expected in ('history/index.html', 'history/index.json', 'workers/report.html', 'workers/report.json',
@@ -464,7 +555,7 @@ def test_nothing_planted_is_published(published):
                       'merged-junit.xml', 'judgements.json', 'mcp-tools.out', 'mcp-built/report.html',
                       'serial.out', 'workers.out', 'merge.out', 'shard-a/report.json', 'shard-b/report.json'):
         assert os.path.join(_out, _expected) in _files, _expected
-    _planted = dict(PLANTED, **(PAGE_PLANTED if _web else {}))
+    _planted = dict(PLANTED, **(PAGE_PLANTED if _web else {}), **(KAFKA_PLANTED if _kafka else {}))
     assert {_k: _planted[_k] for _k in leaks(_out, _planted)} == {}, leaks(_out, _planted)
 
 
@@ -482,10 +573,11 @@ NOT_KEPT = {
 def test_every_planted_value_went_through(published):
     # planted values that reached nothing would prove nothing: the store, kept as it was, has each one
     # that is evidence, and the rest show masked where they are published
-    _out, _store, _web = published
-    _kept = leaks(_store, PLANTED)
-    _missing = sorted(set(PLANTED) - set(_kept) - set(NOT_KEPT))
-    assert _missing == [], [PLANTED[_m] for _m in _missing]
+    _out, _store, _web, _kafka = published
+    _planted = dict(PLANTED, **(KAFKA_PLANTED if _kafka else {}))
+    _kept = leaks(_store, _planted)
+    _missing = sorted(set(_planted) - set(_kept) - set(NOT_KEPT))
+    assert _missing == [], [_planted[_m] for _m in _missing]
     for _marker, (_file, _shown) in NOT_KEPT.items():
         with open(os.path.join(_out, _file), encoding='utf-8') as _f:
             assert _shown in _f.read(), (_marker, _file)
@@ -502,12 +594,13 @@ def test_every_planted_value_went_through(published):
 
 
 def test_the_cases_ran_as_planted(published):
-    _out, _, _web = published
+    _out, _, _web, _kafka = published
     with open(os.path.join(_out, 'workers', 'report.json'), encoding='utf-8') as _f:
         _cases = {_c['nodeid'].split('::')[-1]: _c['status'] for _c in json.load(_f)['cases']}
     assert _cases == {'test_http': 'FAIL', 'test_command': 'FAIL', 'test_mcp': 'FAIL', 'test_grpc': 'FAIL',
                       'test_log_and_output': 'FAIL', 'test_error': 'FAIL', 'test_skip': 'SKIPPED',
-                      'test_claim': 'PASS', **({'test_page[chromium]': 'FAIL'} if _web else {})}, _cases
+                      'test_claim': 'PASS', **({'test_page[chromium]': 'FAIL'} if _web else {}),
+                      **({'test_kafka': 'FAIL'} if _kafka else {})}, _cases
 
 
 def test_nothing_planted_is_published_by_an_evaluation(evaluated):
