@@ -305,7 +305,7 @@ class BrowserWorld:
         if not _may_open(_to, self.start):
             return {'ok': False, 'error': 'goto opens http(s) pages only: {}'.format(_to[:200])}
         self.page.goto(_to)
-        return {'ok': True, 'url': _path(self.page.url), 'title': self.page.title()}
+        return {'ok': True, 'url': _path(self.page.url), 'title': self._ask('() => document.title')}
 
     def _target(self, selector: str):
         """
@@ -459,7 +459,7 @@ class BrowserWorld:
         """(element, the frame it is in -- None for the page itself); (None, None) when nothing matches."""
         from playwright.sync_api import Error as PlaywrightError
         _el = self.page.locator(selector).first
-        if _el.count():
+        if self._count(_el):
             return _el, None
         for _frame in self.page.frames[1:]:
             # a frame can go while it is looked into: the page navigated, the frame was removed
@@ -467,11 +467,32 @@ class BrowserWorld:
                 if _frame.is_detached():
                     continue
                 _el = _frame.locator(selector).first
-                if _el.count():
+                if self._count(_el):
                     return _el, _frame
             except PlaywrightError:
                 continue
         return None, None
+
+    # Only calls with a time limit (decision 34 §A2): page.title(), page.evaluate() and locator.count() have
+    # none, and a page whose script never ends -- or with a dialog left open -- answers nothing, so the tool
+    # call, the grader's read and the run with them waited for ever. set_default_timeout() does not reach them.
+
+    def _no_answer(self):
+        from playwright.sync_api import TimeoutError as PlaywrightTimeout
+        return PlaywrightTimeout('Timeout {:g}ms exceeded: the page did not answer -- a script that never ends, '
+                                 'or a dialog left open'.format(self._timeout))
+
+    def _ask(self, expression: str) -> Any:
+        """What the expression gives in the page, given up at the timeout (page.evaluate() has no limit)."""
+        return self.page.locator(':root').evaluate(expression, timeout=self._timeout)
+
+    def _count(self, locator) -> int:
+        """locator.count(), given up at the timeout: a Playwright TimeoutError, as every other call's."""
+        from ipandora.core import web
+        try:
+            return web.count(locator, timeout=self._timeout)
+        except TimeoutError as exc:
+            raise self._no_answer() from exc
 
     def _record(self, request) -> None:
         if any(fnmatch.fnmatch(request.url, _p) for _p in self._patterns):
@@ -481,7 +502,7 @@ class BrowserWorld:
         if selector == ':url':
             return _path(self.page.url)
         if selector == ':title':
-            return self.page.title()
+            return self._ask('() => document.title')
         _el = self._find(selector)
         if _el is None:
             return None
@@ -496,7 +517,7 @@ class BrowserWorld:
             _out['cookies'] = {_n: _n in _jar for _n in self._cookies}
             _out['cookies'].update({_n: _jar.get(_n) for _n in self._values})
         if self._storage:
-            _all = self.page.evaluate('() => Object.fromEntries(Object.entries(window.localStorage))')
+            _all = self._ask('() => Object.fromEntries(Object.entries(window.localStorage))')
             _out['storage'] = {_k: _all.get(_k) for _k in self._storage}
         if self._patterns:
             _out['requests'] = [dict(_r) for _r in self._requests]

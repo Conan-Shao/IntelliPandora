@@ -523,31 +523,42 @@ def asserted_web_lookup(session: Session, failure: str) -> Optional[Dict[str, An
 
 def _keep_webviews(session: Session, base: str, out: List[Dict[str, Any]]) -> List[Optional[str]]:
     """Each attached WebView's HTML and console, as artifacts; the HTML of each, None where it could not be read."""
+    from ipandora.core.evidence.limits import bounded
     from ipandora.core.report.redact import redact_text
     from ipandora.core.webpage import console_text
     _pages: List[Optional[str]] = []
     for _i, _view in enumerate(session.web):
         _group = 'webview-{}'.format(_i + 1) if len(session.web) > 1 else 'webview'
-        _page = None
-        try:
-            _page = _view.page_source or ''
-            with open('{}-{}.html'.format(base, _group), 'w', encoding='utf-8') as _f:
-                _f.write(_page)
-            out.append({'kind': 'webview', 'path': os.path.abspath('{}-{}.html'.format(base, _group)), 'group': _group})
-        except Exception as exc:  # noqa: BLE001 -- evidence must never break the run
-            _log.debug('no page of %s: %s', _group, exc)
-            _page = None
-        _pages.append(_page)
-        try:
-            _console = redact_text(console_text(_view.get_log('browser') or []))
-            if _console:
-                with open('{}-{}.console.log'.format(base, _group), 'w', encoding='utf-8') as _f:
-                    _f.write(_console + '\n')
-                out.append({'kind': 'console-log', 'path': os.path.abspath('{}-{}.console.log'.format(base, _group)),
-                            'group': _group, 'text': _console})
-        except Exception as exc:  # noqa: BLE001
-            _log.debug('no console of %s: %s', _group, exc)
+        # chromedriver's client waits without a limit: a WebView that stopped answering held the run in the
+        # failure hook for ever (decision 34 §A2)
+        with bounded(_view) as _bound:
+            _pages.append(_keep_webview(_view, _group, base, out, redact_text, console_text))
+        if _bound.exhausted:
+            _log.warning('evidence of %s is incomplete: chromedriver gave %s', _group, _bound.reason)
     return _pages
+
+
+def _keep_webview(view, group: str, base: str, out: List[Dict[str, Any]], redact_text, console_text) -> Optional[str]:
+    """One WebView's HTML and console, as artifacts; its HTML, None where it could not be read."""
+    _page = None
+    try:
+        _page = view.page_source or ''
+        with open('{}-{}.html'.format(base, group), 'w', encoding='utf-8') as _f:
+            _f.write(_page)
+        out.append({'kind': 'webview', 'path': os.path.abspath('{}-{}.html'.format(base, group)), 'group': group})
+    except Exception as exc:  # noqa: BLE001 -- evidence must never break the run
+        _log.debug('no page of %s: %s', group, exc)
+        _page = None
+    try:
+        _console = redact_text(console_text(view.get_log('browser') or []))
+        if _console:
+            with open('{}-{}.console.log'.format(base, group), 'w', encoding='utf-8') as _f:
+                _f.write(_console + '\n')
+            out.append({'kind': 'console-log', 'path': os.path.abspath('{}-{}.console.log'.format(base, group)),
+                        'group': group, 'text': _console})
+    except Exception as exc:  # noqa: BLE001
+        _log.debug('no console of %s: %s', group, exc)
+    return _page
 
 
 # -- patching uiautomator2 for the run ---------------------------------------------------------------
