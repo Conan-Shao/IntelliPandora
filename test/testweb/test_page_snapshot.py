@@ -201,6 +201,23 @@ class TestWhatIsKept:
         assert '- heading "Checkout" [level=1]' in _shots[0]['text']
         assert '- textbox "Card": ' + MASK in _shots[0]['text'] and '4111' not in _shots[0]['text']
 
+    def test_a_page_filled_in_place_with_a_dialog_open_does_not_hang_the_case(self, tmp_path, monkeypatch):
+        # CR80: whether the page was empty was asked with page.evaluate(), which waits for ever on a page
+        # a dialog is blocking: the failure hook never returned
+        monkeypatch.setattr(web, 'SNAPSHOT_TIMEOUT', 700)
+        _started = time.monotonic()
+        [_case] = go(tmp_path, '''
+            def test_blank_with_dialog(page):
+                page.set_content('<h1>Checkout</h1>')
+                page.on('dialog', lambda dialog: None)          # left open
+                page.evaluate('setTimeout(() => alert(1), 0)')
+                page.wait_for_timeout(300)
+                assert False
+        ''').cases
+        assert _case.outcome == 'failed' and time.monotonic() - _started < 30
+        _text = snapshots(_case)[0]['text']
+        assert _text.startswith('# about:blank\n(no snapshot: ') and 'JavaScript 对话框' in _text, _text
+
     def test_a_failure_in_a_fixture_with_the_page_open(self, site, tmp_path):
         site('login.html', '<h1>Sign in</h1><div role="alert">Too many attempts</div>')
         [_case] = go(tmp_path, '''
@@ -315,6 +332,12 @@ class TestTheParts:
 
             def is_closed(self):
                 return self._closed
+
+            def locator(self, selector):
+                class _Html:
+                    def evaluate(self, expression, timeout=None):
+                        return False                    # an empty body
+                return _Html()
 
         class _Context:
             __module__ = 'playwright.sync_api._generated'

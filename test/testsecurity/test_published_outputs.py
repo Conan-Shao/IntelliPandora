@@ -341,6 +341,7 @@ def kafka_broker():
             return _brokers
         except kafka.KafkaException:
             if time.monotonic() > _deadline:
+                subprocess.run(['docker', 'rm', '-f', KAFKA_NAME], capture_output=True)
                 pytest.fail('the broker for the Kafka channel does not answer')
             time.sleep(1)
 
@@ -429,7 +430,7 @@ def python(env, cwd, out, name, code):
 
 
 @pytest.fixture(scope='module')
-def published(tmp_path_factory):
+def published(tmp_path_factory, request):
     """(the directory of everything published, the run store) after every way of running the project."""
     _work = str(tmp_path_factory.mktemp('planted'))
     _project = os.path.join(_work, 'project')
@@ -448,6 +449,9 @@ def published(tmp_path_factory):
         with open(os.path.join(_project, 'tests', 'test_page.py'), 'w', encoding='utf-8') as _f:
             _f.write(textwrap.dedent(PAGE_CASE).format())
     _kafka = kafka_broker()
+    # removed however the runs below end: a failed one left the broker running (CR80)
+    request.addfinalizer(lambda: subprocess.run(['docker', 'rm', '-f', KAFKA_NAME], capture_output=True)
+                         if _kafka else None)
     if _kafka:
         with open(os.path.join(_project, 'tests', 'test_kafka.py'), 'w', encoding='utf-8') as _f:
             _f.write(textwrap.dedent(KAFKA_CASE).format())
@@ -486,8 +490,6 @@ def published(tmp_path_factory):
     _copy_tree(os.path.join(_work, 'history'), os.path.join(_out, 'history'))
     # what a case left beside the report -- a page's snapshot -- is uploaded with it in CI
     _copy_tree(os.path.join(_work, 'artifacts'), os.path.join(_out, 'artifacts'))
-    if _kafka:
-        subprocess.run(['docker', 'rm', '-f', KAFKA_NAME], capture_output=True)
     return _out, os.path.join(_work, 'store'), _web, bool(_kafka)
 
 

@@ -373,9 +373,12 @@ def _blank(page) -> bool:
     if page.url != 'about:blank':
         return False
     try:
-        return not page.evaluate('() => !!document.body && document.body.innerHTML.trim().length > 0')
-    except Exception:  # noqa: BLE001 -- a page that cannot be asked is taken for an empty one, as before
-        return True
+        # asked with a time limit, as everything else is asked of a page here: page.evaluate() waits
+        # for ever on a page a dialog is blocking, and the failure hook hung (CR80)
+        return not page.locator('html').evaluate(
+            '() => !!document.body && document.body.innerHTML.trim().length > 0', timeout=SNAPSHOT_TIMEOUT)
+    except Exception:  # noqa: BLE001 -- not answered: kept, and its snapshot says why it could not be read
+        return False
 
 
 def pages_of(funcargs) -> list:
