@@ -11,12 +11,12 @@ pip install 'intellipandora[ios]'
 这一组只装 Python 客户端（Appium-Python-Client）。用例通过它连一台 **Mac 上运行的 Appium 服务**，服务和驱动按 Appium 的文档在那台 Mac 上安装：
 
 ```shell
-npm install -g appium@4.0.0
-appium driver install xcuitest@13.5.0
+npm install -g appium@4.0.1
+appium driver install xcuitest@13.8.6
 appium --address 127.0.0.1 --port 4723
 ```
 
-这两个版本是本框架准入、在 CI 里验证过的（见[组件登记](../security/components.md)"iOS 验收作业专用"）。Appium 4 要求 Node 22.22.2 以上的 22.x 或 24.15.0 以上的 24.x；它的默认日志级别是 info，排查问题时启动加 `--log-level debug`。Mac 上要有 Xcode：XCUITest 驱动第一次建会话时用 xcodebuild 编译 WebDriverAgent，装到模拟器或设备上运行，界面操作都经过它。
+这两个版本是本框架准入的（见[组件登记](../security/components.md)"iOS 验收作业专用"）：appium 4.0.0 带的 ws 有高危漏洞，用 4.0.1；驱动 13.8.6 修了它打包的 minimatch 的漏洞。CI 关闭期间升级，13.8.6 还没在 CI 的 iOS 验收作业里跑过，之前在那里验证过的是 13.5.0。Appium 4 要求 Node 22.22.2 以上的 22.x 或 24.15.0 以上的 24.x；它的默认日志级别是 info，排查问题时启动加 `--log-level debug`。Mac 上要有 Xcode：XCUITest 驱动第一次建会话时用 xcodebuild 编译 WebDriverAgent，装到模拟器或设备上运行，界面操作都经过它。
 
 - **模拟器**：不需要苹果开发者账号。`xcrun simctl list devices` 看可用的模拟器和 UDID。
 - **真机**：WebDriverAgent 要签名，需要开发者账号和描述文件；设备上要打开的设置、签名、iOS 18 起的隧道，以及哪些证据在真机上取不到，见 [在真机上跑](devices.md#ios-真机)。
