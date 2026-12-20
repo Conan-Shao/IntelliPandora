@@ -381,6 +381,11 @@ jobs:
       - name: Every job runs where it may
         run: python scripts/check_runners.py
 
+      # Ways of writing a test that fail only beside another run on the machine:
+      # killing by a fixed name, a free port closed and taken for one nobody listens on
+      - name: Tests are written to share the machine
+        run: python scripts/check_test_patterns.py
+
       # This used to be a second, weaker grep written inline here, over src/
       # alone, while the real check (scripts/check_secrets.py) ran only in
       # pre-commit -- which is opt-in per machine, so in practice nothing
