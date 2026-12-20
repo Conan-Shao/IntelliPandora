@@ -88,6 +88,7 @@ python scripts/check_components.py             # 依赖与登记表一致
 python scripts/check_runners.py                # 每个 CI 作业只在允许的机器上跑
 python scripts/check_docs.py                   # 文档链接有效，参考文档与代码一致
 python scripts/check_packaging.py              # 必需的数据文件进了 wheel
+python scripts/check_test_patterns.py          # 测试里没有按固定名字杀进程、没有关掉再用的空闲端口
 python scripts/mutation.py core/report/junit.py --tests test/testreport/test_junit.py   # 变异测试
 python scripts/mutation.py --suite eval --min-score 90   # 改了 core/eval 的判分和统计：七个模块，约一个半小时
 python scripts/mutation.py --suite runner --min-score 90 # 改了判定清单、运行结果、比较、合并、脱敏、失败归因：六个模块，约两个多小时
@@ -102,6 +103,8 @@ python scripts/flakes.py                       # 找偶发失败：打乱顺序�
   - 不要按所有副本都一样的命令行去杀进程（`pkill -f`）：会杀掉同一台机器上另一份运行的进程。给自己启动的进程带一个这次运行独有的标记，按标记杀。
   - 要一个"没人在听"的端口时，不要找一个空闲端口再关掉：关掉以后它可能马上分给别的进程。用 `test/ports.py` 的 `closed_port()`，端口一直占着、不监听，连上去必然被拒绝。
   - 不要用一次计时来决定工作量：负载下那一次可能只分到一部分 CPU。取几次的中位数，判定两边都留出几倍的余量。
+
+  前两条由 `scripts/check_test_patterns.py` 检查（CI 的门禁作业里也跑）：`pkill -f`、`killall` 后面跟着字面量或模块级的字符串常量，或者绑定到 0 号端口的套接字没有 `listen()` 就关掉了，都会被拦下。端口确实要交给测试启动的服务自己去绑的，在那一行或上一行写 `# test-pattern ok: 理由`，没有理由的标注不算。第三条从代码上认不出来，只能写测试时照着避开。
 - **私有禁止名单**：`scripts/check_secrets.py` 另外会拦下一份名单里的值（前雇主的内网域名、账号名、内网地址这类），整行任何位置出现、不分大小写都算，`pragma: allowlist secret` 也豁免不了，报错只写第几条、不写值。名单不进仓库：公司域名的哈希猜一下公司名就能确认，所以连哈希也不能放。CI 从仓库密钥 `SECRET_BLOCKLIST` 读（每行一个值），本地放在 `~/.config/ipandora/secret-blocklist`，或用环境变量 `IPANDORA_SECRET_BLOCKLIST_FILE` 指定文件。没有名单时只做原有的检查，脚本会提示一行，CI 会发警告。CI 还用同一份名单检查 PR 的标题、描述和每个提交的信息（`check_secrets.py --blocklist-only -` 从标准输入读）；本地提交前可以自查：`git log --format=%B origin/main..HEAD | python scripts/check_secrets.py --blocklist-only -`。
 - 需要真实服务的验收测试（Kafka、netem、Chaos Mesh、Android 模拟器）在 CI 的独立作业里跑；本地没有对应环境时会跳过，不算失败。
 - **本地按 CI 的 `test` 作业跑**：有 Docker 和 Java 21 时，先按 `ci.yml` 里的哈希下载并校验 elle-cli，再把三个"缺了就算失败"的开关都打开，跳过的就只剩本来由别的作业跑的：

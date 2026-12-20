@@ -311,6 +311,7 @@ def kafka_broker():
         return None
     import socket
     with socket.socket() as _s:
+        # test-pattern ok: handed to Docker to publish the broker on; it advertises the address before it starts
         _s.bind(('127.0.0.1', 0))
         _port = _s.getsockname()[1]
     _env = {'KAFKA_NODE_ID': '1', 'KAFKA_PROCESS_ROLES': 'broker,controller',

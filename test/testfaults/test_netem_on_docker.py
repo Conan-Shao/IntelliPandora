@@ -38,6 +38,7 @@ def _docker(*args):
 @pytest.fixture(scope='module')
 def url():
     with socket.socket() as _s:
+        # test-pattern ok: handed to Docker, which publishes the target's server on it
         _s.bind(('127.0.0.1', 0))
         _port = _s.getsockname()[1]
     subprocess.run(['docker', 'rm', '-f', NAME], capture_output=True)

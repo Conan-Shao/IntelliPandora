@@ -252,6 +252,7 @@ class TestTriage:
 def _free_port() -> int:
     import socket
     with socket.socket() as _s:
+        # test-pattern ok: handed to the Toxiproxy the fixture starts: its API and its proxy listen on these
         _s.bind(('127.0.0.1', 0))
         return _s.getsockname()[1]
 

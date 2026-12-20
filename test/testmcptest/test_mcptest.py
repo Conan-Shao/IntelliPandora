@@ -506,6 +506,7 @@ class TestThisFrameworksOwnServer:
 def free_port() -> int:
     import socket
     with socket.socket() as _s:
+        # test-pattern ok: handed to the HTTP server the fixture starts, which binds it itself and listens on it
         _s.bind(('127.0.0.1', 0))
         return _s.getsockname()[1]
 

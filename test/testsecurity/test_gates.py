@@ -1080,3 +1080,133 @@ def test_no_lock_is_resolved_for_a_python_the_package_does_not_support():
     import update_locks
     _setup = open(os.path.join(REPO, 'setup.py'), encoding='utf-8').read()
     assert "python_requires='>={}'".format(update_locks.PYTHON_FLOOR) in _setup
+
+
+# -- ways of writing a test that fail beside another run (scripts/check_test_patterns.py, decision 34 §A4) --
+
+# What A4 of decision 33 took out of test/ (#269), as it was: each failed only with a second run on the machine.
+BEFORE_269 = {
+    'kill_by_a_fixed_name': '''
+import subprocess
+
+def test_late(shop):
+    subprocess.run(['pkill', '-f', 'bytes..108, 97, 116, 101'], check=False)
+''',
+    'a_closed_port_as_one_nobody_listens_on': '''
+import socket
+
+def closed_port() -> str:
+    with socket.socket() as _s:
+        _s.bind(('127.0.0.1', 0))
+        return '127.0.0.1:{}'.format(_s.getsockname()[1])
+''',
+    'the_same_inside_a_test': '''
+import socket
+
+def test_unreachable():
+    with socket.socket() as _sock:
+        _sock.bind(('127.0.0.1', 0))
+        _target = '127.0.0.1:{}'.format(_sock.getsockname()[1])
+    rpc.channel(_target).unary_unary('/shop.Pay/Charge')(b'', timeout=5)
+''',
+}
+
+
+def _patterns(tmp_path, source, name='test_x.py'):
+    import check_test_patterns as ctp
+    _file = tmp_path / name
+    _file.write_text(source, encoding='utf-8')
+    return [(_l, _w, _r) for _l, _w, _r in ctp.findings_in(_file)]
+
+
+@pytest.mark.parametrize('name', sorted(BEFORE_269))
+def test_what_decision_33_took_out_fails_the_check(tmp_path, capsys, name):
+    import check_test_patterns as ctp
+    _file = tmp_path / 'test_{}.py'.format(name)
+    _file.write_text(BEFORE_269[name], encoding='utf-8')
+    assert ctp.main([str(_file)]) == 1
+    assert 'test_{}.py:'.format(name) in capsys.readouterr().err
+
+
+def test_test_is_clean_or_says_why():
+    import check_test_patterns as ctp
+    assert ctp.main([os.path.join(REPO, 'test')]) == 0
+
+
+def test_what_is_a_fixed_name(tmp_path):
+    # test-pattern ok: a test of the check itself -- the commands are text it reads, never run
+    _found = _patterns(tmp_path, '''
+import subprocess, uuid
+HOG = 'while :; do :; done'
+MINE = '-9'
+
+def test_a():
+    _mark = 'late-' + uuid.uuid4().hex
+    subprocess.run(['pkill', '-f', _mark])                      # this run's own: fine
+    subprocess.run(['/usr/bin/pkill', '-f', HOG])               # a module constant: every run's
+    subprocess.run(('killall', 'python'))
+    subprocess.run('pkill -f "sleep 60"', shell=True)
+    subprocess.run(['sh', '-c', 'true; killall -9 httpd'])
+    subprocess.run(['pkill', MINE, _mark])                      # an option, then this run's own
+    assert 'pkill -f qemu' in calls                             # a script read, not run
+    names = ('docker', 'pkill')
+''')
+    assert [(_l, _w) for _l, _w, _ in _found] == [
+        (9, 'pkill by a fixed name'), (10, 'killall by a fixed name'),
+        (11, 'a shell command that kills by a fixed name'), (12, 'a shell command that kills by a fixed name')]
+
+
+def test_what_is_a_port_closed_again(tmp_path):
+    _found = _patterns(tmp_path, '''
+import socket
+from socket import socket as sock
+_HELD = []
+
+def held():
+    _s = socket.socket()
+    _s.bind(('127.0.0.1', 0))
+    _HELD.append(_s)                                            # stays bound: nobody else is given it
+    return _s.getsockname()[1]
+
+def listening():
+    with socket.socket() as _s:
+        _s.bind(('127.0.0.1', 0))
+        _s.listen(1)
+        return serve(_s)
+
+def closed():
+    _s = sock()
+    _s.bind(('', 0))
+    _port = _s.getsockname()[1]
+    _s.close()
+    return _port
+
+def a_given_port():
+    with socket.socket() as _s:
+        _s.bind(('127.0.0.1', 8080))
+''')
+    assert [(_l, _w) for _l, _w, _ in _found] == [(20, 'a free port closed again with close()')]
+
+
+def test_a_reason_on_the_line_or_above_and_only_with_words(tmp_path, capsys):
+    import check_test_patterns as ctp
+    # test-pattern ok: a test of the check itself -- the commands are text it reads, never run
+    _source = '''
+import socket, subprocess
+
+def a():
+    with socket.socket() as _s:
+        # test-pattern ok: handed to the server the fixture starts, which binds it itself
+        _s.bind(('127.0.0.1', 0))
+        return _s.getsockname()[1]
+
+def b():
+    subprocess.run(['pkill', '-f', 'mine'])  # test-pattern ok: the emulator is this job's alone
+'''
+    assert [_r for _, _, _r in _patterns(tmp_path, _source)] == [
+        'handed to the server the fixture starts, which binds it itself', "the emulator is this job's alone"]
+    assert ctp.main([str(tmp_path / 'test_x.py')]) == 0
+    assert '带理由：' in capsys.readouterr().out
+    _patterns(tmp_path, _source.replace("the emulator is this job's alone", 'ok'))
+    assert ctp.main([str(tmp_path / 'test_x.py')]) == 1
+    assert '后面要写明理由' in capsys.readouterr().err
