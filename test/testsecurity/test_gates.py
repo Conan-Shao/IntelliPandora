@@ -1210,3 +1210,58 @@ def b():
     _patterns(tmp_path, _source.replace("the emulator is this job's alone", 'ok'))
     assert ctp.main([str(tmp_path / 'test_x.py')]) == 1
     assert '后面要写明理由' in capsys.readouterr().err
+
+
+class TestWhatCR84Found:
+    """docs/design/reviews/84-CR84.md: each failed on #287's check."""
+
+    def test_a_fixed_name_however_it_is_written(self, tmp_path):
+        _found = _patterns(tmp_path, '''
+import subprocess, uuid
+
+def test_a():
+    _name = 'my-server'
+    subprocess.run(['pkill', '-f', _name])
+    subprocess.run(f'pkill -f my-server', shell=True)
+
+def test_b():
+    _name = 'my-server'
+    _name = _name + uuid.uuid4().hex                            # rebound: not a constant any more
+    subprocess.run(['pkill', '-f', _name])
+    for _each in ('a', 'b'):
+        subprocess.run(['pkill', '-f', _each])                  # a loop's: let through
+    subprocess.run(f'pkill -f {_name}', shell=True)
+''')
+        assert [(_l, _w) for _l, _w, _ in _found] == [
+            (6, 'pkill by a fixed name'), (7, 'a shell command that kills by a fixed name')]
+
+    def test_a_port_held_while_it_is_used_is_not_one_closed_again(self, tmp_path):
+        _found = _patterns(tmp_path, '''
+import contextlib, socket, pytest
+
+@pytest.fixture
+def held_until_the_end():
+    _s = socket.socket()
+    _s.bind(('127.0.0.1', 0))
+    yield _s.getsockname()[1]
+    _s.close()
+
+def test_used_inside_the_block():
+    with socket.socket() as _s:
+        _s.bind(('127.0.0.1', 0))
+        expect_refused(_s.getsockname()[1])
+
+def closing():
+    with contextlib.closing(socket.socket()) as _s:
+        _s.bind(('127.0.0.1', 0))
+        return _s.getsockname()[1]
+
+def ipv6():
+    with socket.socket(socket.AF_INET6) as _s:
+        _s.bind(('::1', 0, 0, 0))
+        _port = _s.getsockname()[1]
+    return _port
+''')
+        assert [(_l, _w) for _l, _w, _ in _found] == [
+            (18, 'a free port closed again at the end of the with block'),
+            (23, 'a free port closed again at the end of the with block')]
