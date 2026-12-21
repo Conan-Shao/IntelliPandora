@@ -5,7 +5,8 @@
 
 What the framework does on Firefox and WebKit (decision 34 §A5): the page
 snapshot, the accessibility scan and the Web performance measurements, on
-each browser Playwright has installed here. The other Web tests run on
+each browser Playwright has installed here (a suite run on them through
+run() is in test_browsers_run.py). The other Web tests run on
 Chromium, which is what CI installs; this file says where the other two
 differ, and fails if that changes.
 
@@ -33,6 +34,8 @@ CHECKOUT = '''<!doctype html><html><head><meta charset="utf-8"><title>Checkout</
 <form id="pay"><input type="text" id="card"><input type="password" id="pw" value="s3cret-value"><button id="go"></button>
 </form></main></body></html>'''
 
+CSS = 'body { margin: 1em }\n' * 50
+
 SHOP = '''<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Shop</title>
 <link rel="stylesheet" href="s.css"></head><body><h1>Shop</h1><p>Three items</p>
 <button id="add" onclick="const t = performance.now(); while (performance.now() - t < 120) {}; this.textContent = 'Added'">
@@ -42,7 +45,7 @@ Add</button></body></html>'''
 @pytest.fixture(scope='module')
 def site(tmp_path_factory):
     _root = tmp_path_factory.mktemp('browsers')
-    for _name, _text in (('checkout.html', CHECKOUT), ('shop.html', SHOP), ('s.css', 'body { margin: 1em }\n' * 50)):
+    for _name, _text in (('checkout.html', CHECKOUT), ('shop.html', SHOP), ('s.css', CSS)):
         (_root / _name).write_text(_text, encoding='utf-8')
 
     class _Quiet(SimpleHTTPRequestHandler):
@@ -56,6 +59,11 @@ def site(tmp_path_factory):
     _server.server_close()
 
 
+def required():
+    """The browsers IPANDORA_REQUIRE_BROWSERS names: `firefox,webkit`, `firefox, webkit` or `firefox webkit`."""
+    return set(os.environ.get('IPANDORA_REQUIRE_BROWSERS', '').replace(',', ' ').lower().split())
+
+
 @pytest.fixture(scope='module', params=BROWSERS)
 def other_browser(request):
     from playwright.sync_api import sync_playwright
@@ -67,7 +75,7 @@ def other_browser(request):
         _p.stop()
         _why = 'no {} for the locked Playwright: python -m playwright install --with-deps {} ({})'.format(
             _name, _name, str(exc).splitlines()[0][:120])
-        if _name in os.environ.get('IPANDORA_REQUIRE_BROWSERS', '').split(','):
+        if _name in required():
             pytest.fail(_why)
         pytest.skip(_why)
     yield _b
@@ -132,4 +140,14 @@ def test_what_only_chromium_can_do_is_refused_by_name(site, tab, other_browser):
         perf.page_load(tab, site + '/shop.html', runs=2)
     with pytest.raises(ValueError, match='throttle=.*only Chromium has -- {} cannot be throttled'.format(_name)):
         perf.page_load(tab, site + '/shop.html', runs=2, cache='warm', throttle=perf.Throttle(cpu=4))
+
+
+
+def test_the_transfer_size_of_a_warm_load(site, tab, other_browser):
+    """Firefox counts a file the server revalidated (304) as a whole download; WebKit, as Chromium, does not."""
+    _transfer = perf.page_load(tab, site + '/shop.html', runs=2, cache='warm').series['transfer'].median * 1024
+    if other_browser.browser_type.name == 'firefox':
+        assert _transfer > len(CSS), _transfer          # the stylesheet, counted whole
+    else:
+        assert _transfer < len(CSS), _transfer          # the 304s' headers only
 
