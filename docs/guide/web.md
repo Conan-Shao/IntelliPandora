@@ -64,6 +64,8 @@ web:
 **需要知道的：**
 
 - 浏览器是运行时下载的，默认来自微软的 CDN。内网环境用 `PLAYWRIGHT_DOWNLOAD_HOST` 指向镜像，或者用 `--browser-channel chrome` 改用系统安装的 Chrome。
+- 用 Firefox 或 WebKit 时，装浏览器要带上系统库：`python -m playwright install --with-deps firefox webkit`。WebKit 在 Linux 上缺系统库时启动不了，报 "Host system is missing dependencies"，并列出要装的包。
+- 页面快照、失败归因、无障碍检查在 Firefox 和 WebKit 上和 Chromium 一样（2026-12-21 本地验证，框架自己的 CI 只装 Chromium）；Web 性能的差别见[浏览器之间的差别](web-performance.md#浏览器之间的差别)。
 - WebKit 不等于真正的 Safari。必须在 iPhone 的 Safari 上验证的场景，见 [iOS 自动化](ios.md) 的“Safari 里的网站”；桌面 Safari 请用 Selenium + safaridriver，判定层（`that()`、判定清单、报告）照样能用。
 - Python 版 Playwright 没有截图比对（`expect(page).to_have_screenshot()` 只在 Node.js 版里有），用框架的 `matches_golden()`，见[图像判定](visual.md)。
 - 同步 API 不能在 asyncio 里用，会直接报错 "It looks like you are using Playwright Sync API inside the asyncio loop"。async 用例请用异步 API。

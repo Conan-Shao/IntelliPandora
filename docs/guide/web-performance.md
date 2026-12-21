@@ -115,13 +115,16 @@ def test_open_cart(page):
 
 | 指标 | Chromium | Firefox | WebKit |
 |---|---|---|---|
-| TTFB、FCP、LCP、load、传输量 | 有 | 有 | 未验证 |
-| CLS、TBT、交互的阻塞时间 | 有 | **没有**（不提供 layout-shift、longtask 条目） | 未验证 |
-| INP | 有 | 有 | 未验证 |
+| TTFB、FCP、LCP、load | 有 | 有 | 有 |
+| 传输量 | 有 | 有，但见下 | 有 |
+| CLS、TBT、交互的阻塞时间 | 有 | **没有**（不提供 layout-shift、longtask 条目） | **没有**（同上） |
+| INP | 有 | 有 | 有 |
 | `cache='cold'` | 有 | 没有 | 没有 |
 | `throttle=` | 有 | 没有 | 没有 |
 
-浏览器没有的指标是缺口，判定写明原因，不是 0 也不是通过。框架自己的 CI 只验证 Chromium。
+浏览器没有的指标是缺口，判定写明原因，不是 0 也不是通过。框架自己的 CI 只验证 Chromium；Firefox、WebKit 这一列是 2026-12-21 在本地用 Playwright 自带的 Firefox 159、WebKit 27.2 跑出来的（`test/testweb/test_browsers.py`）。
+
+**Firefox 的传输量**：缓存里的文件过期、浏览器去服务器确认、服务器回 304 时，Firefox 报的传输量是整个文件，Chromium 和 WebKit 报的是几百字节的响应头。所以在 Firefox 上用 `cache='warm'`，传输量看起来和没有缓存一样，量不出缓存省了多少。这是 Firefox 自己报的数，页面上分不出是不是缓存命中。基准按浏览器分开存，不会拿 Firefox 的数和 Chromium 的比。
 
 ## 基准
 
