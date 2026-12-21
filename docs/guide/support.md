@@ -48,7 +48,7 @@
 | 被测对象 | 状态 | 验证 | 说明 |
 |---|---|---|---|
 | Web：Chromium | 已验证 | `ci.yml:test` `test/testweb/test_web.py` | Playwright。见 [Web 自动化](web.md) |
-| Web：Firefox、WebKit | 未验证 | — | CI 只装了 Chromium。本地跑过（2026-12-21，Playwright 的 Firefox 159、WebKit 27.2）：`test/testweb` 和 `test/testa11y` 换成这两个浏览器全部通过，只有 Web 性能那部分按设计不同，见下；`test/testweb/test_browsers.py` 装了哪个就在哪个上跑 |
+| Web：Firefox、WebKit | 未验证 | — | CI 只装了 Chromium。本地跑过（2026-12-21，Playwright 的 Firefox 159、WebKit 27.2）：`test/testweb` 和 `test/testa11y` 换成这两个浏览器全部通过，只有 Web 性能那部分按设计不同，见下；`test/testweb/test_browsers.py`、`test_browsers_run.py` 装了哪个就在哪个上跑 |
 | 无障碍检查（axe-core）：Firefox、WebKit | 未验证 | — | 本地跑过（2026-12-21）：结果和 Chromium 一致。CI 只装了 Chromium |
 | 无障碍检查（axe-core）：Chromium | 已验证 | `ci.yml:test` `test/testa11y/test_a11y.py` `test/testa11y/test_a11y_run.py` | 本地起的站点，故障是构造的，页面带 CSP；同源和跨源的 iframe 都查。见 [无障碍检查](accessibility.md) |
 | Android 原生界面 | 已验证 | `ci.yml:android` `test/testandroid/test_on_emulator.py` | CI 的模拟器（Android 14），被测对象是系统的设置 App。见 [Android 自动化](android.md) |

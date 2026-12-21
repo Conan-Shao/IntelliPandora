@@ -114,7 +114,7 @@ python scripts/flakes.py                       # 找偶发失败：打乱顺序�
     ELLE_CLI_JAR=<elle-cli-0.1.11-standalone.jar 的路径> pytest test/ -n logical
   ```
 
-  Kafka 用 `IPANDORA_KAFKA_DOCKER=1`，直接连 Toxiproxy 的那一条用 `TOXIPROXY_URL`。netem 要内核有 netem 的队列规则；Chaos Mesh 的 kind 集群要 cgroup v2、helm 和 kubectl。
+  Firefox、WebKit 上的那几条（`test/testweb/test_browsers.py`、`test_browsers_run.py`）没装就跳过：`python -m playwright install --with-deps firefox webkit` 装上，再设 `IPANDORA_REQUIRE_BROWSERS=firefox,webkit`，缺了就算失败。Kafka 用 `IPANDORA_KAFKA_DOCKER=1`，直接连 Toxiproxy 的那一条用 `TOXIPROXY_URL`。netem 要内核有 netem 的队列规则；Chaos Mesh 的 kind 集群要 cgroup v2、helm 和 kubectl。
 - **CI 按改动挑作业**（`scripts/ci_changes.py`，CI 的 `changes` 作业）：PR 上，验收作业只在改到对应代码时跑（例如 Android 只看 `core/android.py`、`core/perf.py` 和 `test/testandroid/`），Python 3.11 那遍全量测试不跑，只改文档（`docs/`、`*.md`、`llms.txt`）时只跑文档检查和 `test/testdocs`。改了 CI 工作流、这个脚本、锁文件或打包文件，所有作业都跑。合入 main 后、以及在 Actions 页面手动运行 CI（Run workflow）时，全部作业都跑：发布只看 main 上的那次。私有仓库的 Actions 分钟有限，2026-11 不到半个月就用完了一个月的额度。iOS 验收是另一个工作流，只在改到 iOS 时跑，或手动触发。
 - `test/integration/` 访问公开网站，默认跳过；设置 `IPANDORA_INTEGRATION=1` 才运行：`IPANDORA_INTEGRATION=1 pytest test/integration -v`。
 - CI 上的全部作业都要通过，包括删掉 `src/ipandora/ai` 之后的那一遍（`test-without-ai`）。
