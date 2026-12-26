@@ -845,6 +845,39 @@ def test_a_python_security_cutoff_moves_one_package_only_and_only_later(monkeypa
     assert update_locks.python_security_flags('2026-11-27T00:00:00Z') == []
 
 
+def test_an_upgrade_that_did_not_happen_is_said(monkeypatch, tmp_path):
+    """`--upgrade-package boto3` left it where it was and reported success (CR87)."""
+    import update_locks
+    monkeypatch.setattr(update_locks, 'REQ', str(tmp_path))
+    monkeypatch.setattr(update_locks, 'LOCKS', {'ci.txt': None, 'ci-noai.txt': None})
+    (tmp_path / 'ci.txt').write_text('boto3==1.43.117 \\\n    --hash=x\nsoupsieve==2.10 ; python_version < "3.12"\n'
+                                     'soupsieve==4.0 ; python_version >= "3.12"\nTyping_Inspection==0.4.4 \\\n'
+                                     '# via boto3-stubs==9\nboto3-stubs==9\n', encoding='utf-8')
+    (tmp_path / 'ci-noai.txt').write_text('typing-inspection==0.4.4 \\\n', encoding='utf-8')
+    assert update_locks.pinned('soupsieve') == {'ci.txt': ['2.10', '4.0']}
+    _before = {_n: update_locks.pinned(_n) for _n in ('boto3', 'typing-inspection', 'nope')}
+    assert _before['boto3'] == {'ci.txt': ['1.43.117']}
+    (tmp_path / 'ci-noai.txt').write_text('typing-inspection==0.4.5 \\\n', encoding='utf-8')
+    _lines = update_locks.what_moved(_before)
+    assert _lines[0].startswith('boto3: NOT upgraded, still 1.43.117')
+    assert _lines[1:] == ['typing-inspection: 0.4.4 -> 0.4.5 (ci-noai.txt)', 'nope: in no lock']
+
+
+def test_nothing_uses_what_the_pillow_exception_says_nothing_uses():
+    """docs/security/exceptions.md, CVE-2026-137940: only ImageMath. Goes with the exception (CR87)."""
+    with open(os.path.join(REPO, 'docs', 'security', 'exceptions.md'), encoding='utf-8') as _f:
+        if 'CVE-2026-137940' not in _f.read():
+            pytest.fail('the exception is gone: remove this test')
+    _uses = []
+    for _dir, _, _files in os.walk(os.path.join(REPO, 'src')):
+        for _name in _files:
+            if _name.endswith('.py'):
+                with open(os.path.join(_dir, _name), encoding='utf-8') as _f:
+                    if 'ImageMath' in _f.read():
+                        _uses.append(os.path.join(_dir, _name))
+    assert not _uses
+
+
 def test_lock_upgrades_go_through_the_cooldown_in_every_lock():
     # uv keeps what a lock already pins: without these flags nothing is ever upgraded, and
     # dependabot -- the only other way -- edits ci.txt alone, against other packages' bounds
