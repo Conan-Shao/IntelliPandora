@@ -1290,9 +1290,9 @@ jsonpatch==1.36 \
     --hash=sha256:7e110cb3c5a1c8768f7170bf8fb9887c4aa575fba74c95239e868b494bd9a522 \
     --hash=sha256:aa3ffbc15816644ffcc6b13712dacbc99f6f6dde302abc66983f9831d35630a5
     # via inspect-ai
-jsonpath-ng==1.12.0 \
-    --hash=sha256:3a00d5ec335559d63f683b7b5295fef2a8afe61717f2fef8128c418790124579 \
-    --hash=sha256:6fc33404ab2a9b77895e9acde23f80998c61567c8e9c182301e73a78f158e585
+jsonpath-ng==1.17.0 \
+    --hash=sha256:5a44c1d0a02d3f83228256a4a87fcab017f843bf3e0c091a5bb0054fa89431db \
+    --hash=sha256:779a24f77c1dce34ed24027afc24f27438e34b931ef40f85b768ea071ced24e9
     # via inspect-ai
 jsonpointer==3.4 \
     --hash=sha256:136e2e3273fd82a1502274f56ec172f331b6a1703d86a1824d503af4d9a96142 \
