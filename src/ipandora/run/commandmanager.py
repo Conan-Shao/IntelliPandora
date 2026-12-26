@@ -2,6 +2,7 @@
 # @Author: SHAO
 # @File  : commandmanager.py
 # @Time  : 2024-04-17
+import sys
 from argparse import ArgumentParser
 from ipandora.version import get_latest_version
 from ipandora.run.cmd import Cmd
@@ -10,9 +11,9 @@ version = get_latest_version()
 
 
 class CommandManager(object):
-    ap = ArgumentParser()
 
     def __init__(self):
+        self.ap = ArgumentParser()      # one each: a second manager in the process added every option twice
         self.cmd = Cmd()
         self.init_parser()
         self.args = None
@@ -49,20 +50,25 @@ class CommandManager(object):
 
     def execute(self):
         self.args.logger = self
-        # handle
         if self.args.subcommand is None:
-            self.warn('command [ipandora] need a subcommand,'
-                      ' please read the help info.')
-        else:
-            _handle = self.cmd.cmd_map.get(self.args.subcommand, None)
-            if not _handle:
-                self.warn(
-                    'sub-command [{}] is invalid'.format(self.args.subcommand))
-
-            _handle.handle(options=self.args)
+            print(self.ap.format_help(), file=sys.stderr)
+            self.fail('ipandora needs a sub-command, see the list above')
+        try:
+            self.cmd.cmd_map[self.args.subcommand].handle(options=self.args)
+        except OSError as exc:
+            # a path that cannot be read or written: a message, not a traceback. An OSError
+            # that names no file (a lost connection, a closed pipe) is not that: it is raised.
+            if exc.filename is None or self.args.verbosity:
+                raise
+            self.fail('{} (ipandora -v {} ... shows the traceback)'.format(exc, self.args.subcommand))
 
     @classmethod
-    def warn(cls, msg, sub_command=None):
-        print(Log.red_info(msg))
-        print(cls.ap.format_help())
-        exit(0)
+    def warn(cls, msg):
+        """Say it and go on. On stderr: `ipandora mcp` speaks its protocol on stdout."""
+        print(Log.red_info(msg), file=sys.stderr)
+
+    @classmethod
+    def fail(cls, msg):
+        """Say why the command cannot do what was asked, and exit 2: never 0, which says it did."""
+        print('  ERROR  {}'.format(msg), file=sys.stderr)
+        sys.exit(2)

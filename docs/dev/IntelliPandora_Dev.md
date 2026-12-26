@@ -105,12 +105,14 @@ python scripts/flakes.py                       # 找偶发失败：打乱顺序�
   - 不要用一次计时来决定工作量：负载下那一次可能只分到一部分 CPU。取几次的中位数，判定两边都留出几倍的余量。
 
   前两条由 `scripts/check_test_patterns.py` 检查（CI 的门禁作业里也跑）：`pkill -f`、`killall` 后面跟着字面量或模块级的字符串常量，或者绑定到 0 号端口的套接字没有 `listen()` 就关掉了，都会被拦下。端口确实要交给测试启动的服务自己去绑的，在那一行或上一行写 `# test-pattern ok: 理由`，没有理由的标注不算。第三条从代码上认不出来，只能写测试时照着避开。
+- **使用者装到的是什么**：`test/testinstall/` 构建 wheel，按它自己声明的依赖建全新的虚拟环境，核心依赖一个，每个可选组各一个。包从跑测试的环境里链接进去，所以不联网；同时核对版本在 `setup.py` 声明的范围里。加可选组、或者让某个模块依赖可选的包时，改 `test_install.py` 里的 `EXTRAS` 和 `NEEDS`。
+- **退出码**：命令没做成就不能返回 0（约定见 [接入 CI](../guide/ci.md#退出码)）。加子命令或读写文件的参数时，在 `test/testcli/test_exit_codes.py` 的表里加上它的出错用法。
 - **私有禁止名单**：`scripts/check_secrets.py` 另外会拦下一份名单里的值（前雇主的内网域名、账号名、内网地址这类），整行任何位置出现、不分大小写都算，`pragma: allowlist secret` 也豁免不了，报错只写第几条、不写值。名单不进仓库：公司域名的哈希猜一下公司名就能确认，所以连哈希也不能放。CI 从仓库密钥 `SECRET_BLOCKLIST` 读（每行一个值），本地放在 `~/.config/ipandora/secret-blocklist`，或用环境变量 `IPANDORA_SECRET_BLOCKLIST_FILE` 指定文件。没有名单时只做原有的检查，脚本会提示一行，CI 会发警告。CI 还用同一份名单检查 PR 的标题、描述和每个提交的信息（`check_secrets.py --blocklist-only -` 从标准输入读）；本地提交前可以自查：`git log --format=%B origin/main..HEAD | python scripts/check_secrets.py --blocklist-only -`。
 - 需要真实服务的验收测试（Kafka、netem、Chaos Mesh、Android 模拟器）在 CI 的独立作业里跑；本地没有对应环境时会跳过，不算失败。
-- **本地按 CI 的 `test` 作业跑**：有 Docker 和 Java 21 时，先按 `ci.yml` 里的哈希下载并校验 elle-cli，再把三个"缺了就算失败"的开关都打开，跳过的就只剩本来由别的作业跑的：
+- **本地按 CI 的 `test` 作业跑**：有 Docker 和 Java 21 时，先按 `ci.yml` 里的哈希下载并校验 elle-cli，再把四个"缺了就算失败"的开关都打开，跳过的就只剩本来由别的作业跑的：
 
   ```shell
-  IPANDORA_REQUIRE_BROWSER=1 IPANDORA_REQUIRE_CHECKER=1 IPANDORA_REQUIRE_DOCKER=1 \
+  IPANDORA_REQUIRE_BROWSER=1 IPANDORA_REQUIRE_CHECKER=1 IPANDORA_REQUIRE_DOCKER=1 IPANDORA_REQUIRE_INSTALL=1 \
     ELLE_CLI_JAR=<elle-cli-0.1.11-standalone.jar 的路径> pytest test/ -n logical
   ```
 

@@ -146,7 +146,7 @@ jobs:
           CODE: ${{ needs.changes.outputs.code }}
         run: |
           if [ "$CODE" = true ]; then
-            IPANDORA_REQUIRE_BROWSER=1 IPANDORA_REQUIRE_CHECKER=1 IPANDORA_REQUIRE_DOCKER=1 pytest test/ -v -n logical
+            IPANDORA_REQUIRE_BROWSER=1 IPANDORA_REQUIRE_CHECKER=1 IPANDORA_REQUIRE_DOCKER=1 IPANDORA_REQUIRE_INSTALL=1 pytest test/ -v -n logical
           else
             pytest test/testdocs -v -n logical
           fi
