@@ -18,6 +18,27 @@ updates:
     cooldown:
       default-days: 14
     open-pull-requests-limit: 5
+    # Packages whose version another package decides, so that a PR for them alone
+    # cannot be installed: aiobotocore allows a few patch versions of botocore
+    # (and boto3 follows it), httpx2 pins httpcore2. They took two of the five
+    # places every week. They move with `scripts/update_locks.py --upgrade`; an
+    # advisory in one of them still fails the daily scan.
+    ignore:
+      - dependency-name: boto3
+        update-types:
+          - version-update:semver-major
+          - version-update:semver-minor
+          - version-update:semver-patch
+      - dependency-name: botocore
+        update-types:
+          - version-update:semver-major
+          - version-update:semver-minor
+          - version-update:semver-patch
+      - dependency-name: httpcore2
+        update-types:
+          - version-update:semver-major
+          - version-update:semver-minor
+          - version-update:semver-patch
 
   - package-ecosystem: github-actions
     directory: /

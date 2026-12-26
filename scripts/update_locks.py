@@ -170,6 +170,41 @@ def command(uv: str, inputs, extras, output, until: str, upgrade: bool = False, 
     return _cmd
 
 
+def pinned(name: str) -> dict:
+    """{lock: [versions]} of one Python package, over the locks that have it (one per Python or platform branch)."""
+    _found = {}
+    for _output in LOCKS:
+        with open(os.path.join(REQ, _output), encoding='utf-8') as _f:
+            _versions = re.findall(r'^{}(?:\[[^\]]*\])?==([^\s;]+)'.format(_canonical(name).replace('-', '[-_.]')),
+                                   _f.read(), re.M | re.I)
+        if _versions:
+            _found[_output] = sorted(set(_versions))
+    return _found
+
+
+def _canonical(name: str) -> str:
+    return re.sub(r'[-_.]+', '-', name).lower()
+
+
+def what_moved(before: dict) -> list:
+    """
+    A line per package asked for with --upgrade-package. uv resolves without a word when the newest
+    version the others allow is the one already there: boto3 was asked for, and stayed (CR87).
+    """
+    _lines = []
+    for _name, _old in before.items():
+        _new = pinned(_name)
+        if not _new:
+            _lines.append('{}: in no lock'.format(_name))
+        elif _new == _old:
+            _lines.append('{}: NOT upgraded, still {} -- nothing newer is old enough, or another package holds it '
+                          'back'.format(_name, ', '.join(sorted({_v for _vs in _new.values() for _v in _vs}))))
+        else:
+            _lines += ['{}: {} -> {} ({})'.format(_name, ', '.join(_old.get(_lock, ['none'])), ', '.join(_vs), _lock)
+                       for _lock, _vs in _new.items() if _vs != _old.get(_lock)]
+    return _lines
+
+
 def main(argv) -> int:
     _args = argparse.ArgumentParser(description=__doc__.splitlines()[1])
     _args.add_argument('--cutoff', default=None,
@@ -188,6 +223,7 @@ def main(argv) -> int:
                           help='take the newest version of this package the cooldown allows (repeatable)')
     _opts = _args.parse_args(argv)
     _until = normalised_cutoff(_opts.cutoff) if _opts.cutoff else cutoff()
+    _before = {_name: pinned(_name) for _name in _opts.upgrade_package}
     for _output, (_inputs, _extras) in LOCKS.items():
         if _opts.only and _output not in _opts.only:
             continue
@@ -201,6 +237,8 @@ def main(argv) -> int:
         print('$ (cd {})'.format(_project), ' '.join(_cmd))
         subprocess.run(_cmd, cwd=os.path.join(REPO, _project), check=True)
     print('locks resolved with nothing newer than', _until)
+    for _line in what_moved(_before):
+        print(' ', _line)
     return 0
 
 
