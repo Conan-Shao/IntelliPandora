@@ -88,33 +88,13 @@ NPM_PROJECTS = ('bench/android', 'bench/ios')
 # A later cutoff for one npm project, taken for a security fix newer than the
 # cooldown (docs/design/decisions/15: taken, and written down). Used only while
 # it is later than the default; once the default passes it, it does nothing.
-NPM_SECURITY_CUTOFF = {
-    # appium 4.0.0 pins ws 8.22.0 exactly, which has GHSA-37g9-w4hg-h9qr (high,
-    # 2026-12-01: memory exhaustion by unanswered pings); appium 4.0.1
-    # (2026-11-23) takes ws 8.23.0, the fix. What this lets in younger than 14
-    # days is listed in docs/security/components.md. (bench/android had
-    # 2026-10-29 before, for appium 3.9.0; passed and removed 2026-12-01.)
-    'bench/android': '2026-11-24T00:00:00Z',
-    'bench/ios': '2026-11-24T00:00:00Z',
-}
+NPM_SECURITY_CUTOFF = {}
 
 # The same for one Python package, in every lock that has it: uv's
 # --exclude-newer-package moves the cutoff for that package alone, so nothing
 # else younger than the cooldown comes in with it. Used only while later than
 # the default cutoff.
-PYTHON_SECURITY_CUTOFF = {
-    # semver < 3.1.3 has GHSA-3qgw-g8j9-rcg4 / CVE-2026-140095 (high,
-    # 2026-11-30: super-quadratic ReDoS in bump_build); 3.1.3 (2026-11-26)
-    # fixes it, and the cutoff stops before 3.2.0 (a minor release that came out
-    # five hours later): the exception takes the fix, nothing more. Only the
-    # `inspect` extra brings semver in, through inspect-ai.
-    'semver': '2026-11-26T12:00:00Z',
-    # filelock 4.2.4 had 30 advisories published 2026-12-04 (two holders of one lock, files
-    # overwritten through a swapped directory, ...); 29 are fixed in 4.3.0 (2026-11-22 02:15 UTC),
-    # the last in 4.2.12. The cutoff stops before 4.3.1. Only requirements/tools.txt has it, through
-    # cachecontrol (pip-audit's HTTP cache): a development tool, not shipped.
-    'filelock': '2026-11-22T03:00:00Z',
-}
+PYTHON_SECURITY_CUTOFF = {}
 
 
 def _instant(value: str) -> datetime.datetime:
