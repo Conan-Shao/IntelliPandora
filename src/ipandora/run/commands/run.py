@@ -44,6 +44,21 @@ class Command(CommandBase):
         _extra = list(options.pytest_arg or [])
         from ipandora.core.runner import inventory
         _baseline = '' if options.no_baseline else options.baseline
+        # before the suite runs: with a baseline that is not there the gate has nothing to compare
+        # with and lets everything through (`ipandora merge` refuses it too), and one that cannot
+        # be read cannot be updated -- this run may be only a part of the cases it holds
+        if _baseline and not options.update_baseline and not os.path.isfile(_baseline):
+            print('  ERROR  --baseline {}: no such file (--update-baseline writes one)'.format(_baseline),
+                  file=sys.stderr)
+            sys.exit(2)
+        if options.update_baseline:
+            _path = options.baseline or inventory.default_path()
+            try:
+                inventory.load(_path)
+            except ValueError as exc:
+                print('  ERROR  cannot update the baseline {}: it cannot be read ({}). Repair it, or delete it to '
+                      'start a new one'.format(_path, exc), file=sys.stderr)
+                sys.exit(2)
         from ipandora.core.runner.api import MissingExtra
         try:
             _result = run(options.selector, env=options.env or '',

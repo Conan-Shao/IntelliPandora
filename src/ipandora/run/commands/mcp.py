@@ -13,10 +13,9 @@ class Command(CommandBase):
         try:
             from ipandora.core.mcp.server import serve
         except ImportError as e:
-            options.logger.warn(
+            options.logger.fail(
                 "The 'mcp' package is required to run this command. "
                 "Install it with: pip install intellipandora[mcp] ({})".format(e))
-            return
         from ipandora.core.schedule.runtime import Runtime
         if options.transport:
             Runtime.Mcp.transport = options.transport

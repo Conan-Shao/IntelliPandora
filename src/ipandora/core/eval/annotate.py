@@ -77,9 +77,12 @@ def read(path: str) -> List[Dict[str, Any]]:
         for _n, _line in enumerate(fh, 1):
             if _line.strip():
                 try:
-                    _rows.append(json.loads(_line))
+                    _row = json.loads(_line)
                 except ValueError as exc:
                     raise ValueError('{}:{}: {}'.format(path, _n, exc))
+                if not isinstance(_row, dict):
+                    raise ValueError('{}:{}: not a labelled row, a JSON object per line'.format(path, _n))
+                _rows.append(_row)
     return _rows
 
 
