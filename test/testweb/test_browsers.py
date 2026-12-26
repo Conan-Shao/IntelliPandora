@@ -118,7 +118,12 @@ def test_a_page_load_from_a_warm_cache(site, tab, other_browser):
     _name = other_browser.browser_type.name
     _load = perf.page_load(tab, site + '/shop.html', runs=2, cache='warm')
     _s = _load.series
-    for _key in ('ttfb', 'fcp', 'lcp', 'load', 'transfer'):
+    # Firefox at times gives no responseStart (it is 0: 3 loads of 40 when CR86 counted)
+    if _name == 'firefox' and _s['ttfb'].unavailable:
+        assert 'responseStart 是 0' in _s['ttfb'].unavailable and _s['ttfb'].median is None
+    else:
+        assert _s['ttfb'].unavailable == '' and _s['ttfb'].median > 0
+    for _key in ('fcp', 'lcp', 'load', 'transfer'):
         assert _s[_key].unavailable == '' and _s[_key].median is not None, _key
     assert _s['fcp'].median <= _s['lcp'].median
     # neither browser gives the entries these are made of: said, not a zero

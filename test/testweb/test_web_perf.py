@@ -351,6 +351,17 @@ class TestJudged:
         assert _series['tbt'].unavailable and _series['tbt'].at_most(200).is_gap
         assert perf.no_regression(_series['cls']).kind == Kind.GAP
 
+    def test_a_time_the_browser_did_not_give_is_a_gap(self):
+        """Firefox gives responseStart 0 now and then: the metric was left out, and `home.ttfb` an error (CR86)."""
+        _reading = {'navigation': {'ttfb': 0, 'load': 0, 'transfer': 610}, 'supported': [], 'fcp': 40, 'lcp': [40]}
+        _values = {_k: [_v] * 3 for _k, _v in perf_web.load_values(_reading).items()}
+        assert 'ttfb' not in _values and 'load' not in _values          # 0 is "not given", not a fast answer
+        _series = perf_web._series(perf_web.LOAD_METRICS, _values, _reading['supported'],
+                                   {'browser': 'firefox', 'signature': 'x'}, '', '', {})
+        assert set(_series) == {_m[0] for _m in perf_web.LOAD_METRICS}
+        assert '没有给出' in _series['ttfb'].unavailable and _series['ttfb'].at_most(200).is_gap
+        assert _series['load'].unavailable and _series['fcp'].median == 40
+
     def test_a_noisy_series_is_no_verdict(self):
         _s = perf.Samples(key='lcp', name='最大内容绘制（LCP）', unit='ms', values=[16, 108, 20, 112, 16, 108],
                           device={'signature': 'chromium 158', 'kind': 'browser'})

@@ -76,8 +76,12 @@ class Installed:
                 os.makedirs(os.path.dirname(_to), exist_ok=True)
                 if not os.path.lexists(_to):
                     os.symlink(_from, _to)
+        # without PYTHONPATH: pip counts what it finds there as installed, and a src/ with an egg-info
+        # left by a build made it skip the wheel (CR86)
         subprocess.run([sys.executable, '-m', 'pip', '--python', self.python, 'install', '-q', '--no-index',
-                        '--no-deps', '--no-compile', wheel], check=True, capture_output=True, cwd=self.root)
+                        '--no-deps', '--no-compile', wheel], check=True, capture_output=True, cwd=self.root,
+                       env={_k: _v for _k, _v in os.environ.items() if not _k.startswith('PYTHON')})
+        assert os.path.isfile(os.path.join(self.root, 'bin', 'ipandora')), 'pip did not install the wheel'
 
     def env(self, home):
         """This machine's settings kept out: PYTHONPATH would bring the source tree back."""

@@ -380,9 +380,8 @@ def _series(metrics, values: Dict[str, List[float]], supported: List[str], info:
     for _key, _name, _unit, _type in metrics:
         _why = _missing(_name, _type, info.get('browser', ''), supported)
         if not _why and _key not in values:
-            _why = nothing.get(_key, '')
-            if not _why:
-                continue
+            # never left out: a metric that is not there reads as a mistake in the case, a gap as what it is
+            _why = nothing.get(_key) or '浏览器没有给出{}'.format(_name)
         # the throttle in the name, so in every claim: at_most(2500) without it is an easier judgement
         _named = '{}{}'.format(label, _name)
         if info.get('throttle'):
@@ -479,7 +478,9 @@ def page_load(page, url: str = '', runs: Optional[int] = None, cache: str = 'col
             for _k, _v in load_values(_reading).items():
                 _values.setdefault(_k, []).append(_v)
     _series_ = _series(LOAD_METRICS, _values, _supported, _info, prefix, label,
-                       {'fcp': '页面没有画出任何内容（文字、图片、非空白的画布）',
+                       {'ttfb': '浏览器没有给出响应开始的时间（responseStart 是 0）',
+                        'load': '页面的 load 事件还没有结束，见 wait_until=',
+                        'fcp': '页面没有画出任何内容（文字、图片、非空白的画布）',
                         'lcp': '页面没有给出最大内容绘制：没有可见的文字或图片，或者加载期间有输入'})
     _group = (prefix or 'page_load').rstrip('_')
     _keep(perf, _series_, _raw, _group)

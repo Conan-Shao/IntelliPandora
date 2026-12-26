@@ -6,6 +6,7 @@ import sys
 from argparse import ArgumentParser
 from ipandora.version import get_latest_version
 from ipandora.run.cmd import Cmd
+from ipandora.utils.error import ConfigError
 from ipandora.utils.log import Log
 version = get_latest_version()
 
@@ -55,6 +56,9 @@ class CommandManager(object):
             self.fail('ipandora needs a sub-command, see the list above')
         try:
             self.cmd.cmd_map[self.args.subcommand].handle(options=self.args)
+        except ConfigError as exc:
+            # read when a command first imports the framework, so any of them can meet it
+            self.fail(exc)
         except OSError as exc:
             # a path that cannot be read or written: a message, not a traceback. An OSError
             # that names no file (a lost connection, a closed pipe) is not that: it is raised.

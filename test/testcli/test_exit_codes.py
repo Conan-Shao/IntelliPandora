@@ -123,6 +123,17 @@ def test_a_wrong_use_exits_2_and_says_why(place, made, line, said):
     assert said in _r.stderr, _all
 
 
+@pytest.mark.parametrize('text, said', [('web: [1', 'is not YAML'), ('- a', 'top level must be a mapping')])
+@pytest.mark.parametrize('line', ['run cases', 'merge REPORT -o o', 'check layout cases', 'eval records REPORT', 'mcp'])
+def test_a_config_that_cannot_be_read(place, made, line, text, said):
+    """Every command that needs the framework reads it; it was a traceback of twenty frames (CR86)."""
+    (place / 'conf').mkdir()
+    (place / 'conf' / 'config.yaml').write_text(text, encoding='utf-8')
+    _r = ipandora(*[made if _a == 'REPORT' else _a for _a in line.split()], cwd=place)
+    assert _r.returncode == 2 and 'Traceback' not in _r.stderr, _r.stdout + _r.stderr
+    assert 'config.yaml' in _r.stderr and said in _r.stderr, _r.stderr
+
+
 def test_every_command_has_its_rows():
     CommandManager()
     CommandManager()                # a second one in the process: the options were on the class, and clashed
@@ -144,6 +155,11 @@ class TestTheVerdictIsOne:
         assert ipandora('run', 'cases', '--fail-on-weakened', cwd=place).returncode == 0
         _baseline.write_text('<<<<<<< HEAD\n' + _baseline.read_text(encoding='utf-8'), encoding='utf-8')
         assert ipandora('run', 'cases', '--fail-on-weakened', cwd=place).returncode == 1
+
+    def test_grading_against_a_baseline_that_is_not_there(self, place):
+        """It read `PASS ... not weaker than the baseline`, with nothing compared (CR86)."""
+        _r = ipandora('eval', 'code', '.', '--tests', 'cases', '--baseline', 'nope.json', cwd=place)
+        assert _r.returncode == 1 and '基线 nope.json 不存在' in _r.stdout, _r.stdout + _r.stderr
 
     def test_an_outdated_skill(self, place):
         assert ipandora('skill', '--check', 'adir', cwd=place).returncode == 1
