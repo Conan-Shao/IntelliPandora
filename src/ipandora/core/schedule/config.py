@@ -28,6 +28,7 @@ from typing import List, Optional
 
 import yaml
 
+from ipandora.utils.error import ConfigError
 from ipandora.utils.log import logger
 from ipandora.utils.pathutils import PathUtils
 
@@ -73,11 +74,14 @@ def read_yaml(path: str) -> dict:
     the failure this module exists to prevent.
     """
     with open(path, 'r', encoding='utf-8') as _f:
-        _data = yaml.safe_load(_f)
+        try:
+            _data = yaml.safe_load(_f)
+        except yaml.YAMLError as exc:
+            raise ConfigError('{} is not YAML: {}'.format(path, ' '.join(str(exc).split()))) from exc
     if _data is None:
         return {}
     if not isinstance(_data, dict):
-        raise ValueError('{}: top level must be a mapping, got {}'.format(
+        raise ConfigError('{}: top level must be a mapping, got {}'.format(
             path, type(_data).__name__))
     return _data
 

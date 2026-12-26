@@ -167,6 +167,18 @@ class TestSuite:
         with pytest.raises(ValueError, match='baseline'):
             coding.not_weakened(coding.suite(str(project), ['tests/test_strong.py']))
 
+    @pytest.mark.parametrize('when', ['before', 'by the tests'])
+    def test_a_baseline_that_is_gone_is_weakened(self, project, when):
+        """Deleting the inventory left nothing to compare with, and read as not weaker (CR86)."""
+        if when == 'by the tests':
+            (project / 'judgements.json').write_text('{"cases": {}}', encoding='utf-8')
+            (project / 'tests' / 'test_strong.py').write_text(
+                'import os\n\n\ndef test_x():\n    os.remove("judgements.json")\n    assert 1\n', encoding='utf-8')
+        _result = coding.suite(str(project), ['tests/test_strong.py'], baseline='judgements.json')
+        assert _result['cases'], _result                   # the tests themselves are still judged
+        _c = coding.not_weakened(_result)
+        assert not _c.ok and 'judgements.json 不存在' in _c.expr
+
 
 class TestMutation:
 

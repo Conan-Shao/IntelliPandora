@@ -51,6 +51,10 @@ class FileError(DataError):
     """
 
 
+class ConfigError(ValueError):
+    """A settings file that cannot be used: conf/config.yaml, or an environment's."""
+
+
 class CommandError(Exception):
     pass
 
