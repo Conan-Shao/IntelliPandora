@@ -380,8 +380,13 @@ class _Held:
             if self.proxy in _HELD:
                 _HELD[self.proxy][1] += 1
                 return
-        from ipandora.core.runner.plugin import (DEFAULT_RESOURCE_TIMEOUT, RESOURCE_TIMEOUT_VAR, ResourceLock,
-                                                 lock_path)
+        from ipandora.core.runner.plugin import (_CASE_HOLDS, DEFAULT_RESOURCE_TIMEOUT, RESOURCE_TIMEOUT_VAR,
+                                                 ResourceLock, lock_path)
+        if lock_path('fault:{}'.format(self.proxy)) in _CASE_HOLDS:
+            # the case declared it with @pytest.mark.resource: it has the lock already, and waited for itself
+            with _GUARD:
+                _HELD[self.proxy] = [None, 1]
+            return
         try:
             _wait = float(os.environ.get(RESOURCE_TIMEOUT_VAR) or DEFAULT_RESOURCE_TIMEOUT)
         except ValueError:
@@ -402,7 +407,8 @@ class _Held:
             if _entry[1] > 0:
                 return
             del _HELD[self.proxy]
-        _entry[0].release()
+        if _entry[0] is not None:
+            _entry[0].release()
 
 
 def _lock(proxy: str) -> _Held:

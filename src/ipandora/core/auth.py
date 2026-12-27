@@ -315,6 +315,8 @@ def reset() -> None:
             _lock.release()
         _LEASES.clear()
         _RENEW.clear()
+    from ipandora.core.report.redact import forget_known
+    forget_known()                      # the evidence is out already, masked
     from ipandora.core.schedule.session import SessionManager
     SessionManager.forget_identities()
 
@@ -388,7 +390,24 @@ def secret(name: str, default: Optional[str] = None) -> str:
     if _value is None:
         raise LookupError('secret {} is not set: export it, or set it in the CI job\'s '
                           'secret variables'.format(name))
+    _know(_value)
     return _value
+
+
+def _know(*values) -> None:
+    """Credentials, to be masked wherever they turn up in the evidence (core/report/redact.py)."""
+    from ipandora.core.report.redact import know
+    know(*values)
+
+
+def _known(credential: Credential) -> Credential:
+    """The same credential, every value in it known as one."""
+    _cookies = credential.cookies
+    _values = [str(_v).split(None, 1)[-1] for _v in credential.headers.values() if str(_v).strip()]   # `Bearer ...`
+    _values += [_c.value for _c in _cookies] if _cookies is not None and not isinstance(_cookies, dict) \
+        else list((_cookies or {}).values())
+    _know(*_values, *credential.params.values(), *credential.data.values())
+    return credential
 
 
 # -- credentials -------------------------------------------------------------------------
@@ -414,7 +433,7 @@ def _obtain(name: str, old: Optional[Credential], session) -> Credential:
             LOGIN_FAILED, name, type(_got).__name__))
     if _got.cookies is None and len(session.cookies):
         _got.cookies = session.cookies.copy()
-    return _got
+    return _known(_got)
 
 
 def _session_or_own(session):
@@ -500,7 +519,7 @@ def _read_shared(name: str, directory: str):
     try:
         with open(_shared_path(name, directory) + '.json', encoding='utf-8') as _f:
             _raw = json.load(_f)
-        return int(_raw['version']), _load(_raw['credential'])
+        return int(_raw['version']), _known(_load(_raw['credential']))
     except (OSError, ValueError, KeyError, TypeError):
         return None
 
@@ -611,6 +630,7 @@ def store(name: str, credential: Credential) -> None:
     """
     if not isinstance(credential, Credential):
         raise TypeError('auth.store() takes a Credential')
+    _known(credential)
     with _lock_for(name):
         _dir = _shared_dir(name)
         if _dir:

@@ -1,0 +1,38 @@
+# The system under test, Gitea, and what it talks to: a webhook receiver, reached through Toxiproxy so
+# that a case can break the way there. Images by digest: a tag can be moved to something else.
+services:
+  gitea:
+    image: docker.io/gitea/gitea@sha256:90653821ae0010ec43d8cc186521dc4a967f24c48b28cece3200468e5409da06   # 28.5.0, rootless
+    # the first administrator can only be made on the command line; the rest of the users are made through the API
+    entrypoint: ["/usr/bin/dumb-init", "--", "sh", "-c"]
+    command:
+      - |
+        /usr/local/bin/docker-setup.sh &&
+        gitea -c "$$GITEA_APP_INI" migrate &&
+        gitea -c "$$GITEA_APP_INI" admin user create --admin --username root --email root@example.com \
+          --password "$$ADMIN_PASSWORD" --must-change-password=false &&
+        exec gitea -c "$$GITEA_APP_INI" web
+    environment:
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD:?given by tests/conftest.py}
+      GITEA__security__INSTALL_LOCK: "true"
+      GITEA__service__DISABLE_REGISTRATION: "true"
+      GITEA__security__ALLOWED_HOST_LIST: "toxiproxy,private"
+      GITEA__webhook__DELIVER_TIMEOUT: "2"
+      GITEA__server__OFFLINE_MODE: "true"
+      GITEA__log__LEVEL: "Warn"
+    ports: ["127.0.0.1::3000"]
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:3000/api/healthz"]
+      interval: 1s
+      retries: 60
+  receiver:
+    image: mirror.gcr.io/library/busybox@sha256:a7dbc319b1438115a207e11930dc4bb3e643dcb3ec0bdd694bb36cd8fad289ec   # 1.37.0
+    command:
+      - sh
+      - -c
+      - |
+        mkdir -p /www/cgi-bin && printf '#!/bin/sh\necho "Content-Type: text/plain"\necho\necho received\n' > /www/cgi-bin/hook &&
+        chmod +x /www/cgi-bin/hook && exec httpd -f -p 8080 -h /www
+  toxiproxy:
+    image: ghcr.io/shopify/toxiproxy@sha256:9378ed52a28bc50edc1350f936f518f31fa95f0d15917d6eb40b8e376d1a214e   # 2.12.0
+    ports: ["127.0.0.1::8474"]

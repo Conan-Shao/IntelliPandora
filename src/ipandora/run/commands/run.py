@@ -61,7 +61,7 @@ class Command(CommandBase):
                 sys.exit(2)
         from ipandora.core.runner.api import MissingExtra
         try:
-            _result = run(options.selector, env=options.env or '',
+            _result = run(options.selector[0] if len(options.selector) == 1 else options.selector, env=options.env or '',
                           extra_args=_extra or None,
                           persist=not options.no_store,
                           baseline=_baseline,
@@ -234,6 +234,15 @@ class Command(CommandBase):
         if report.inconclusive:
             print('  {} 条什么都没测到，不计入通过率'.format(len(report.inconclusive)))
 
+        for _what, _which in (('预期失败（xfail），不计入通过率', [_c for _c in report.cases if _c.xfail and not _c.conclusive]),
+                              ('标了 xfail 却通过了：缺陷可能已经修好，去掉标记', [_c for _c in report.cases if _c.xfail and _c.conclusive])):
+            if _which:
+                print('  {} 条{}：'.format(len(_which), _what))
+                for _case in _which[:5]:
+                    print('    {}  {}'.format(_case.nodeid, _case.xfail))
+                if len(_which) > 5:
+                    print('    … 共 {} 条，其余在报告里'.format(len(_which)))
+
         _unverified = getattr(result, 'unverified', [])
         if _unverified:
             print('  {} 条通过了但没有任何判定：{}'.format(
@@ -295,8 +304,8 @@ class Command(CommandBase):
 
     def add_arguments(self):
         self.parser.add_argument(
-            'selector',
-            help='what to run: a path, a path::node, or a -k expression')
+            'selector', nargs='+',
+            help='what to run: paths or path::nodes, or one -k expression')
         self.parser.add_argument(
             '-e', '--env', default='',
             help='environment name: overlays ./conf/<env>.yaml (or $IPANDORA_CONFIG_DIR/<env>.yaml) for this run, and is recorded in the report')

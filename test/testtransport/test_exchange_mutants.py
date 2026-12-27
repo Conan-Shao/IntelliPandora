@@ -335,3 +335,21 @@ class TestWhatIsReturned:
         with auth.identity('buyer'):
             _r = _Raw(request(answer(401)))
         assert _provider.logins == 0 and _r.build().status_code == 401
+
+
+class TestWhatTheBodyIsSaidToBe:
+    """`data=` a mapping went out as JSON by its header and a form by its body: a login form arrived empty (36 §A2)."""
+
+    @pytest.mark.parametrize('kwargs, expected', [
+        ({'data': {'user': 'a'}}, None), ({'data': [('user', 'a')]}, None),
+        ({'data': '{"user": "a"}'}, 'application/json'), ({'data': b'{}'}, 'application/json'),
+        ({'json': {'user': 'a'}}, 'application/json'), ({'json': {}, 'data': None}, 'application/json'),
+        ({}, 'application/json'), ({'data': {}}, 'application/json'),
+        ({'data': {'user': 'a'}, 'headers': {'Content-Type': 'text/x'}}, 'text/x'),
+        ({'files': {'f': b'x'}, 'data': {'user': 'a'}}, None)])
+    def test_only_a_form_is_left_to_requests(self, kwargs, expected):
+        from ipandora.core.protocol.http.model.data.requestobject import RequestObject
+        _object = RequestObject.__new__(RequestObject)
+        _object.kwargs, _object._option = dict(kwargs), NS(header={})
+        _object.handleHeaders()
+        assert _object.kwargs['headers'].get('content-type') == expected

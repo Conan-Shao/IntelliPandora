@@ -139,6 +139,13 @@ class ResultCollector:
         elif report.outcome == SKIPPED and not _case.message:
             _case.message = skip_reason(report)
 
+        # pytest reports a failure that was expected as a skip: but it ran, and what it judged did not hold
+        _expected = getattr(report, 'wasxfail', None)
+        if _expected is not None:
+            _case.xfail = str(_expected).replace('reason: ', '', 1).strip() or '没有写理由'
+            if report.outcome == SKIPPED:
+                _case.message = '预期失败（xfail）：{}'.format(_case.xfail)
+
     def _take_evidence(self, case: CaseResult, report):
         """
         Move the plugin's entry out of the report into the case.

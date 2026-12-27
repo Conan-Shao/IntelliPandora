@@ -121,7 +121,7 @@ class TestNoise:
     def test_too_noisy_fails_marked_and_says_why(self):
         _s = _samples([300, 600, 900, 1200, 400, 1500])
         assert not _s.stable
-        _c = _s.at_most(2000)
+        _c = _s.at_most(800)
         assert not _c.ok and not _c.is_gap and perf.UNSTABLE_MARKER in _c.expr and _c.src == 'perf'
 
     def test_too_few_samples_is_no_judgement(self):
@@ -141,7 +141,7 @@ class TestNoise:
         assert _samples([74, 100, 126]).stable
         _wide = _samples([40, 100, 160])         # IQR 60 ms: past 25% and past 50 ms
         assert not _wide.stable
-        assert '四分位距 60 ms，是中位数的 60%，超过 25%，也超过这项指标的下限 50 ms' in _wide.at_most(500).expr
+        assert '四分位距 60 ms，是中位数的 60%，超过 25%，也超过这项指标的下限 50 ms' in _wide.at_most(90).expr
         # a key without a floor is judged on the ratio alone
         assert not _samples([74, 100, 126], key='custom').stable
 
@@ -421,6 +421,20 @@ class TestTriage:
         _c = _samples([300, 600, 900, 1200, 400]).at_most(700)
         _f = classify('a::x', 'failed', self._message(_c), perf=[])
         assert (_f.category, _f.confidence) == ('environment', 'high') and '冷启动' in _f.reason
+
+    def test_noise_all_on_one_side_of_the_budget_leaves_nothing_open(self):
+        _values = [300, 600, 900, 1200, 400]
+        assert not _samples(_values).stable
+        for _budget, _ok, _said in ((1200, True, '以内'), (1199, False, None), (300, False, None), (299, False, '以外')):
+            _c = _samples(_values).at_most(_budget)
+            assert (_c.ok, _c.claim) == (_ok, '冷启动中位数（ms） <= {}'.format(_budget)), _budget
+            assert _c.expr.endswith('（离散大，但每一次都在预算{}）'.format(_said)) if _said else '测量不稳定' in _c.expr
+        _f = classify('a::x', 'failed', self._message(_samples(_values).at_most(299)), perf=[])
+        assert _f.category == 'defect'
+        # too few of them is still no judgement, and nor is nothing measured
+        assert _samples([10, 11]).at_most(800).is_gap
+        # against a baseline there is no such line
+        assert '离散大' not in _samples([600, 605, 610]).at_most(800).expr
 
     def test_noise_next_to_a_real_regression_is_not_hidden(self):
         _noisy = _samples([300, 600, 900, 1200, 400]).at_most(700)

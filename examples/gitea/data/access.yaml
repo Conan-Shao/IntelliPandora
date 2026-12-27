@@ -1,0 +1,25 @@
+# What a user may do with someone's repository, by the access given. `none`: not a collaborator.
+- id: private-none
+  private: true
+  permission: none
+  read: 404
+  write: 404
+  dims: {role: outsider, visibility: private}
+- id: private-read
+  private: true
+  permission: read
+  read: 200
+  write: 403
+  dims: {role: reader, visibility: private}
+- id: private-write
+  private: true
+  permission: write
+  read: 200
+  write: 201
+  dims: {role: writer, visibility: private}
+- id: public-none
+  private: false
+  permission: none
+  read: 200
+  write: 403
+  dims: {role: outsider, visibility: public}

@@ -13,6 +13,8 @@ SHOWN_PER_CATEGORY = 5
 """Failures of one category written out; the rest are counted, all are in the report."""
 WIDTH = 160
 NEVER_PASSED = '（从没通过过）'
+NO_BASELINE_HINT = ('  还没有判定基线，看不出哪些用例从没通过过。刚写的用例，期望值也可能写错了：'
+                    '对照需求核对，不是对照这次的返回值')
 EXPECTATION_HINT = '  从没通过过的用例，期望值也可能写错了：对照需求核对，不是对照这次的返回值'
 
 
@@ -48,6 +50,8 @@ def failure_lines(report, has_report: bool) -> List[str]:
             _lines.append('    … 共 {} 条{}'.format(len(_group['cases']), '，其余在报告里' if has_report else ''))
     if any(_c.nodeid in _never for _g in _groups if _g['key'] == Category.DEFECT for _c in _g['cases']):
         _lines.append(EXPECTATION_HINT)
+    elif not report.baseline and any(_g['key'] == Category.DEFECT for _g in _groups):
+        _lines.append(NO_BASELINE_HINT)
     return _lines
 
 

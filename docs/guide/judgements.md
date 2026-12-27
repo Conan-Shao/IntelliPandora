@@ -180,6 +180,8 @@ assert_all(
 - 不能比较的情况（字段缺失、类型不符、正则写错）都是**失败的 Check 并写明原因**，不会抛异常打断同一次 `assert_all` 里的其他判定
 - `field(...)` 本身不能当布尔用：`if field(r, 'x'):` 会直接报错，避免写出永远为真的判断
 
+- 和另一个字段比，直接写在右边：`field(r, 'sha') == field(written, 'content.sha')`，失败时两边的值都会写出来。`field(...)` 只用来判断，取值用 `r.json()` 或 `json_value(r, 路径)`
+
 更复杂的判断，用 `json_value` 取值后自己构造 `Check`，见下文。
 
 **前置条件用 `require`，不用 `assert_all`**
@@ -270,7 +272,22 @@ pytest 只告诉你有没有失败。`ipandora run` 还会记下**每条用例�
 | `pytest.raises` / `pytest.warns`，上下文和函数两种写法 | `raises KeyError` |
 | `assert True`、`assert 1` 这类字面量 | **不算**：它不可能失败 |
 
+**共用夹具里的判定，记在夹具名下。** 会话级、模块级的夹具（起环境、建账号）是在第一个用到它的用例里执行的，并行时每个进程各执行一次。它里面的判定不算那条用例的，基线里单独列在 `fixtures` 下；改弱了同样会被指出来，写作"夹具 tests::env"。函数级的夹具每条用例都执行，判定照常算在用例上。
+
 **零判定。** 用例通过了，却一条判定都没有，状态记为 `UNVERIFIED`（"?"），不计入通过率；命令行、报告、MCP 都会点名，JUnit 里写成 `skipped type="unverified"`。确实不需要断言的用例（比如只验证"不崩"），写一句 `gap('…', '理由')` 说明即可。unittest / doctest 风格的用例不做这个判断，因为它们的 `assertEqual` 不是 assert 语句，框架看不见。
+
+**已知的缺陷用 `xfail` 记着**，而不是删掉判定或改期望值：
+
+```python
+import pytest
+
+
+@pytest.mark.xfail(strict=True, reason='#128：同时合并时返回 500，应为 409')
+def test_a_pull_request_is_merged_once():
+    ...
+```
+
+用例照样执行。终端和报告把它列为"预期失败"，写着原因，不计入通过率，也不归因。`strict=True` 让它在缺陷修好以后失败，提醒去掉标记。原来通过的用例加上 `xfail`，会被基线指出来（改为跳过），要由人确认确实是缺陷。
 
 **基线与门禁：**
 

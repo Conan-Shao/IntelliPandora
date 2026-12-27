@@ -182,6 +182,8 @@ class ReportCase:
     """App performance series (core/perf.py): metric, samples, median, range, spread, baseline, limit, device."""
     unasserted: List[Dict[str, Any]] = field(default_factory=list)
     """Judgements the case made and never asserted (core/assertion/made.py): name, ok, expr, src, claim, at."""
+    xfail: str = ''
+    """Why it is expected to fail: it did (status SKIPPED), or passed after all."""
 
     @property
     def traces(self) -> List[Dict[str, str]]:
@@ -198,7 +200,8 @@ class ReportCase:
 
     @property
     def judgements(self) -> List[Dict[str, Any]]:
-        return [_c for _c in self.checks if _c.get('kind') != 'gap']
+        # not a shared fixture's: which case it ran in is chance, and differs in a parallel run
+        return [_c for _c in self.checks if _c.get('kind') != 'gap' and not _c.get('fixture')]
 
     @property
     def gaps(self) -> List[Dict[str, Any]]:
@@ -421,7 +424,7 @@ class ReportData:
     @property
     def inconclusive(self) -> List[ReportCase]:
         """Cases that told us nothing -- the ones a summary tends to hide."""
-        return [_c for _c in self.cases if _c.status in INCONCLUSIVE]
+        return [_c for _c in self.cases if _c.status in INCONCLUSIVE and not _c.xfail]
 
     @property
     def flaky(self) -> List[ReportCase]:

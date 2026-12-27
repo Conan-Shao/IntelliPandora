@@ -64,7 +64,7 @@ def test_order_is_paid(orders):
 | 文件 | 什么时候读 |
 |---|---|
 | [references/writing.md](references/writing.md) | 写或改判定：`assert_all`、`field`、`that`、`eventually`、`require`、`cases`、身份与并行资源 |
-| [references/surfaces.md](references/surfaces.md) | 测某一类对象：HTTP、Web、Android / iOS、命令行工具、MCP 服务、gRPC、Kafka、App 与页面性能 |
+| [references/surfaces.md](references/surfaces.md) | 测某一类对象：HTTP、Web、Android / iOS、命令行工具、MCP 服务、gRPC、Kafka、App 与页面性能；用 docker compose 起环境、并发、注入故障 |
 | [references/failures.md](references/failures.md) | 运行失败了：归因类别各自意味着什么、该改哪里、`explain_failure` 给了什么 |
 
 完整的用户手册在框架仓库的 `docs/guide/`。这份技能和安装它的框架版本（见上面的 `intellipandora-version`）一致；升级框架后用 `ipandora skill --force` 更新它。

@@ -333,7 +333,8 @@ SUITES = {
         ('core/runner/inventory.py', ' '.join((
             'test/testrunner/test_judgements.py', 'test/testrunner/test_review_cr1.py',
             'test/testrunner/test_runner.py', 'test/testreport/test_verdict.py',
-            'test/testrunner/test_inventory_mutants.py'))),
+            'test/testrunner/test_inventory_mutants.py', 'test/testrunner/test_shared_fixtures.py '
+            '--deselect=test/testrunner/test_shared_fixtures.py::TestAFailureExpected::test_the_terminal_lists_them'))),
         ('core/runner/result.py', ' '.join((
             'test/testrunner/test_runner.py', 'test/testrunner/test_judgements.py',
             'test/testrunner/test_review_cr1.py', 'test/testreport/test_verdict.py', 'test/testreport/test_report.py',
@@ -349,7 +350,8 @@ SUITES = {
         ('core/report/redact.py', ' '.join((
             'test/testreport/test_redact.py', 'test/testreport/test_redact_card.py', 'test/testreport/test_redact_cr1.py',
             'test/testreport/test_redact_diff.py', 'test/testreport/test_report.py',
-            'test/testreport/test_report_cr1.py', 'test/testreport/test_redact_mutants.py'))),
+            'test/testreport/test_report_cr1.py', 'test/testreport/test_redact_mutants.py',
+            'test/testreport/test_known.py'))),
         # core/triage/category.py is left out: constants only, which mutmut does not mutate
         ('core/triage/rules.py', ' '.join((
             'test/testtriage/test_triage.py', 'test/testai/test_ai_triage.py', 'test/testskill/test_skill.py',

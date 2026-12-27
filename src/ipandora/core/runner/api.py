@@ -10,7 +10,7 @@ import os
 import sys
 import time
 from contextlib import redirect_stderr, redirect_stdout
-from typing import List, Optional, Sequence
+from typing import List, Optional, Sequence, Union
 
 from ipandora.core.runner import plugin as _plugin
 from ipandora.core.runner.collector import ResultCollector
@@ -195,7 +195,7 @@ def _image_environment(run_id: str, update_goldens: bool) -> dict:
             visual.UPDATE_VAR: '1' if update_goldens else ''}
 
 
-def run(selector: str = '', env: str = '', extra_args: Sequence[str] = (),
+def run(selector: Union[str, Sequence[str]] = '', env: str = '', extra_args: Sequence[str] = (),
         persist: bool = True, quiet: bool = False, baseline: Optional[str] = None,
         workers=None, timeout: Optional[float] = None,
         update_goldens: bool = False, exclude_flaky: bool = False) -> RunResult:
@@ -208,7 +208,7 @@ def run(selector: str = '', env: str = '', extra_args: Sequence[str] = (),
     stdout, which loses structure and floods an agent's context.
 
     :param selector: what to run -- a path, a nodeid, or a `-k` expression.
-                     Empty means the whole suite.
+                     Empty means the whole suite. Several paths or nodeids as a list.
     :param env:      environment name; overlays <env>.yaml for this run only,
                      found as described in core/schedule/config.py.
     :param extra_args: extra pytest arguments.
@@ -246,9 +246,14 @@ def run(selector: str = '', env: str = '', extra_args: Sequence[str] = (),
     except ImportError as exc:
         raise RuntimeError('pytest is required to run tests: {}'.format(exc))
 
+    _targets = [selector] if isinstance(selector, str) else [str(_s) for _s in selector]
+    if len(_targets) > 1 and not all(looks_like_path(_t) for _t in _targets):
+        raise ValueError('several targets have to be paths or path::nodes; not one of these is: {}. A -k expression '
+                         'is given alone'.format(', '.join(repr(_t) for _t in _targets if not looks_like_path(_t))))
+    selector = ' '.join(_targets)           # as the report and the baseline name it
     _run_id = new_run_id()
     # validated before anything is changed, so a bad option leaves no trace
-    _args = _build_args(selector, extra_args) + _workers_args(workers) + _timeout_args(timeout)
+    _args = _build_args(_targets, extra_args) + _workers_args(workers) + _timeout_args(timeout)
     if exclude_flaky:
         _args.append(_plugin.EXCLUDE_FLAKY_OPTION)
     _collector = ResultCollector()
@@ -307,8 +312,8 @@ def run(selector: str = '', env: str = '', extra_args: Sequence[str] = (),
             Runtime.reset()
 
     _start_dir = _collector.rootdir or (
-        os.path.dirname(os.path.abspath(selector.split('::', 1)[0]))
-        if selector and looks_like_path(selector) else os.getcwd())
+        os.path.dirname(os.path.abspath(_targets[0].split('::', 1)[0]))
+        if selector and looks_like_path(_targets[0]) else os.getcwd())
     _collect_error = local_import_hint('\n'.join(_collector.collect_errors), _start_dir)
     if not _collect_error and int(_exit) in EXIT_CODE_REASONS:
         # Asking to run something and having nothing run is a failed request,
@@ -427,16 +432,16 @@ def looks_like_path(selector: str) -> bool:
             or _path_part.endswith('.py') or os.path.exists(_path_part))
 
 
-def _build_args(selector: str, extra_args: Sequence[str]) -> List[str]:
+def _build_args(selector: Union[str, Sequence[str]], extra_args: Sequence[str]) -> List[str]:
     _args = list(BASE_ARGS)
     # `extra_args=None` is the natural way for a caller to say "none", and it
     # used to raise from inside pytest argument assembly rather than here.
     extra_args = extra_args or ()
-    if selector:
+    for _selector in [selector] if isinstance(selector, str) else selector:
         # A path (optionally with ::nodeid) is passed through; anything else
         # is a -k expression.
-        _args.append(selector) if looks_like_path(selector) \
-            else _args.append('-k' + selector)        # attached: see BASE_ARGS
+        if _selector:
+            _args.append(_selector if looks_like_path(_selector) else '-k' + _selector)   # attached: see BASE_ARGS
     _args.extend(extra_args)
     return _args
 

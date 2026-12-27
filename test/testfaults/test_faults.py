@@ -165,6 +165,25 @@ class TestFaults:
         finally:
             _held.release()
 
+    def test_a_case_that_declared_the_resource_does_not_wait_for_itself(self, db, tmp_path, monkeypatch):
+        # @pytest.mark.resource('fault:db') and injected() are one lock: the case hung for 300 seconds and was
+        # "the environment" (decision 36 §A2)
+        from ipandora.core.runner import plugin
+        from ipandora.core.runner.plugin import ResourceLock, lock_path
+        monkeypatch.setenv('IPANDORA_RESOURCE_TIMEOUT', '0.5')
+        _case = ResourceLock(lock_path('fault:db'))
+        assert _case.acquire(0)
+        monkeypatch.setattr(plugin, '_CASE_HOLDS', {_case.path})
+        try:
+            with faults.injected(faults.latency('db', 10)):
+                with faults.injected(faults.latency('db', 20)):
+                    pass
+            _other = ResourceLock(lock_path('fault:db'))
+            assert not _other.acquire(0)            # still the case's, to the end
+        finally:
+            _case.release()
+        assert 'db' not in faults._HELD
+
     def test_clean_removes_only_ours_and_enables_what_we_disabled(self, db, allowed):
         _client = faults.Toxiproxy()
         _client.add_toxic(faults.Fault('db', 'latency', {'latency': 0}, name='ipandora-999-1'))

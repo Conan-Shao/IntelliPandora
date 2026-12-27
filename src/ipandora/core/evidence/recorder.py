@@ -262,6 +262,28 @@ class Recorder:
         finally:
             self._local.withheld = _before
 
+    def enter_fixture(self, name: str) -> None:
+        """
+        What is judged from now on, until leave_fixture(), is a shared fixture's: a session's, a module's.
+        It runs inside whichever case asks for it first -- another one in every worker of a parallel run --
+        so its judgements are noted under its own name, and not as that case's.
+        """
+        _names = getattr(self._local, 'fixtures', None)
+        if _names is None:
+            _names = self._local.fixtures = []
+        _names.append(name)
+
+    def leave_fixture(self) -> None:
+        _names = getattr(self._local, 'fixtures', None)
+        if _names:
+            _names.pop()
+
+    @property
+    def fixture(self) -> str:
+        """The shared fixture being set up or torn down on this thread; '' outside one."""
+        _names = getattr(self._local, 'fixtures', None)
+        return _names[-1] if _names else ''
+
     def taking(self) -> Optional[CaseEvidence]:
         """This thread's case evidence while the judgements made are the case's own; None inside checks_withheld()."""
         return None if getattr(self._local, 'withheld', False) else self.current()
@@ -282,6 +304,8 @@ class Recorder:
                 'src': getattr(_check, 'src', ''),
                 'claim': getattr(_check, 'claim', '') or getattr(_check, 'name', ''),
             }
+            if self.fixture:
+                _entry['fixture'] = self.fixture
             with self._write:
                 _current.checks.append(_entry)
 

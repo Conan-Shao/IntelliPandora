@@ -56,7 +56,38 @@ def test_upload(tmp_path):
         resp = ReportService().upload_log({'type': 'point'}, {'file': fh})
 ```
 
+**地址事先不知道**：端口由 Docker 分配、每个环境一个地址这类情况，把地址交给接口类，路径写成 `{base}/...`：
+
+```python
+from ipandora.core import api
+
+
+class OrderApi:
+
+    def __init__(self, base_url: str):
+        self.base_url = base_url
+
+    @api.http.get('{base}/api/orders/{order_id}')
+    def get(self, order_id):
+        return dict(other_params={'base': self.base_url, 'order_id': order_id})
+```
+
+夹具里 `OrderApi(s.url('api', 8080))` 就能用，不需要配置端点。`ipandora init --layout full` 生成的项目就是这样写的。
+
 ## 响应数据
+
+状态码、响应头和原文，名字和 requests 一样：
+
+```python
+r = OrderApi(url).get(7)
+r.status_code                      # 200
+r.headers['X-Total-Count']         # 响应头，不分大小写
+r.json()['data']['id']             # 整个响应体
+r.text                             # 原文
+r.response                         # requests 的响应对象本身：耗时、cookie、跳转等
+```
+
+用来取值造数、传给下一步。要判定的，用 `status_is`、`header_is`、`field`，失败时才有实际值和证据。
 
 `response.data` 会自动剥掉 `data` / `result` 外层包装，返回的对象**同时支持属性和键访问**：
 

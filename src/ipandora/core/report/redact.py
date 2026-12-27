@@ -16,7 +16,7 @@ be harmless costs someone a re-run; a leaked credential does not get un-leaked.
 """
 import json
 import re
-from typing import Any
+from typing import Any, Dict
 from urllib.parse import unquote_plus
 
 MASK = '***REDACTED***'
@@ -289,6 +289,56 @@ def _redact_cards(text: str) -> str:
     return CARD.sub(_card, text)
 
 
+_KNOWN: Dict[str, None] = {}
+KNOWN_MIN = 8
+"""Shorter than this a value is not masked by itself: `demo` as a password would blank out half a page."""
+
+
+def know(*values: Any) -> None:
+    """
+    These are credentials, whatever the field they turn up in is called. The token a login answered
+    with stood in the report under the service's own name for it, `sha1` (decision 36 §A2): neither
+    the name nor the shape says what it is, but the login provider does (core/auth.py).
+
+    Kept in the process that logged in, and masked there, before the evidence leaves it
+    (core/runner/plugin.py): the main process of a parallel run never sees them.
+    """
+    for _value in values:
+        if isinstance(_value, str) and len(_value) >= KNOWN_MIN:
+            _KNOWN[_value] = None
+
+
+def forget_known() -> None:
+    _KNOWN.clear()
+
+
+def mask_known(value: Any) -> Any:
+    """`value` -- text, or anything JSON-shaped -- with every known credential in it masked."""
+    if not _KNOWN:
+        return value
+    if isinstance(value, str):
+        for _secret in sorted(_KNOWN, key=len, reverse=True):       # one may hold another
+            if _secret in value:
+                value = value.replace(_secret, MASK)
+        return value
+    if isinstance(value, dict):
+        return {_k: mask_known(_v) for _k, _v in value.items()}
+    if isinstance(value, (list, tuple)):
+        return type(value)(mask_known(_v) for _v in value)
+    return value
+
+
+_TOKENISH = re.compile(r'(:\s*")[A-Za-z0-9._~+/=-]{16,}(")')
+
+
+def redact_login(body: Any) -> Any:
+    """
+    What a successful login answered: every long unbroken value in it goes. A refresh token, a session's
+    id: the provider hands back the one it uses, and the others are credentials all the same.
+    """
+    return _TOKENISH.sub(lambda _m: _m.group(1) + MASK + _m.group(2), body) if isinstance(body, str) else body
+
+
 def redact_text(value: str) -> str:
     """
     Mask credential-shaped substrings in free text, credential-named key=value
@@ -296,7 +346,7 @@ def redact_text(value: str) -> str:
     """
     if not isinstance(value, str) or not value:
         return value
-    _out = value
+    _out = mask_known(value)
     for _pattern in VALUE_PATTERNS:
         _out = _pattern.sub(MASK, _out)
     _out = _redact_cards(_out)

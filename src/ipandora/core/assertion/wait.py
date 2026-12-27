@@ -126,6 +126,10 @@ def _observed(checks: List[Check]) -> str:
     return '; '.join(_c.expr or _c.name for _c in _bad)
 
 
+NOTHING_READ = '，每次都出错，没有读到值；报的错依次是'
+"""Said of a wait whose every read raised: triage reads it (core/triage/rules.py). Nothing was judged."""
+
+
 def _seconds(value: float) -> str:
     return '{:g} s'.format(round(value, 3))
 
@@ -156,10 +160,12 @@ def eventually(probe: Callable, within: float, every: float = 0.5,
     _reads = 0
     _seen = []
     _checks = []
+    _valued = False                     # some read gave something to judge, instead of an error
     while True:
         # its checks, the ones made here of an error too, are observations: the one returned is the case's
         _checks = _read(lambda: _attempt(probe))
         _reads += 1
+        _valued = _valued or any(_c.name != 'probe' for _c in _checks)
         _now = _clock()
         if all(_c.ok for _c in _checks):
             break
@@ -184,8 +190,8 @@ def eventually(probe: Callable, within: float, every: float = 0.5,
         if _seen:
             _expr += '；之前读到：{}'.format(_trail(_seen))
     else:
-        _expr = '{} 内读了 {} 次都不成立；读到的依次是：{}'.format(
-            _seconds(within), _reads, _trail(_seen))
+        _expr = '{} 内读了 {} 次{}：{}'.format(
+            _seconds(within), _reads, '都不成立；读到的依次是' if _valued else NOTHING_READ, _trail(_seen))
     return Check(name='最终成立：{}'.format(_label), ok=_held, expr=_expr, src=_src,
                  claim='eventually {}'.format(_claim))
 

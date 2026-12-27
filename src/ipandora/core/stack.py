@@ -99,14 +99,16 @@ def docker() -> str:
     if _exe and os.path.isfile(_exe):
         _version = _compose_version(_exe)
         _daemon = _run([_exe, 'info', '--format', '{{.ServerVersion}}'], timeout=20, check=False).stdout.strip()
-    require(Check(name='有 Docker', ok=bool(_exe) and os.path.isfile(_exe),
-                  expr='依赖环境（core/stack.py）需要 Docker 和 Docker Compose；没有找到 docker。'
-                       '安装 Docker，或在配置里写 stack.docker'),
+    _there = bool(_exe) and os.path.isfile(_exe)
+    require(Check(name='有 Docker', ok=_there,
+                  expr=_exe if _there else '依赖环境（core/stack.py）需要 Docker 和 Docker Compose；没有找到 docker。'
+                               '安装 Docker，或在配置里写 stack.docker'),
             Check(name='Docker Compose {}.{}+'.format(*COMPOSE_MIN), ok=_version >= COMPOSE_MIN,
-                  expr='需要 Docker Compose v{}.{} 或更新的版本（`docker compose version`），现在是 {}'.format(
+                  expr='Docker Compose {}'.format('.'.join(map(str, _version))) if _version >= COMPOSE_MIN else
+                  '需要 Docker Compose v{}.{} 或更新的版本（`docker compose version`），现在是 {}'.format(
                       COMPOSE_MIN[0], COMPOSE_MIN[1], '.'.join(map(str, _version)) or '没有')),
             Check(name='Docker 守护进程在运行', ok=bool(_daemon),
-                  expr='docker 连不上守护进程（`docker info` 失败）：启动 Docker，或检查 DOCKER_HOST'))
+                  expr='Docker Engine {}'.format(_daemon) if _daemon else 'docker 连不上守护进程（`docker info` 失败）：启动 Docker，或检查 DOCKER_HOST'))
     _CHECKED['exe'] = _exe
     return _exe
 

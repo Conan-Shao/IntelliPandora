@@ -112,6 +112,15 @@ class TestWhatAnAgentReads:
                                            'nothing -- pass them to assert_all(), or drop the line')
         assert _out['ok'] is True
 
+    def test_failures_without_a_baseline(self):
+        _failed = RunResult(run_id='r', cases=[CaseResult('t.py::a', 'failed', message='fee = 120')])
+        assert _failed.summary()['no_baseline_hint'] == (
+            'no judgement baseline to tell which of these ever passed. Triage cannot see a wrong expectation: for a case '
+            'just written, check it against the requirement, not against what the system returned')
+        _failed.baseline = 'conf/judgements.json'
+        assert 'no_baseline_hint' not in _failed.summary()
+        assert 'no_baseline_hint' not in RunResult(run_id='r', cases=[CaseResult('t.py::a', 'passed')]).summary()
+
     def test_a_long_list_of_them_is_cut(self):
         _run = RunResult(run_id='r', cases=[CaseResult('t.py::a', 'passed', unasserted=[
             {'claim': str(_i), 'ok': True, 'expr': '', 'at': 't.py:1'} for _i in range(500)])])

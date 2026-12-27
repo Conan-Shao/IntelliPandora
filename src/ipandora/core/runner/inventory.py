@@ -88,9 +88,28 @@ def _clear(text: str) -> str:
     return redact_text(text or '')
 
 
-def _claims(case) -> List[str]:
+def _claims_of(checks) -> List[str]:
     return sorted({_clear(_c.get('claim') or _c.get('name') or '')
-                   for _c in case.checks if _c.get('kind', 'assert') != 'gap'} - {''})
+                   for _c in checks if _c.get('kind', 'assert') != 'gap'} - {''})
+
+
+def _claims(case) -> List[str]:
+    return _claims_of(case.own_checks)
+
+
+def _fixtures(result: RunResult) -> Dict[str, List[str]]:
+    """
+    What each shared fixture judged, whichever cases it ran in: in a parallel run every worker sets
+    its own up. Not one with a judgement that did not hold: it stopped there, and what it did not
+    reach would read as removed.
+    """
+    _checks = {}
+    for _case in result.cases:
+        for _c in _case.checks:
+            if _c.get('fixture'):
+                _checks.setdefault(_c['fixture'], []).append(_c)
+    return {_name: _claims_of(_all) for _name, _all in sorted(_checks.items())
+            if all(_c.get('ok') or _c.get('kind') == 'gap' for _c in _all)}
 
 
 def case_entry(case) -> Optional[Dict[str, Any]]:
@@ -117,7 +136,13 @@ def build(result: RunResult) -> Dict[str, Any]:
             _cases[_case.nodeid] = _entry
     for _nodeid in result.deselected or ():
         _cases.setdefault(_nodeid, {'state': S_EXCLUDED, 'claims': []})
-    return {'version': VERSION, 'selector': result.selector, 'cases': _cases}
+    return _with_fixtures({'version': VERSION, 'selector': result.selector, 'cases': _cases}, _fixtures(result))
+
+
+def _with_fixtures(inventory: Dict[str, Any], fixtures: Dict[str, List[str]]) -> Dict[str, Any]:
+    if fixtures:                        # most suites have none: their file does not change
+        inventory['fixtures'] = fixtures
+    return inventory
 
 
 def load(path: str) -> Optional[Dict[str, Any]]:
@@ -188,8 +213,10 @@ def updated(old: Optional[Dict[str, Any]], result: RunResult) -> Dict[str, Any]:
             continue
         _cases[_nodeid] = _entry
     _cases.update(_new['cases'])
-    return {'version': VERSION, 'selector': old.get('selector', result.selector),
-            'cases': _cases}
+    # a fixture no case asked for this time keeps its entry, unless everything ran: then it is gone
+    _fixtures_now = dict({} if _same_scope else old.get('fixtures') or {}, **_new.get('fixtures', {}))
+    return _with_fixtures({'version': VERSION, 'selector': old.get('selector', result.selector),
+                           'cases': _cases}, _fixtures_now)
 
 
 # --------------------------------------------------------------------------
@@ -333,7 +360,9 @@ def compare(baseline: Optional[Dict[str, Any]], result: RunResult) -> List[Findi
     if not baseline:
         return []
     _base = baseline.get('cases', {})
-    _now = build(result)['cases']
+    _built = build(result)
+    _now, _shared = _built['cases'], _built.get('fixtures', {})
+    _moved = {_claim for _claims_ in _shared.values() for _claim in _claims_}
     _messages = {_c.nodeid: _c.message for _c in result.cases}
     _findings = []
 
@@ -365,7 +394,13 @@ def compare(baseline: Optional[Dict[str, Any]], result: RunResult) -> List[Findi
             _findings.append(Finding(NOW_EXCLUDED, _nodeid, before='原本通过',
                                      note='被 --exclude-flaky 排除'))
         elif _state == S_PASSED:
-            _findings.extend(_diff_claims(_nodeid, _before.get('claims', []), _entry['claims']))
+            # a baseline from before fixtures had entries of their own holds them under a case: not removed
+            _old = [_c for _c in _before.get('claims', []) if _c in _entry['claims'] or _c not in _moved]
+            _findings.extend(_diff_claims(_nodeid, _old, _entry['claims']))
+
+    for _name, _before in (baseline.get('fixtures') or {}).items():
+        if _name in _shared:
+            _findings.extend(_diff_claims('夹具 ' + _name, _before, _shared[_name]))
 
     if full_scope_of(baseline, result):
         _present = {_c.nodeid for _c in result.cases} | set(result.deselected or ())

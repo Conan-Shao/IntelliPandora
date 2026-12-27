@@ -223,12 +223,12 @@ class TestASeries:
         assert said(series(9, 9).at_most(5)) == (
             '冷启动：样本太少（2 次，至少 3 次）', True, Kind.GAP, Source.PERF, series(9, 9).evidence(), '冷启动中位数（ms） <= 5')
         _s = series(100, 200, 400)
-        assert said(_s.at_most(900)) == (
+        assert said(_s.at_most(300)) == (
             '冷启动中位数', False, Kind.ASSERT, Source.PERF,
             '测量不稳定：四分位距 150 ms，是中位数的 75%，超过 25%，也超过这项指标的下限 50 ms；' + _s.evidence(),
-            '冷启动中位数（ms） <= 900')
+            '冷启动中位数（ms） <= 300')
         _s = series(1, 2, 4, key='x')
-        assert _s.at_most(9).expr == '测量不稳定：四分位距 1.5 ms，是中位数的 75%，超过 25%；' + _s.evidence()
+        assert _s.at_most(2).expr == '测量不稳定：四分位距 1.5 ms，是中位数的 75%，超过 25%；' + _s.evidence()
 
 
 class TestTheBaseline:
