@@ -51,6 +51,12 @@ def site(tmp_path_factory):
     class _Quiet(SimpleHTTPRequestHandler):
         def log_message(self, *args):
             pass
+
+        def end_headers(self):
+            # asked again on every load (a 304): without it a browser guesses from the file's age how long it
+            # may keep one, and a run slow enough had Firefox load the page without asking at all (CR88)
+            self.send_header('Cache-Control', 'no-cache')
+            super().end_headers()
     _server = ThreadingHTTPServer(('127.0.0.1', 0), partial(_Quiet, directory=str(_root)))
     _server.daemon_threads = True
     threading.Thread(target=_server.serve_forever, daemon=True).start()
@@ -118,12 +124,7 @@ def test_a_page_load_from_a_warm_cache(site, tab, other_browser):
     _name = other_browser.browser_type.name
     _load = perf.page_load(tab, site + '/shop.html', runs=2, cache='warm')
     _s = _load.series
-    # Firefox at times gives no responseStart (it is 0: 3 loads of 40 when CR86 counted)
-    if _name == 'firefox' and _s['ttfb'].unavailable:
-        assert 'responseStart 是 0' in _s['ttfb'].unavailable and _s['ttfb'].median is None
-    else:
-        assert _s['ttfb'].unavailable == '' and _s['ttfb'].median > 0
-    for _key in ('fcp', 'lcp', 'load', 'transfer'):
+    for _key in ('ttfb', 'fcp', 'lcp', 'load', 'transfer'):
         assert _s[_key].unavailable == '' and _s[_key].median is not None, _key
     assert _s['fcp'].median <= _s['lcp'].median
     # neither browser gives the entries these are made of: said, not a zero

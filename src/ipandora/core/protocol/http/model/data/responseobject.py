@@ -89,10 +89,14 @@ class PandoraRequest(metaclass=ABCMeta):
             from ipandora.core.evidence import add_exchange
             from ipandora.core.tracing import of_headers
             _identity, _role = self._who()
+            # what went out, as requests prepared it: it hangs the request on its own errors
+            _req = getattr(exc, 'request', None)
             add_exchange(
                 method=str(self.request_object.method).upper(),
-                url=self.request_object.url,
+                url=getattr(_req, 'url', '') or self.request_object.url,
                 ms=round(elapsed * 1000.0, 1),
+                request_headers=dict(getattr(_req, 'headers', None) or self.request_object.kwargs.get('headers') or {}),
+                request_body=_as_text(getattr(_req, 'body', None)),
                 error='{}: {}'.format(type(exc).__name__, exc),
                 identity=_identity, role=_role,
                 # a request that died may still have reached a service that traced it
