@@ -12,6 +12,10 @@ A tag is published only if:
 
 The notes are docs/releases/vX.Y.Z.md when that file exists -- written for
 people, as v1.11.0's were -- or else the version's section of the CHANGELOG.
+They are drafted in docs/releases/unreleased.md, where the version is written vX.Y.Z.
+
+The workflow publishes to PyPI first and makes the GitHub release last: notes GitHub
+would refuse are refused here, before anything is built.
 
 Changes are logged under an `Unreleased` heading at the top of the CHANGELOG
 until a release PR renames it to vX.Y.Z. While it is there, nothing is
@@ -36,6 +40,10 @@ CHANGELOG = os.path.join(REPO, 'src', 'ipandora', 'CHANGELOG')
 NOTES_DIR = os.path.join(REPO, 'docs', 'releases')
 
 _TAG = re.compile(r'^v(\d+)\.(\d+)\.(\d+)$')
+DRAFT = 'vX.Y.Z'
+"""The version as docs/releases/unreleased.md writes it."""
+LIMIT = 125000
+"""Characters GitHub takes in a release's notes."""
 UNRELEASED = 'Unreleased'           # as src/ipandora/version.py
 # Any line underlined by '=' is a version heading, as src/ipandora/version.py
 # reads it: a malformed first heading is then caught, not skipped over.
@@ -81,10 +89,17 @@ def notes(tag: str, changelog: str, notes_dir: str = NOTES_DIR) -> str:
     _file = os.path.join(notes_dir, tag + '.md')
     if os.path.isfile(_file):
         with open(_file, encoding='utf-8') as f:
-            return f.read().strip() + '\n'
-    if not _body:
+            _notes = f.read().strip() + '\n'
+        if DRAFT in _notes:
+            raise ValueError('{} still says {}: write {}'.format(os.path.basename(_file), DRAFT, tag))
+    elif _body:
+        _notes = _body + '\n'
+    else:
         raise ValueError('the CHANGELOG has no entry under {}'.format(tag))
-    return _body + '\n'
+    if len(_notes) > LIMIT:
+        raise ValueError('the notes of {} have {} characters, and GitHub takes {}: write docs/releases/{}.md'.format(
+            tag, len(_notes), LIMIT, tag))
+    return _notes
 
 
 def _parsed(tag: str) -> tuple:

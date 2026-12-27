@@ -1,0 +1,48 @@
+{
+ "against_baseline": {},
+ "against_run": {},
+ "against_run_id": null,
+ "cases": [
+  [
+   "tests/api/test_orders.py::test_a_seller_cannot_read_a_buyers_order",
+   "PASS"
+  ],
+  [
+   "tests/api/test_orders.py::test_refund_of_a_paid_order_returns_the_full_amount",
+   "PASS"
+  ],
+  [
+   "tests/api/test_orders.py::test_without_logging_in_nothing_is_readable",
+   "PASS"
+  ],
+  [
+   "tests/api/test_refunds.py::test_a_refund_returns_exactly_what_was_paid[whole-yuan]",
+   "PASS"
+  ],
+  [
+   "tests/api/test_refunds.py::test_a_refund_returns_exactly_what_was_paid[with-fen]",
+   "PASS"
+  ]
+ ],
+ "exit": 0,
+ "gate_weakened": false,
+ "judgement_changes": [],
+ "ok": true,
+ "totals": {
+  "blocked": 0,
+  "error": 0,
+  "failed": 0,
+  "gap": 0,
+  "passed": 5,
+  "skipped": 0,
+  "total": 5,
+  "unverified": 0
+ },
+ "triage": {},
+ "verdict": {
+  "reasons": {},
+  "releasable": true,
+  "status": "pass"
+ },
+ "weakened": 0
+}

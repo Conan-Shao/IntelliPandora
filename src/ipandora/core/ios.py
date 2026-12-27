@@ -731,8 +731,10 @@ def options(settings_: Dict[str, Any], rootpath: str = '.'):
 class Fixtures:
     """Registered as a pytest plugin when the Appium client is installed (core/runner/plugin.py)."""
 
+    # a class method: pytest 10 refuses a session's fixture bound to an instance, and 9.2 warns of it
     @pytest.fixture(scope='session')
-    def ios_driver(self, request):
+    @classmethod
+    def ios_driver(cls, request):
         """The Appium session on `ios.server`, for the whole test session: the app installed once."""
         from appium import webdriver
         _s = settings()

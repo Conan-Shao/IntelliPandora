@@ -1,0 +1,988 @@
+{
+  "title": "IntelliPandora Test Report",
+  "run_id": "run-20261227-052645-271",
+  "selector": "tests/api",
+  "env": "",
+  "generated": "2026-12-27 05:26:46",
+  "duration": 1.067,
+  "ok": true,
+  "view": "tests",
+  "verdict": {
+    "status": "pass",
+    "label": "可以放行",
+    "releasable": true,
+    "sentence": "5 条用例全部通过。",
+    "reasons": []
+  },
+  "totals": {
+    "total": 5,
+    "passed": 5,
+    "failed": 0,
+    "error": 0,
+    "skipped": 0,
+    "blocked": 0,
+    "gap": 0,
+    "unverified": 0
+  },
+  "pass_rate": "100.0%",
+  "pass_rate_basis": {
+    "passed": 5,
+    "denominator": 5,
+    "not_counted": {}
+  },
+  "pass_rate_note": "所有用例都计入分母",
+  "gate_weakened": false,
+  "collect_error": "",
+  "baseline": "",
+  "judgement_changes": [],
+  "weakened": 0,
+  "against_baseline": {},
+  "against_run": {},
+  "triage": {
+    "headline": "nothing to triage",
+    "by_category": {},
+    "blames_system_under_test": 0,
+    "findings": []
+  },
+  "check_totals": {
+    "passed": 24,
+    "failed": 0,
+    "gap": 0
+  },
+  "by_source": {
+    "api": {
+      "passed": 19,
+      "failed": 0
+    },
+    "schema": {
+      "passed": 5,
+      "failed": 0
+    }
+  },
+  "gaps": [],
+  "coverage": [
+    {
+      "id": "0",
+      "title": "role × channel",
+      "note": "",
+      "y_label": "role",
+      "x_labels": [
+        "api",
+        "web"
+      ],
+      "rows": [
+        {
+          "label": "buyer",
+          "cells": [
+            {
+              "label": "api",
+              "cases": [
+                {
+                  "name": "test_refund_of_a_paid_order_returns_the_full_amount",
+                  "nodeid": "tests/api/test_orders.py::test_refund_of_a_paid_order_returns_the_full_amount",
+                  "status": "PASS"
+                },
+                {
+                  "name": "test_a_refund_returns_exactly_what_was_paid[whole-yuan]",
+                  "nodeid": "tests/api/test_refunds.py::test_a_refund_returns_exactly_what_was_paid[whole-yuan]",
+                  "status": "PASS"
+                },
+                {
+                  "name": "test_a_refund_returns_exactly_what_was_paid[with-fen]",
+                  "nodeid": "tests/api/test_refunds.py::test_a_refund_returns_exactly_what_was_paid[with-fen]",
+                  "status": "PASS"
+                }
+              ],
+              "status": "pass"
+            },
+            {
+              "label": "web",
+              "cases": [],
+              "status": "none"
+            }
+          ]
+        },
+        {
+          "label": "seller",
+          "cells": [
+            {
+              "label": "api",
+              "cases": [
+                {
+                  "name": "test_a_seller_cannot_read_a_buyers_order",
+                  "nodeid": "tests/api/test_orders.py::test_a_seller_cannot_read_a_buyers_order",
+                  "status": "PASS"
+                }
+              ],
+              "status": "pass"
+            },
+            {
+              "label": "web",
+              "cases": [],
+              "status": "none"
+            }
+          ]
+        }
+      ],
+      "filled": 2,
+      "total": 4,
+      "problem": ""
+    }
+  ],
+  "coverage_axes": [
+    {
+      "role": [
+        "buyer",
+        "seller"
+      ],
+      "channel": [
+        "api",
+        "web"
+      ]
+    }
+  ],
+  "shards": [],
+  "merge_conflicts": [],
+  "duplicates": 0,
+  "flaky": [],
+  "cases": [
+    {
+      "name": "test_refund_of_a_paid_order_returns_the_full_amount",
+      "nodeid": "tests/api/test_orders.py::test_refund_of_a_paid_order_returns_the_full_amount",
+      "status": "PASS",
+      "duration": 0.016,
+      "message": "",
+      "category": "",
+      "reason": "",
+      "next_step": "",
+      "confidence": "",
+      "suite": "test_orders.py",
+      "title": "已支付的订单全额退款，退款金额等于实付金额",
+      "dims": {
+        "role": "buyer",
+        "channel": "api"
+      },
+      "flaky": "",
+      "checks": [
+        {
+          "name": "请求成功 (2xx)",
+          "ok": true,
+          "kind": "assert",
+          "expr": "status = 201",
+          "src": "api",
+          "claim": "status is 2xx"
+        },
+        {
+          "name": "存在字段 data.id",
+          "ok": true,
+          "kind": "assert",
+          "expr": "data.id present",
+          "src": "schema",
+          "claim": "data.id exists"
+        },
+        {
+          "name": "请求成功 (2xx)",
+          "ok": true,
+          "kind": "assert",
+          "expr": "status = 200",
+          "src": "api",
+          "claim": "status is 2xx"
+        },
+        {
+          "name": "请求成功 (2xx)",
+          "ok": true,
+          "kind": "assert",
+          "expr": "status = 200",
+          "src": "api",
+          "claim": "status is 2xx"
+        },
+        {
+          "name": "data.refund_amount == Decimal('100.50')",
+          "ok": true,
+          "kind": "assert",
+          "expr": "data.refund_amount = Decimal('100.50') (expected Decimal('100.50'))",
+          "src": "api",
+          "claim": "data.refund_amount == Decimal('100.50')"
+        },
+        {
+          "name": "data.status == 'REFUNDED'",
+          "ok": true,
+          "kind": "assert",
+          "expr": "data.status = 'REFUNDED' (expected 'REFUNDED')",
+          "src": "api",
+          "claim": "data.status == 'REFUNDED'"
+        }
+      ],
+      "exchanges": [
+        {
+          "method": "POST",
+          "url": "http://127.0.0.1:34091/api/login",
+          "status": 200,
+          "reason": "OK",
+          "ms": 5.0,
+          "request_headers": {
+            "User-Agent": "python-requests/2.34.2",
+            "Accept-Encoding": "gzip, deflate",
+            "Accept": "*/*",
+            "Connection": "keep-alive",
+            "Content-type": "application/json",
+            "Content-Length": "37"
+          },
+          "request_body": "{\n  \"user\": \"buyer\",\n  \"password\": \"***REDACTED***\"\n}",
+          "response_headers": {
+            "Server": "BaseHTTP/0.6 Python/3.12.3",
+            "Date": "Sun, 27 Dec 2026 05:26:45 GMT",
+            "Content-Type": "application/json",
+            "Set-Cookie": "***REDACTED***",
+            "Content-Length": "45"
+          },
+          "response_body": "{\n  \"token\": \"***REDACTED***\",\n  \"expires_in\": 3600\n}",
+          "error": "",
+          "identity": "buyer",
+          "role": "login",
+          "trace_id": "",
+          "protocol": ""
+        },
+        {
+          "method": "POST",
+          "url": "http://127.0.0.1:34091/api/orders",
+          "status": 201,
+          "reason": "Created",
+          "ms": 3.2,
+          "request_headers": {
+            "User-Agent": "python-requests/2.34.2",
+            "Accept-Encoding": "gzip, deflate",
+            "Accept": "*/*",
+            "Connection": "keep-alive",
+            "Content-type": "application/json",
+            "Authorization": "***REDACTED***",
+            "Cookie": "***REDACTED***",
+            "Content-Length": "42"
+          },
+          "request_body": "{\n  \"sku\": \"SKU-15613-1\",\n  \"amount\": \"100.50\"\n}",
+          "response_headers": {
+            "Server": "BaseHTTP/0.6 Python/3.12.3",
+            "Date": "Sun, 27 Dec 2026 05:26:45 GMT",
+            "Content-Type": "application/json",
+            "Content-Length": "78"
+          },
+          "response_body": "{\n  \"data\": {\n    \"id\": 1,\n    \"owner\": \"buyer\",\n    \"status\": \"CREATED\",\n    \"amount\": \"100.50\"\n  }\n}",
+          "error": "",
+          "identity": "buyer",
+          "role": "",
+          "trace_id": "",
+          "protocol": ""
+        },
+        {
+          "method": "POST",
+          "url": "http://127.0.0.1:34091/api/orders/1/pay",
+          "status": 200,
+          "reason": "OK",
+          "ms": 1.2,
+          "request_headers": {
+            "User-Agent": "python-requests/2.34.2",
+            "Accept-Encoding": "gzip, deflate",
+            "Accept": "*/*",
+            "Connection": "keep-alive",
+            "Content-type": "application/json",
+            "Authorization": "***REDACTED***",
+            "Cookie": "***REDACTED***",
+            "Content-Length": "0"
+          },
+          "request_body": null,
+          "response_headers": {
+            "Server": "BaseHTTP/0.6 Python/3.12.3",
+            "Date": "Sun, 27 Dec 2026 05:26:45 GMT",
+            "Content-Type": "application/json",
+            "Content-Length": "75"
+          },
+          "response_body": "{\n  \"data\": {\n    \"id\": 1,\n    \"owner\": \"buyer\",\n    \"status\": \"PAID\",\n    \"amount\": \"100.50\"\n  }\n}",
+          "error": "",
+          "identity": "buyer",
+          "role": "",
+          "trace_id": "",
+          "protocol": ""
+        },
+        {
+          "method": "POST",
+          "url": "http://127.0.0.1:34091/api/orders/1/refund",
+          "status": 200,
+          "reason": "OK",
+          "ms": 1.2,
+          "request_headers": {
+            "User-Agent": "python-requests/2.34.2",
+            "Accept-Encoding": "gzip, deflate",
+            "Accept": "*/*",
+            "Connection": "keep-alive",
+            "Content-type": "application/json",
+            "Authorization": "***REDACTED***",
+            "Cookie": "***REDACTED***",
+            "Content-Length": "0"
+          },
+          "request_body": null,
+          "response_headers": {
+            "Server": "BaseHTTP/0.6 Python/3.12.3",
+            "Date": "Sun, 27 Dec 2026 05:26:45 GMT",
+            "Content-Type": "application/json",
+            "Content-Length": "106"
+          },
+          "response_body": "{\n  \"data\": {\n    \"id\": 1,\n    \"owner\": \"buyer\",\n    \"status\": \"REFUNDED\",\n    \"amount\": \"100.50\",\n    \"refund_amount\": \"100.50\"\n  }\n}",
+          "error": "",
+          "identity": "buyer",
+          "role": "",
+          "trace_id": "",
+          "protocol": ""
+        }
+      ],
+      "artifacts": [],
+      "faults": [],
+      "trace_id": "",
+      "trace_url": "",
+      "checks_passed": 6,
+      "checks_failed": 0,
+      "gaps": []
+    },
+    {
+      "name": "test_a_seller_cannot_read_a_buyers_order",
+      "nodeid": "tests/api/test_orders.py::test_a_seller_cannot_read_a_buyers_order",
+      "status": "PASS",
+      "duration": 0.012,
+      "message": "",
+      "category": "",
+      "reason": "",
+      "next_step": "",
+      "confidence": "",
+      "suite": "test_orders.py",
+      "title": "别人的订单读不到：卖家查买家的订单返回 403",
+      "dims": {
+        "role": "seller",
+        "channel": "api"
+      },
+      "flaky": "",
+      "checks": [
+        {
+          "name": "请求成功 (2xx)",
+          "ok": true,
+          "kind": "assert",
+          "expr": "status = 201",
+          "src": "api",
+          "claim": "status is 2xx"
+        },
+        {
+          "name": "存在字段 data.id",
+          "ok": true,
+          "kind": "assert",
+          "expr": "data.id present",
+          "src": "schema",
+          "claim": "data.id exists"
+        },
+        {
+          "name": "请求成功 (2xx)",
+          "ok": true,
+          "kind": "assert",
+          "expr": "status = 200",
+          "src": "api",
+          "claim": "status is 2xx"
+        },
+        {
+          "name": "状态码为 403",
+          "ok": true,
+          "kind": "assert",
+          "expr": "status = 403 (expected 403)",
+          "src": "api",
+          "claim": "status == 403"
+        }
+      ],
+      "exchanges": [
+        {
+          "method": "POST",
+          "url": "http://127.0.0.1:34091/api/orders",
+          "status": 201,
+          "reason": "Created",
+          "ms": 1.1,
+          "request_headers": {
+            "User-Agent": "python-requests/2.34.2",
+            "Accept-Encoding": "gzip, deflate",
+            "Accept": "*/*",
+            "Connection": "keep-alive",
+            "Content-type": "application/json",
+            "Authorization": "***REDACTED***",
+            "Cookie": "***REDACTED***",
+            "Content-Length": "42"
+          },
+          "request_body": "{\n  \"sku\": \"SKU-15613-2\",\n  \"amount\": \"100.50\"\n}",
+          "response_headers": {
+            "Server": "BaseHTTP/0.6 Python/3.12.3",
+            "Date": "Sun, 27 Dec 2026 05:26:45 GMT",
+            "Content-Type": "application/json",
+            "Content-Length": "78"
+          },
+          "response_body": "{\n  \"data\": {\n    \"id\": 2,\n    \"owner\": \"buyer\",\n    \"status\": \"CREATED\",\n    \"amount\": \"100.50\"\n  }\n}",
+          "error": "",
+          "identity": "buyer",
+          "role": "",
+          "trace_id": "",
+          "protocol": ""
+        },
+        {
+          "method": "POST",
+          "url": "http://127.0.0.1:34091/api/orders/2/pay",
+          "status": 200,
+          "reason": "OK",
+          "ms": 1.2,
+          "request_headers": {
+            "User-Agent": "python-requests/2.34.2",
+            "Accept-Encoding": "gzip, deflate",
+            "Accept": "*/*",
+            "Connection": "keep-alive",
+            "Content-type": "application/json",
+            "Authorization": "***REDACTED***",
+            "Cookie": "***REDACTED***",
+            "Content-Length": "0"
+          },
+          "request_body": null,
+          "response_headers": {
+            "Server": "BaseHTTP/0.6 Python/3.12.3",
+            "Date": "Sun, 27 Dec 2026 05:26:45 GMT",
+            "Content-Type": "application/json",
+            "Content-Length": "75"
+          },
+          "response_body": "{\n  \"data\": {\n    \"id\": 2,\n    \"owner\": \"buyer\",\n    \"status\": \"PAID\",\n    \"amount\": \"100.50\"\n  }\n}",
+          "error": "",
+          "identity": "buyer",
+          "role": "",
+          "trace_id": "",
+          "protocol": ""
+        },
+        {
+          "method": "POST",
+          "url": "http://127.0.0.1:34091/api/login",
+          "status": 200,
+          "reason": "OK",
+          "ms": 3.7,
+          "request_headers": {
+            "User-Agent": "python-requests/2.34.2",
+            "Accept-Encoding": "gzip, deflate",
+            "Accept": "*/*",
+            "Connection": "keep-alive",
+            "Content-type": "application/json",
+            "Content-Length": "38"
+          },
+          "request_body": "{\n  \"user\": \"seller\",\n  \"password\": \"***REDACTED***\"\n}",
+          "response_headers": {
+            "Server": "BaseHTTP/0.6 Python/3.12.3",
+            "Date": "Sun, 27 Dec 2026 05:26:45 GMT",
+            "Content-Type": "application/json",
+            "Set-Cookie": "***REDACTED***",
+            "Content-Length": "46"
+          },
+          "response_body": "{\n  \"token\": \"***REDACTED***\",\n  \"expires_in\": 3600\n}",
+          "error": "",
+          "identity": "seller",
+          "role": "login",
+          "trace_id": "",
+          "protocol": ""
+        },
+        {
+          "method": "GET",
+          "url": "http://127.0.0.1:34091/api/orders/2",
+          "status": 403,
+          "reason": "Forbidden",
+          "ms": 3.1,
+          "request_headers": {
+            "User-Agent": "python-requests/2.34.2",
+            "Accept-Encoding": "gzip, deflate",
+            "Accept": "*/*",
+            "Connection": "keep-alive",
+            "Content-type": "application/json",
+            "Authorization": "***REDACTED***",
+            "Cookie": "***REDACTED***"
+          },
+          "request_body": null,
+          "response_headers": {
+            "Server": "BaseHTTP/0.6 Python/3.12.3",
+            "Date": "Sun, 27 Dec 2026 05:26:45 GMT",
+            "Content-Type": "application/json",
+            "Content-Length": "29"
+          },
+          "response_body": "{\n  \"message\": \"not your order\"\n}",
+          "error": "",
+          "identity": "seller",
+          "role": "",
+          "trace_id": "",
+          "protocol": ""
+        }
+      ],
+      "artifacts": [],
+      "faults": [],
+      "trace_id": "",
+      "trace_url": "",
+      "checks_passed": 4,
+      "checks_failed": 0,
+      "gaps": []
+    },
+    {
+      "name": "test_without_logging_in_nothing_is_readable",
+      "nodeid": "tests/api/test_orders.py::test_without_logging_in_nothing_is_readable",
+      "status": "PASS",
+      "duration": 0.009,
+      "message": "",
+      "category": "",
+      "reason": "",
+      "next_step": "",
+      "confidence": "",
+      "suite": "test_orders.py",
+      "title": "未登录访问订单返回 401",
+      "dims": {},
+      "flaky": "",
+      "checks": [
+        {
+          "name": "请求成功 (2xx)",
+          "ok": true,
+          "kind": "assert",
+          "expr": "status = 201",
+          "src": "api",
+          "claim": "status is 2xx"
+        },
+        {
+          "name": "存在字段 data.id",
+          "ok": true,
+          "kind": "assert",
+          "expr": "data.id present",
+          "src": "schema",
+          "claim": "data.id exists"
+        },
+        {
+          "name": "请求成功 (2xx)",
+          "ok": true,
+          "kind": "assert",
+          "expr": "status = 200",
+          "src": "api",
+          "claim": "status is 2xx"
+        },
+        {
+          "name": "状态码为 401",
+          "ok": true,
+          "kind": "assert",
+          "expr": "status = 401 (expected 401)",
+          "src": "api",
+          "claim": "status == 401"
+        }
+      ],
+      "exchanges": [
+        {
+          "method": "POST",
+          "url": "http://127.0.0.1:34091/api/orders",
+          "status": 201,
+          "reason": "Created",
+          "ms": 1.2,
+          "request_headers": {
+            "User-Agent": "python-requests/2.34.2",
+            "Accept-Encoding": "gzip, deflate",
+            "Accept": "*/*",
+            "Connection": "keep-alive",
+            "Content-type": "application/json",
+            "Authorization": "***REDACTED***",
+            "Cookie": "***REDACTED***",
+            "Content-Length": "42"
+          },
+          "request_body": "{\n  \"sku\": \"SKU-15613-3\",\n  \"amount\": \"100.50\"\n}",
+          "response_headers": {
+            "Server": "BaseHTTP/0.6 Python/3.12.3",
+            "Date": "Sun, 27 Dec 2026 05:26:45 GMT",
+            "Content-Type": "application/json",
+            "Content-Length": "78"
+          },
+          "response_body": "{\n  \"data\": {\n    \"id\": 3,\n    \"owner\": \"buyer\",\n    \"status\": \"CREATED\",\n    \"amount\": \"100.50\"\n  }\n}",
+          "error": "",
+          "identity": "buyer",
+          "role": "",
+          "trace_id": "",
+          "protocol": ""
+        },
+        {
+          "method": "POST",
+          "url": "http://127.0.0.1:34091/api/orders/3/pay",
+          "status": 200,
+          "reason": "OK",
+          "ms": 5.1,
+          "request_headers": {
+            "User-Agent": "python-requests/2.34.2",
+            "Accept-Encoding": "gzip, deflate",
+            "Accept": "*/*",
+            "Connection": "keep-alive",
+            "Content-type": "application/json",
+            "Authorization": "***REDACTED***",
+            "Cookie": "***REDACTED***",
+            "Content-Length": "0"
+          },
+          "request_body": null,
+          "response_headers": {
+            "Server": "BaseHTTP/0.6 Python/3.12.3",
+            "Date": "Sun, 27 Dec 2026 05:26:45 GMT",
+            "Content-Type": "application/json",
+            "Content-Length": "75"
+          },
+          "response_body": "{\n  \"data\": {\n    \"id\": 3,\n    \"owner\": \"buyer\",\n    \"status\": \"PAID\",\n    \"amount\": \"100.50\"\n  }\n}",
+          "error": "",
+          "identity": "buyer",
+          "role": "",
+          "trace_id": "",
+          "protocol": ""
+        },
+        {
+          "method": "GET",
+          "url": "http://127.0.0.1:34091/api/orders/3",
+          "status": 401,
+          "reason": "Unauthorized",
+          "ms": 1.1,
+          "request_headers": {
+            "User-Agent": "python-requests/2.34.2",
+            "Accept-Encoding": "gzip, deflate",
+            "Accept": "*/*",
+            "Connection": "keep-alive",
+            "Content-type": "application/json"
+          },
+          "request_body": null,
+          "response_headers": {
+            "Server": "BaseHTTP/0.6 Python/3.12.3",
+            "Date": "Sun, 27 Dec 2026 05:26:45 GMT",
+            "Content-Type": "application/json",
+            "Content-Length": "28"
+          },
+          "response_body": "{\n  \"message\": \"not logged in\"\n}",
+          "error": "",
+          "identity": "anonymous",
+          "role": "",
+          "trace_id": "",
+          "protocol": ""
+        }
+      ],
+      "artifacts": [],
+      "faults": [],
+      "trace_id": "",
+      "trace_url": "",
+      "checks_passed": 4,
+      "checks_failed": 0,
+      "gaps": []
+    },
+    {
+      "name": "test_a_refund_returns_exactly_what_was_paid[whole-yuan]",
+      "nodeid": "tests/api/test_refunds.py::test_a_refund_returns_exactly_what_was_paid[whole-yuan]",
+      "status": "PASS",
+      "duration": 0.01,
+      "message": "",
+      "category": "",
+      "reason": "",
+      "next_step": "",
+      "confidence": "",
+      "suite": "test_refunds.py",
+      "title": "退款金额与实付金额完全一致，分也不差",
+      "dims": {
+        "role": "buyer",
+        "channel": "api"
+      },
+      "flaky": "",
+      "checks": [
+        {
+          "name": "请求成功 (2xx)",
+          "ok": true,
+          "kind": "assert",
+          "expr": "status = 201",
+          "src": "api",
+          "claim": "status is 2xx"
+        },
+        {
+          "name": "存在字段 data.id",
+          "ok": true,
+          "kind": "assert",
+          "expr": "data.id present",
+          "src": "schema",
+          "claim": "data.id exists"
+        },
+        {
+          "name": "请求成功 (2xx)",
+          "ok": true,
+          "kind": "assert",
+          "expr": "status = 200",
+          "src": "api",
+          "claim": "status is 2xx"
+        },
+        {
+          "name": "请求成功 (2xx)",
+          "ok": true,
+          "kind": "assert",
+          "expr": "status = 200",
+          "src": "api",
+          "claim": "status is 2xx"
+        },
+        {
+          "name": "data.refund_amount == Decimal('100.00')",
+          "ok": true,
+          "kind": "assert",
+          "expr": "data.refund_amount = Decimal('100.00') (expected Decimal('100.00'))",
+          "src": "api",
+          "claim": "data.refund_amount == Decimal('100.00')"
+        }
+      ],
+      "exchanges": [
+        {
+          "method": "POST",
+          "url": "http://127.0.0.1:34091/api/orders",
+          "status": 201,
+          "reason": "Created",
+          "ms": 4.8,
+          "request_headers": {
+            "User-Agent": "python-requests/2.34.2",
+            "Accept-Encoding": "gzip, deflate",
+            "Accept": "*/*",
+            "Connection": "keep-alive",
+            "Content-type": "application/json",
+            "Authorization": "***REDACTED***",
+            "Cookie": "***REDACTED***",
+            "Content-Length": "42"
+          },
+          "request_body": "{\n  \"sku\": \"SKU-15613-4\",\n  \"amount\": \"100.00\"\n}",
+          "response_headers": {
+            "Server": "BaseHTTP/0.6 Python/3.12.3",
+            "Date": "Sun, 27 Dec 2026 05:26:45 GMT",
+            "Content-Type": "application/json",
+            "Content-Length": "78"
+          },
+          "response_body": "{\n  \"data\": {\n    \"id\": 4,\n    \"owner\": \"buyer\",\n    \"status\": \"CREATED\",\n    \"amount\": \"100.00\"\n  }\n}",
+          "error": "",
+          "identity": "buyer",
+          "role": "",
+          "trace_id": "",
+          "protocol": ""
+        },
+        {
+          "method": "POST",
+          "url": "http://127.0.0.1:34091/api/orders/4/pay",
+          "status": 200,
+          "reason": "OK",
+          "ms": 1.2,
+          "request_headers": {
+            "User-Agent": "python-requests/2.34.2",
+            "Accept-Encoding": "gzip, deflate",
+            "Accept": "*/*",
+            "Connection": "keep-alive",
+            "Content-type": "application/json",
+            "Authorization": "***REDACTED***",
+            "Cookie": "***REDACTED***",
+            "Content-Length": "0"
+          },
+          "request_body": null,
+          "response_headers": {
+            "Server": "BaseHTTP/0.6 Python/3.12.3",
+            "Date": "Sun, 27 Dec 2026 05:26:45 GMT",
+            "Content-Type": "application/json",
+            "Content-Length": "75"
+          },
+          "response_body": "{\n  \"data\": {\n    \"id\": 4,\n    \"owner\": \"buyer\",\n    \"status\": \"PAID\",\n    \"amount\": \"100.00\"\n  }\n}",
+          "error": "",
+          "identity": "buyer",
+          "role": "",
+          "trace_id": "",
+          "protocol": ""
+        },
+        {
+          "method": "POST",
+          "url": "http://127.0.0.1:34091/api/orders/4/refund",
+          "status": 200,
+          "reason": "OK",
+          "ms": 2.0,
+          "request_headers": {
+            "User-Agent": "python-requests/2.34.2",
+            "Accept-Encoding": "gzip, deflate",
+            "Accept": "*/*",
+            "Connection": "keep-alive",
+            "Content-type": "application/json",
+            "Authorization": "***REDACTED***",
+            "Cookie": "***REDACTED***",
+            "Content-Length": "0"
+          },
+          "request_body": null,
+          "response_headers": {
+            "Server": "BaseHTTP/0.6 Python/3.12.3",
+            "Date": "Sun, 27 Dec 2026 05:26:45 GMT",
+            "Content-Type": "application/json",
+            "Content-Length": "106"
+          },
+          "response_body": "{\n  \"data\": {\n    \"id\": 4,\n    \"owner\": \"buyer\",\n    \"status\": \"REFUNDED\",\n    \"amount\": \"100.00\",\n    \"refund_amount\": \"100.00\"\n  }\n}",
+          "error": "",
+          "identity": "buyer",
+          "role": "",
+          "trace_id": "",
+          "protocol": ""
+        }
+      ],
+      "artifacts": [],
+      "faults": [],
+      "trace_id": "",
+      "trace_url": "",
+      "checks_passed": 5,
+      "checks_failed": 0,
+      "gaps": []
+    },
+    {
+      "name": "test_a_refund_returns_exactly_what_was_paid[with-fen]",
+      "nodeid": "tests/api/test_refunds.py::test_a_refund_returns_exactly_what_was_paid[with-fen]",
+      "status": "PASS",
+      "duration": 0.514,
+      "message": "",
+      "category": "",
+      "reason": "",
+      "next_step": "",
+      "confidence": "",
+      "suite": "test_refunds.py",
+      "title": "退款金额与实付金额完全一致，分也不差",
+      "dims": {
+        "role": "buyer",
+        "channel": "api"
+      },
+      "flaky": "",
+      "checks": [
+        {
+          "name": "请求成功 (2xx)",
+          "ok": true,
+          "kind": "assert",
+          "expr": "status = 201",
+          "src": "api",
+          "claim": "status is 2xx"
+        },
+        {
+          "name": "存在字段 data.id",
+          "ok": true,
+          "kind": "assert",
+          "expr": "data.id present",
+          "src": "schema",
+          "claim": "data.id exists"
+        },
+        {
+          "name": "请求成功 (2xx)",
+          "ok": true,
+          "kind": "assert",
+          "expr": "status = 200",
+          "src": "api",
+          "claim": "status is 2xx"
+        },
+        {
+          "name": "请求成功 (2xx)",
+          "ok": true,
+          "kind": "assert",
+          "expr": "status = 200",
+          "src": "api",
+          "claim": "status is 2xx"
+        },
+        {
+          "name": "data.refund_amount == Decimal('0.01')",
+          "ok": true,
+          "kind": "assert",
+          "expr": "data.refund_amount = Decimal('0.01') (expected Decimal('0.01'))",
+          "src": "api",
+          "claim": "data.refund_amount == Decimal('0.01')"
+        }
+      ],
+      "exchanges": [
+        {
+          "method": "POST",
+          "url": "http://127.0.0.1:34091/api/orders",
+          "status": 201,
+          "reason": "Created",
+          "ms": 5.6,
+          "request_headers": {
+            "User-Agent": "python-requests/2.34.2",
+            "Accept-Encoding": "gzip, deflate",
+            "Accept": "*/*",
+            "Connection": "keep-alive",
+            "Content-type": "application/json",
+            "Authorization": "***REDACTED***",
+            "Cookie": "***REDACTED***",
+            "Content-Length": "40"
+          },
+          "request_body": "{\n  \"sku\": \"SKU-15613-5\",\n  \"amount\": \"0.01\"\n}",
+          "response_headers": {
+            "Server": "BaseHTTP/0.6 Python/3.12.3",
+            "Date": "Sun, 27 Dec 2026 05:26:45 GMT",
+            "Content-Type": "application/json",
+            "Content-Length": "76"
+          },
+          "response_body": "{\n  \"data\": {\n    \"id\": 5,\n    \"owner\": \"buyer\",\n    \"status\": \"CREATED\",\n    \"amount\": \"0.01\"\n  }\n}",
+          "error": "",
+          "identity": "buyer",
+          "role": "",
+          "trace_id": "",
+          "protocol": ""
+        },
+        {
+          "method": "POST",
+          "url": "http://127.0.0.1:34091/api/orders/5/pay",
+          "status": 200,
+          "reason": "OK",
+          "ms": 1.3,
+          "request_headers": {
+            "User-Agent": "python-requests/2.34.2",
+            "Accept-Encoding": "gzip, deflate",
+            "Accept": "*/*",
+            "Connection": "keep-alive",
+            "Content-type": "application/json",
+            "Authorization": "***REDACTED***",
+            "Cookie": "***REDACTED***",
+            "Content-Length": "0"
+          },
+          "request_body": null,
+          "response_headers": {
+            "Server": "BaseHTTP/0.6 Python/3.12.3",
+            "Date": "Sun, 27 Dec 2026 05:26:45 GMT",
+            "Content-Type": "application/json",
+            "Content-Length": "73"
+          },
+          "response_body": "{\n  \"data\": {\n    \"id\": 5,\n    \"owner\": \"buyer\",\n    \"status\": \"PAID\",\n    \"amount\": \"0.01\"\n  }\n}",
+          "error": "",
+          "identity": "buyer",
+          "role": "",
+          "trace_id": "",
+          "protocol": ""
+        },
+        {
+          "method": "POST",
+          "url": "http://127.0.0.1:34091/api/orders/5/refund",
+          "status": 200,
+          "reason": "OK",
+          "ms": 2.2,
+          "request_headers": {
+            "User-Agent": "python-requests/2.34.2",
+            "Accept-Encoding": "gzip, deflate",
+            "Accept": "*/*",
+            "Connection": "keep-alive",
+            "Content-type": "application/json",
+            "Authorization": "***REDACTED***",
+            "Cookie": "***REDACTED***",
+            "Content-Length": "0"
+          },
+          "request_body": null,
+          "response_headers": {
+            "Server": "BaseHTTP/0.6 Python/3.12.3",
+            "Date": "Sun, 27 Dec 2026 05:26:45 GMT",
+            "Content-Type": "application/json",
+            "Content-Length": "102"
+          },
+          "response_body": "{\n  \"data\": {\n    \"id\": 5,\n    \"owner\": \"buyer\",\n    \"status\": \"REFUNDED\",\n    \"amount\": \"0.01\",\n    \"refund_amount\": \"0.01\"\n  }\n}",
+          "error": "",
+          "identity": "buyer",
+          "role": "",
+          "trace_id": "",
+          "protocol": ""
+        }
+      ],
+      "artifacts": [],
+      "faults": [],
+      "trace_id": "",
+      "trace_url": "",
+      "checks_passed": 5,
+      "checks_failed": 0,
+      "gaps": []
+    }
+  ]
+}

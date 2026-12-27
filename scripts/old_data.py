@@ -24,6 +24,13 @@ What the release concluded each time -- exit codes, the comparison, what got
 weaker, the merged verdict, explain()'s failures, the evaluation verdicts and
 tables -- is written to expected.json beside the files. test_old_data.py has
 this tree do the same with the same files and compares.
+
+    python scripts/old_data.py --root <checkout of vX.Y.Z> --project test/testpackaging/project-vX.Y.Z
+
+A project as a user of that release has it (decision 35 §A6): `ipandora init
+--layout full` by the release, its suite run with the core dependencies, its
+judgements accepted, its report kept. test/testinstall/test_upgrade.py runs it with
+the wheel of this tree.
 """
 import argparse
 import json
@@ -292,12 +299,41 @@ def make(root: str, out: str) -> dict:
     return _expected
 
 
+def make_project(root: str, out: str) -> dict:
+    """The release's own layered project, run once and accepted; expected.json: what the run concluded."""
+    _work = os.path.join(tempfile.gettempdir(), WORK)
+    shutil.rmtree(_work, ignore_errors=True)
+    os.makedirs(_work)
+    _src = os.path.join(_work, 'src')
+    shutil.copytree(os.path.join(os.path.abspath(root), 'src'), _src,
+                    ignore=shutil.ignore_patterns('__pycache__', '*.egg-info'))
+    _project, _env = os.path.join(_work, 'project'), environment(_work, _src)
+    cli(_env, _work, 'init', 'project', '--layout', 'full')
+    # tests/api alone: a page test needs a browser, and is skipped without the web extra
+    _code, _ = cli(_env, _project, 'run', 'tests/api', '--update-baseline')
+    _report = latest_report(_env['IPANDORA_REPORTS_DIR'])
+    shutil.copy(_report, os.path.join(_project, 'report.json'))
+    _expected = dict(conclusions_of_a_run(_report), exit=_code)
+    with open(os.path.join(_project, 'expected.json'), 'w', encoding='utf-8') as _f:
+        json.dump(_expected, _f, ensure_ascii=False, indent=1, sort_keys=True)
+        _f.write('\n')
+    shutil.rmtree(out, ignore_errors=True)
+    # AGENTS.md is for who writes cases in such a project, not for who works on this repository
+    shutil.copytree(_project, out, ignore=shutil.ignore_patterns('__pycache__', '.pytest_cache', 'AGENTS.md', '.github'))
+    return _expected
+
+
 def main(argv) -> int:
     _args = argparse.ArgumentParser(description=__doc__.splitlines()[1])
     _args.add_argument('--root', required=True, help='a checkout of the release')
-    _args.add_argument('--out', required=True, help='the directory to write, replaced whole')
+    _what = _args.add_mutually_exclusive_group(required=True)
+    _what.add_argument('--out', help='the directory to write the files and conclusions to, replaced whole')
+    _what.add_argument('--project', help='the directory to write a project to, replaced whole')
     _opts = _args.parse_args(argv)
-    make(_opts.root, _opts.out)
+    if _opts.project:
+        make_project(_opts.root, _opts.project)
+    else:
+        make(_opts.root, _opts.out)
     return 0
 
 
