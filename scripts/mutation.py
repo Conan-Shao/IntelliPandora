@@ -24,6 +24,7 @@ This script is that practice, automated and scored, which is what the plan's
     scripts/mutation.py --suite runner --min-score 90    # what decides a test run's verdict and what a report carries
     scripts/mutation.py --suite assertion --min-score 90 # the judgement primitives every case is decided by
     scripts/mutation.py --suite protocols --min-score 90 # contract baselines, MCP, Kafka and command judgements
+    scripts/mutation.py --suite transport --min-score 90 # HTTP and gRPC exchanges, and who they are sent as
 
 Scope every run. Mutating all of src/ at once means re-running the suite once
 per mutant across ~10k lines; pairing one module with its own tests keeps a run
@@ -372,6 +373,16 @@ SUITES = {
         ('core/mcptest.py', 'test/testmcptest/test_mcptest_mutants.py'),
         ('core/kafka.py', 'test/testkafka/test_kafka_mutants.py test/testkafka/test_kafka.py '
                           'test/testkafka/test_kafka_cr23.py'),
+    ),
+    # what a case reads its data from and the report shows (docs/design/decisions/35 §A3): an HTTP response's
+    # items, what one HTTP or gRPC call leaves in the evidence, and the credential it is sent with. Each module
+    # by the exact tests written for it, in process and without a server: seconds to a few minutes a module. The
+    # tests that start one (test_auth.py, test_parallel_auth.py, test_transport.py, test_rpc.py) take seconds a mutant.
+    'transport': (
+        ('core/protocol/http/model/handler/responsehandler.py', 'test/testresponse'),
+        ('core/protocol/http/model/data/responseobject.py', 'test/testtransport/test_exchange_mutants.py'),
+        ('core/rpc.py', 'test/testrpc/test_rpc_mutants.py'),
+        ('core/auth.py', 'test/testauth/test_auth_mutants.py'),
     ),
 }
 """`--suite NAME`: modules run one after another, each against its own tests."""
