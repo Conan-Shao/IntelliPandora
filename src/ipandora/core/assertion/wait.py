@@ -78,7 +78,7 @@ def _attempt(probe: Callable) -> List[Check]:
     the whole case, which is the one thing the wait was there to prevent.
     """
     try:
-        _result = _read(probe)
+        _result = probe()
     except _skip_types() as exc:
         _text = str(getattr(exc, 'msg', '') or exc).strip()
         return [Check(name='probe', ok=False,
@@ -157,7 +157,8 @@ def eventually(probe: Callable, within: float, every: float = 0.5,
     _seen = []
     _checks = []
     while True:
-        _checks = _attempt(probe)
+        # its checks, the ones made here of an error too, are observations: the one returned is the case's
+        _checks = _read(lambda: _attempt(probe))
         _reads += 1
         _now = _clock()
         if all(_c.ok for _c in _checks):

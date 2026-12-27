@@ -43,6 +43,7 @@ import time
 
 import pytest
 
+from ipandora.core.assertion import made
 from ipandora.core.assertion.check import Check, Source
 from ipandora.core.evidence import recorder
 
@@ -84,6 +85,8 @@ _LOCKS = pytest.StashKey[list]()
 _EXCLUDED = pytest.StashKey[bool]()
 _AUTH_DIR = pytest.StashKey[str]()
 _STARTED = pytest.StashKey[float]()
+_RETURNED = pytest.StashKey[bool]()
+"""The case's body returned: what it left unasserted, it left for good."""
 _PATCHED = {}
 _SESSIONS = {'depth': 0}
 """How many pytest sessions in this process have this plugin configured.
@@ -207,6 +210,7 @@ def pytest_addoption(parser):
 
 def pytest_configure(config):
     _SESSIONS['depth'] += 1
+    made.on()
     _make_auth_dir(config)
     _clean_faults(config, 'start')
     # Patched for the duration of the run, restored in pytest_unconfigure.
@@ -226,6 +230,10 @@ def pytest_configure(config):
         'flaky(reason): this case is known-unstable. The reason is '
         'required -- a bare marker is how a failure gets parked forever. '
         'Run with --exclude-flaky to keep these out of a gate.')
+    config.addinivalue_line(
+        'markers',
+        'unasserted(reason): this case makes judgements it means not to assert, '
+        'for this reason. Without it, one that does not hold and is dropped fails the case.')
     config.addinivalue_line(
         'markers',
         'resource(*names): this case needs exclusive use of a shared resource '
@@ -338,6 +346,7 @@ def pytest_unconfigure(config):
     _clean_faults(config, 'end')
     _remove_auth_dir(config)
     _SESSIONS['depth'] = max(_SESSIONS['depth'] - 1, 0)
+    made.off()
     if _SESSIONS['depth']:
         return      # an outer session is still running and still needs them
     from ipandora.core import android, auth, ios, web
@@ -553,7 +562,48 @@ def pytest_runtest_setup(item):
     recorder.begin(item.nodeid, path=getattr(item, 'path', ''),
                    browser=_params.get('browser_name', ''))
     item.stash[_DECLARED] = _declarations(item)
+    if item.get_closest_marker('unasserted') is not None and not _may_drop(item):
+        raise pytest.UsageError('@pytest.mark.unasserted needs a reason: '
+                                '@pytest.mark.unasserted(reason=...)')
     _acquire_resources(item)
+
+
+@pytest.hookimpl(hookwrapper=True)
+def pytest_runtest_call(item):
+    """
+    A judgement the case made and dropped counts (core/assertion/made.py): one that does not hold
+    fails the case, as assert_all() would have. Only once the body has returned -- a case that failed
+    or skipped half way never got to assert the rest.
+    """
+    _evidence = recorder.current()
+    if _evidence is not None and _evidence.nodeid != item.nodeid:
+        _evidence = None                # an outer case's, which a run inside it must not judge
+    if _evidence is not None:
+        made.started(_evidence)
+    _outcome = yield
+    if _outcome.excinfo is not None:
+        return
+    item.stash[_RETURNED] = True
+    if _evidence is None or _may_drop(item):
+        return
+    _bad = made.dropped(_evidence)
+    if not _bad:
+        return
+    made.settle(_bad)
+    recorder.add_entries([_m.entry for _m in _bad])
+    # the line that made it is in the message: the traceback here is pytest's and this plugin's own
+    _failure = pytest.fail.Exception(made.report(_bad), pytrace=False)
+    if not hasattr(_outcome, 'force_exception'):
+        raise _failure                  # pluggy before 1.1, which pytest 7.4 still takes: there it is enough
+    _outcome.force_exception(_failure)
+
+
+def _may_drop(item) -> str:
+    """Why the case may leave judgements unasserted (@pytest.mark.unasserted); '' when it may not."""
+    _mark = item.get_closest_marker('unasserted')
+    if _mark is None:
+        return ''
+    return str(_mark.kwargs.get('reason') or (_mark.args[0] if _mark.args else '') or '').strip()
 
 
 @pytest.hookimpl(hookwrapper=True)
@@ -655,6 +705,10 @@ def _pack(item):
             _payload['perf'] = [dict(_r) for _r in _evidence.perf]
         if _evidence.artifacts:
             _payload['artifacts'] = list(_evidence.artifacts)
+        if item.stash.get(_RETURNED, False) and not _may_drop(item):
+            _left = [_m.to_dict() for _m in made.unused(_evidence)]
+            if _left:
+                _payload['unasserted'] = _left
         if _evidence.trace_shown and _evidence.trace_id:
             _payload['trace_id'] = _evidence.trace_id
     if _INDEX in item.stash:

@@ -180,6 +180,8 @@ class ReportCase:
     # added after v1.13.0, so last: a call that passed the earlier fields by position still works
     perf: List[Dict[str, Any]] = field(default_factory=list)
     """App performance series (core/perf.py): metric, samples, median, range, spread, baseline, limit, device."""
+    unasserted: List[Dict[str, Any]] = field(default_factory=list)
+    """Judgements the case made and never asserted (core/assertion/made.py): name, ok, expr, src, claim, at."""
 
     @property
     def traces(self) -> List[Dict[str, str]]:
@@ -209,6 +211,11 @@ class ReportCase:
     @property
     def checks_failed(self) -> int:
         return sum(1 for _c in self.judgements if not _c.get('ok'))
+
+    @property
+    def unasserted_failed(self) -> int:
+        """Judgements that do not hold and that the case never asserted: it passed all the same."""
+        return sum(1 for _c in self.unasserted if not _c.get('ok')) if self.status not in (Status.FAIL, Status.ERROR) else 0
 
     @property
     def slowest_exchange(self) -> Dict[str, Any]:
@@ -376,6 +383,10 @@ class ReportData:
             if _unverified:
                 _parts.append('{} 条用例通过了但什么都没判定'.format(_unverified))
                 _reasons.append({'kind': 'unverified', 'count': _unverified})
+            _dropped = sum(_c.unasserted_failed for _c in self.cases)
+            if _dropped:
+                _parts.append('{} 处判定不成立，但用例没有断言'.format(_dropped))
+                _reasons.append({'kind': 'unasserted', 'count': _dropped})
             if self.merge_conflicts:
                 _parts.append('{} 条用例在分片之间结论不一致'.format(len(self.merge_conflicts)))
                 _reasons.append({'kind': 'conflict', 'count': len(self.merge_conflicts)})
@@ -454,7 +465,7 @@ class ReportData:
         _weak = self.weakened_by_case
         _untrusted = [_c for _c in self.cases
                       if _c.status == Status.UNVERIFIED
-                      or (_c.status == Status.PASS and (_c.flaky or _c.nodeid in _weak))]
+                      or (_c.status == Status.PASS and (_c.flaky or _c.nodeid in _weak or _c.unasserted_failed))]
         if _untrusted:
             _groups.append({'key': 'untrusted', 'label': '通过但不可信',
                             'next_step': '这些“通过”不该算进放行依据',

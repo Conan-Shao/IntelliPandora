@@ -241,6 +241,15 @@ class Command(CommandBase):
                 '、'.join(_c.name for _c in _unverified[:3])
                 + ('…' if len(_unverified) > 3 else '')))
 
+        _left = sorted(((_c, _m) for _c in report.cases for _m in _c.unasserted), key=lambda _p: bool(_p[1].get('ok')))
+        if _left:
+            print('  {} 处判定写了但没有断言：'.format(len(_left)))
+            for _case, _m in _left[:5]:
+                print('    {}  {}（{}）'.format(_m.get('at') or _case.name, _m.get('claim', ''),
+                                            '成立' if _m.get('ok') else '不成立'))
+            if len(_left) > 5:
+                print('    … 共 {} 处，完整列表见报告'.format(len(_left)))
+
         _changes = list(getattr(result, 'judgement_changes', []) or [])
         if _changes:
             _weak = [_c for _c in _changes if _c.get('weakening')]

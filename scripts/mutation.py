@@ -284,6 +284,8 @@ def score(counts_map: dict) -> float:
 
 
 ASSERTION_TESTS = 'test/testassertion test/testrunner/test_judgements.py test/testrunner/test_review_cr1.py'
+# test_made.py runs suites of its own, seconds a mutant: for the modules it guards
+FIELD_TESTS = ASSERTION_TESTS + ' --ignore=test/testassertion/test_made.py'
 
 SUITES = {
     # what decides an evaluation's verdict (docs/design/decisions/31 §A2): each
@@ -358,11 +360,12 @@ SUITES = {
     # visual.py is left out: it needs real images and the visual extra.
     'assertion': (
         ('core/assertion/check.py', ASSERTION_TESTS),
-        ('core/assertion/field.py', ASSERTION_TESTS),
-        ('core/assertion/jsonpath.py', ASSERTION_TESTS),
-        ('core/assertion/wait.py', ASSERTION_TESTS),
+        ('core/assertion/made.py', ASSERTION_TESTS),
+        ('core/assertion/field.py', FIELD_TESTS),
+        ('core/assertion/jsonpath.py', FIELD_TESTS),
+        ('core/assertion/wait.py', FIELD_TESTS),
         ('core/assertion/collector.py', ASSERTION_TESTS),
-        ('core/assertion/http.py', ASSERTION_TESTS + ' test/testhttp/test_http_get.py'),
+        ('core/assertion/http.py', FIELD_TESTS + ' test/testhttp/test_http_get.py'),
     ),
     # what decides a judgement at the protocol layer (docs/design/decisions/34 §A3): a contract baseline's
     # comparison and classification, an MCP tool's result and what the evidence records of a server, a

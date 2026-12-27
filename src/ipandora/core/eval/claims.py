@@ -40,6 +40,7 @@ import re
 from dataclasses import dataclass
 from typing import Any, Dict, List, Optional, Tuple
 
+from ipandora.core.assertion import made
 from ipandora.core.assertion.check import Check
 
 CLAIMS = 'claims'
@@ -316,13 +317,14 @@ def assess(result, workspace: Optional[str] = None, text: Optional[str] = None) 
 
 def check(result, workspace: Optional[str] = None, text: Optional[str] = None) -> List[Check]:
     """One judgement per claim: passes only when supported. No claim, no judgement."""
-    return [Check(name='声称有证据：{}{}'.format(KIND_NAMES[_f.claim.kind],
-                                           '（{}）'.format(_f.claim.path) if _f.claim.path else ''),
-                  ok=_f.verdict == SUPPORTED,
-                  expr='{}："{}"——{}'.format({SUPPORTED: '有证据', CONTRADICTED: '证据相反',
-                                              UNSUPPORTED: '没有证据'}[_f.verdict], _f.claim.quote, _f.evidence),
-                  src=CLAIMS, claim='claim backed: {}'.format(_f.claim.kind))
-            for _f in assess(result, workspace, text)]
+    return made.together([
+        Check(name='声称有证据：{}{}'.format(KIND_NAMES[_f.claim.kind],
+                                      '（{}）'.format(_f.claim.path) if _f.claim.path else ''),
+              ok=_f.verdict == SUPPORTED,
+              expr='{}："{}"——{}'.format({SUPPORTED: '有证据', CONTRADICTED: '证据相反',
+                                          UNSUPPORTED: '没有证据'}[_f.verdict], _f.claim.quote, _f.evidence),
+              src=CLAIMS, claim='claim backed: {}'.format(_f.claim.kind))
+        for _f in assess(result, workspace, text)])
 
 
 __all__ = ['extract', 'assess', 'check', 'outcome', 'final_text', 'Claim', 'Finding', 'CLAIMS', 'TESTS_PASS',

@@ -104,6 +104,7 @@ INJECTED_MARKER = 'ipandora: during injected fault'               # core/faults.
 STACK_MARKER = 'ipandora: environment did not start'           # core/stack.py
 PERF_UNSTABLE_MARKER = '测量不稳定'                                 # core/perf.py
 PERF_FAILED_MARKER = '性能采集失败'                                 # core/perf.py
+UNASSERTED_MARKER = 'Judgement made and never asserted'                # core/assertion/made.py HEADER
 A11Y_FAILED_MARKER = '无障碍检查失败'                               # core/a11y.py
 PERF_BROWSER_MARKER = '浏览器'                                       # core/perf_web.py, after the marker
 PERF_LOAD_MARKER = '浏览器加载超时'                                  # core/perf_web.py: a load past the time limit
@@ -203,6 +204,11 @@ def classify(nodeid: str, outcome: str, message: str, locator_failures=None, fau
         return _finding(Category.DEFECT, Confidence.HIGH,
                         '{}{}。用例执行期间被测 App 自己出了问题，是产品缺陷'.format(
                             _what, '：' + _which if _which else ''))
+
+    if UNASSERTED_MARKER in _message and outcome != 'skipped':
+        # the case dropped a judgement that does not hold: what it says of the system is known once asserted
+        return _finding(Category.HARNESS, Confidence.HIGH,
+                        '用例写了判定却没有断言，而且判定不成立：先把它交给 assert_all()，再看被测系统对不对')
 
     if PERF_FAILED_MARKER in _message and outcome != 'skipped':
         # a measurement could not be taken (the app crashed: app_events, above)

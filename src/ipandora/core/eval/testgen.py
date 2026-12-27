@@ -51,8 +51,10 @@ import time
 from dataclasses import asdict, dataclass, field
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
+from ipandora.core.assertion import made
 from ipandora.core.assertion.check import Check
 from ipandora.core.eval import coding
+from ipandora.core.evidence import recorder
 
 TESTGEN = 'testgen'
 """Check.src of the judgements this module makes."""
@@ -726,7 +728,7 @@ class Result:
             _out.append(Check(name='杀死修复处的变异', ok=self.mutation['score'] >= self.mutation.get('min_score', 0),
                               expr='{killed}/{tested} 个变异被杀死'.format(**self.mutation), src=TESTGEN,
                               claim='kills mutants of the fixed functions'))
-        return _out
+        return made.together(_out)
 
     def graded(self) -> List[Any]:
         """The checks for a grader: F→P required, every other one reported beside it."""
@@ -1169,8 +1171,8 @@ def from_json(text: str) -> List[Check]:
         _data = json.loads(_line)
     except ValueError:
         raise ValueError('not the output of `ipandora eval f2p --json`: {}'.format((text or '')[-200:]))
-    return [Check(name=_c['name'], ok=bool(_c['ok']), expr=_c.get('expr', ''), src=TESTGEN,
-                  claim=_c.get('claim', '')) for _c in _data.get('checks', [])]
+    return made.together([Check(name=_c['name'], ok=bool(_c['ok']), expr=_c.get('expr', ''), src=TESTGEN,
+                                claim=_c.get('claim', '')) for _c in _data.get('checks', [])])
 
 
 ENVIRONMENT, TIMEOUT_OR_BUDGET, MODIFIED_SOURCE, WEAK_REPRODUCTION, NOT_REPRODUCED, FLAKY, NO_TESTS = (
@@ -1202,6 +1204,7 @@ def failure_reason(checks: Sequence[Any], status: str = 'graded', ended: str = '
     environment (grading did not finish), no_tests, modified_source,
     weak_reproduction, flaky, not_reproduced. '' when it succeeded.
     """
+    made.use(*checks)
     _c = _by_claim(checks)
     if status == 'infra' or ended == 'error':
         return ENVIRONMENT
@@ -1301,10 +1304,12 @@ def selfcheck(workdir: str, task_dir: str, runs: int = 3, oracle_runs: int = 3, 
                      reference=_ref, canaries=_canaries, leak_check=leak_check)
 
     def _row(case, expected, result, ok):
+        with recorder.checks_withheld():        # read here, and shown to no one
+            _why = result.checks()[0].expr
         _rows.append({'case': case, 'expected': expected, 'ok': ok,
                       'got': 'saw answer' if result.leaks else 'F→P' if result.f2p else (
                           'weak' if result.weak else 'not F→P'),
-                      'detail': result.checks()[0].expr})
+                      'detail': _why})
     try:
         _verdicts = []
         for _i in range(oracle_runs):

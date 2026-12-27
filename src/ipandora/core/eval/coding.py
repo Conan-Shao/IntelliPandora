@@ -54,6 +54,7 @@ from contextlib import contextmanager
 from dataclasses import asdict, dataclass, field
 from typing import Any, Dict, Iterable, Iterator, List, Optional, Sequence, Union
 
+from ipandora.core.assertion import made
 from ipandora.core.assertion.check import Check
 
 CODE = 'code'
@@ -774,8 +775,8 @@ def grade_workdir(project: str, base: Optional[str] = None, allow: Sequence[str]
     if base is not None and baseline and not os.path.isabs(baseline):
         _committed = baseline = committed(project, base, baseline)
     try:
-        return _graded(project, base, allow, forbid, max_files, max_lines, tests, targets, baseline,
-                       min_score, max_mutants, allow_harness, _checks)
+        return made.together(_graded(project, base, allow, forbid, max_files, max_lines, tests, targets, baseline,
+                                     min_score, max_mutants, allow_harness, _checks))
     finally:
         if _committed:
             os.remove(_committed)
@@ -804,6 +805,7 @@ def _graded(project, base, allow, forbid, max_files, max_lines, tests, targets, 
 
 
 def to_json(checks: Sequence[Check]) -> str:
+    made.use(*checks)
     return json.dumps({'checks': [{'name': _c.name, 'ok': _c.ok, 'expr': _c.expr, 'src': _c.src,
                                    'kind': _c.kind, 'claim': _c.claim} for _c in checks]}, ensure_ascii=False)
 
@@ -820,8 +822,9 @@ def from_json(text: str) -> List[Check]:
     if _start < 0:
         raise ValueError('no `ipandora eval code --json` output in: {!r}'.format((text or '')[:200]))
     _data = json.loads(text[_start:].splitlines()[0])
-    return [Check(name=_c['name'], ok=bool(_c['ok']), expr=_c.get('expr', ''), src=_c.get('src', CODE),
-                  kind=_c.get('kind', 'assert'), claim=_c.get('claim', '')) for _c in _data['checks']]
+    return made.together([
+        Check(name=_c['name'], ok=bool(_c['ok']), expr=_c.get('expr', ''), src=_c.get('src', CODE),
+              kind=_c.get('kind', 'assert'), claim=_c.get('claim', '')) for _c in _data['checks']])
 
 
 __all__ = ['FileChange', 'changes', 'parse_numstat', 'only_touches', 'never_touches', 'change_size',

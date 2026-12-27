@@ -28,6 +28,7 @@ from dataclasses import asdict, dataclass, field
 from datetime import datetime
 from typing import Any, Dict, List, Optional
 
+from ipandora.core.assertion import made
 from ipandora.core.assertion.check import Check
 
 LLM_JUDGE = 'llm_judge'
@@ -67,6 +68,7 @@ class Graded:
     """
 
     def __post_init__(self):
+        made.use(self.check)            # the trial's now: its success says whether it held
         if self.aspect not in ('',) + ASPECT_NAMES:
             raise ValueError('Graded.aspect is one of {} or empty, not {!r}'.format(', '.join(ASPECT_NAMES),
                                                                                   self.aspect))

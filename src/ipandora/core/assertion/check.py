@@ -5,7 +5,10 @@
 @Time  : 2026-08-01
 """
 import re
+import sys
 from dataclasses import dataclass
+
+from ipandora.core.assertion import made
 
 
 class Source:
@@ -59,6 +62,10 @@ class Kind:
     GAP = 'gap'
 
 
+_READ = frozenset(('name', 'ok', 'expr', 'src', 'kind', 'claim', 'is_gap', 'subject', '__dict__'))
+"""What a case reads of a Check when it does something with it (core/assertion/made.py)."""
+
+
 @dataclass(frozen=True)
 class Check:
     """
@@ -89,6 +96,27 @@ class Check:
     kind: str = Kind.ASSERT
     claim: str = ''
 
+    def __post_init__(self):
+        made.add(self)
+
+    def __getattribute__(self, name):
+        if name in _READ and made.is_on() and not made.ours(sys._getframe(1)):
+            made.use(self)
+        return object.__getattribute__(self, name)
+
+    def __eq__(self, other):
+        if other.__class__ is not self.__class__:
+            return NotImplemented
+        made.use(self, other)
+        return (self.name, self.ok, self.expr, self.src, self.kind, self.claim) == (
+            other.name, other.ok, other.expr, other.src, other.kind, other.claim)
+
+    def __repr__(self) -> str:
+        if not (made.ours(sys._getframe(1)) or made.shown_by_pytest(sys._getframe(1))):
+            made.use(self)
+        return 'Check(name={!r}, ok={!r}, expr={!r}, src={!r}, kind={!r}, claim={!r})'.format(
+            self.name, self.ok, self.expr, self.src, self.kind, self.claim)
+
     @property
     def is_gap(self) -> bool:
         return self.kind == Kind.GAP
@@ -99,9 +127,14 @@ class Check:
         return self.claim or self.name
 
     def __bool__(self) -> bool:
+        # whoever asks: the framework never does of its own, and it does of what a case's function
+        # answered it -- `received(consumer, where=lambda m: that(m.key()) == 'a')`
+        made.use(self)
         return self.ok
 
     def __str__(self) -> str:
+        if not made.ours(sys._getframe(1)):
+            made.use(self)
         _mark = 'GAP' if self.is_gap else ('PASS' if self.ok else 'FAIL')
         _detail = ' | {}'.format(self.expr) if self.expr else ''
         return '[{}] {} ({}){}'.format(_mark, self.name, self.src, _detail)

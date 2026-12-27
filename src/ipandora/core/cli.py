@@ -53,6 +53,7 @@ import subprocess  # nosec B404
 import time
 from typing import Any, Dict, Iterable, List, Optional, Sequence
 
+from ipandora.core.assertion import made
 from ipandora.core.assertion.check import Check, Source
 from ipandora.core.assertion.field import Field, that
 from ipandora.core.assertion.jsonpath import MISSING
@@ -594,7 +595,7 @@ def offers(result: Any, *names: str) -> List[Check]:
             _expr = '{} {} in the help of: {}'.format(_name, 'is' if _found else 'is not', _of)
         _checks.append(Check(name='帮助里列出 {}'.format(_name), ok=_found, expr=_expr,
                              src=Source.SCHEMA, claim='help lists {}'.format(_name)))
-    return _checks
+    return made.together(_checks)
 
 
 LONG_OPTION = re.compile(r'(?<![\w-])(--[A-Za-z](?:[\w-]*\w)?)(?![\w-])')
