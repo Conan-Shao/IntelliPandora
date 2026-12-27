@@ -28,6 +28,14 @@ def case(name, status=Status.PASS, **kw):
     return ReportCase(name=name, nodeid='t.py::' + name, status=status, **kw)
 
 
+def left(name, held=False, status=Status.PASS):
+    """A case with three judgements never asserted: one that holds, two that do not unless `held`."""
+    return case(name, status, unasserted=[
+        {'name': 'a == 1', 'claim': 'a == 1', 'ok': True, 'expr': 'a = 1', 'src': 'derived', 'at': 'tests/t.py:7'}] + [
+        {'name': _n, 'claim': _n, 'ok': held, 'expr': '<b>', 'src': 'derived', 'at': 'tests/t.py:8'}
+        for _n in ('b == 2', 'c == 3')])
+
+
 def failing(name, category='defect'):
     return case(name, Status.FAIL, category=category, reason='依据', next_step='下一步',
                 checks=[{'name': 'fee <= 100', 'ok': False, 'kind': 'assert',
@@ -60,6 +68,16 @@ class TestVerdict:
         _v = ReportData(cases=[case('a'), case('u', Status.UNVERIFIED)]).verdict
         assert _v['status'] == 'review' and _v['releasable']
         assert '1 条用例通过了但什么都没判定' in _v['sentence']
+
+    def test_a_judgement_left_unasserted_that_does_not_hold_needs_review(self):
+        _v = ReportData(cases=[case('a'), left('b')]).verdict
+        assert (_v['status'], _v['releasable'], _v['sentence']) == (
+            'review', True, '2 处判定不成立，但用例没有断言。')
+        assert _v['reasons'] == [{'kind': 'unasserted', 'count': 2}]
+        # one that holds asks for nothing, and a failed case is a failure already
+        assert ReportData(cases=[left('c', held=True)]).verdict['status'] == 'pass'
+        for _status in (Status.FAIL, Status.ERROR):
+            assert left('d', status=_status).unasserted_failed == 0
 
     def test_weaker_judgements_fail_only_when_gated(self):
         _changes = [{'kind': 'removed', 'nodeid': 't.py::a', 'weakening': True}]
@@ -284,6 +302,18 @@ class TestThePage:
         _keys = [_g['key'] for _g in self.report().attention]
         assert _keys == ['defect', 'environment', 'untrusted']
 
+    def test_judgements_never_asserted(self):
+        _report = ReportData(cases=[case('a'), left('b')])
+        assert [_g['key'] for _g in _report.attention] == ['untrusted']
+        _html = to_html(_report)
+        assert '通过但不可信 · 1' in _html and '2 处判定不成立，但没有断言' in _html
+        _table = _html[_html.index('写了但没有断言的判定 · 3 处'):]
+        assert _table.index('b == 2') < _table.index('a == 1')      # what does not hold first
+        assert 'tests/t.py:8' in _table and '&lt;b&gt;' in _table and '<b></td>' not in _table
+        _quiet = to_html(ReportData(cases=[case('a'), left('b', held=True)]))
+        assert '写了但没有断言的判定' in _quiet and '可以放行' in _quiet and '通过但不可信' not in _quiet
+        assert '写了但没有断言的判定' not in to_html(ReportData(cases=[case('a')]))
+
     def test_without_baseline_or_history_the_comparison_is_absent(self):
         _html = to_html(ReportData(cases=[case('a')]))
         assert '这次新红的' not in _html and '可以放行' in _html
@@ -343,6 +373,26 @@ class TestTheCommand:
         assert _data['against_run']['source'] == 'local_cache'
         assert _data['against_run']['newly_failing'][0].endswith('::test_broken')
         assert _data['verdict']['releasable'] is False
+
+    def test_the_terminal_names_what_was_never_asserted(self, tmp_path):
+        _suite = tmp_path / 'test_left.py'
+        _suite.write_text(textwrap.dedent('''
+            from ipandora.core.assertion import assert_all, that
+            KEPT = []
+            def test_kept():
+                for n in range(6):
+                    that(n, 'n') == n
+                KEPT.append(that(1, 'total') == 2)
+                assert_all(that(1) == 1)
+        '''), encoding='utf-8')
+        _done = ipandora('run', str(_suite), '--no-baseline', reports=tmp_path / 'reports')
+        assert _done.returncode == 0, _done.stdout + _done.stderr
+        _lines = [_l.strip() for _l in _done.stdout.splitlines()]
+        _at = _lines.index('7 处判定写了但没有断言：')
+        assert _lines[_at + 1].endswith('test_left.py:7  total == 2（不成立）')
+        assert _lines[_at + 2].endswith('test_left.py:6  n == 0（成立）')
+        assert _lines[_at + 6] == '… 共 7 处，完整列表见报告'
+        assert '1 处判定不成立，但用例没有断言' in _done.stdout
 
     def test_compare_with_a_file_that_is_not_a_report_is_an_error(self, tmp_path):
         _suite = tmp_path / 'test_cmp.py'

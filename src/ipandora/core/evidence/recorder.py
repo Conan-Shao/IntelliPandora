@@ -137,6 +137,12 @@ class CaseEvidence:
     # added after v1.13.0, so last: a call that passed the earlier fields by position still works
     perf: List[Dict[str, Any]] = field(default_factory=list)
     """App performance series the case measured (core/perf.py), with the baselines its judgements used."""
+    made: List[Any] = field(default_factory=list, repr=False)
+    """Every Check built while the case ran, and whether it was used (core/assertion/made.py)."""
+    made_before: int = field(default=0, repr=False)
+    """How many of them its fixtures had made before its body ran."""
+    made_looked: int = field(default=0, repr=False)
+    """How many of them there were when what is kept beside one was last looked for."""
 
     def to_dict(self) -> Dict[str, Any]:
         return {'checks': list(self.checks), 'exchanges': list(self.exchanges)}
@@ -217,6 +223,7 @@ class Recorder:
             return
         with self._write:
             target.checks.extend(source.checks)
+            target.made.extend(source.made)
             target.exchanges.extend(source.exchanges)
             target.locators.update(source.locators)
             target.locator_failures.extend(source.locator_failures)
@@ -253,11 +260,18 @@ class Recorder:
         finally:
             self._local.withheld = _before
 
+    def taking(self) -> Optional[CaseEvidence]:
+        """This thread's case evidence while the judgements made are the case's own; None inside checks_withheld()."""
+        return None if getattr(self._local, 'withheld', False) else self.current()
+
     def add_checks(self, checks) -> None:
         _current = getattr(self._local, 'current', None)
         if _current is None or getattr(self._local, 'withheld', False):
             return
-        for _check in checks or ():
+        from ipandora.core.assertion import made
+        checks = list(checks or ())
+        made.use(*checks)
+        for _check in checks:
             _entry = {
                 'name': getattr(_check, 'name', ''),
                 'ok': bool(getattr(_check, 'ok', False)),
@@ -268,6 +282,14 @@ class Recorder:
             }
             with self._write:
                 _current.checks.append(_entry)
+
+    def add_entries(self, entries) -> None:
+        """Judgements already taken apart (core/assertion/made.py): the Check itself is gone."""
+        _current = self.current()
+        if _current is None:
+            return
+        with self._write:
+            _current.checks.extend(dict(_e, claim=_e['claim'] or _e['name']) for _e in entries)
 
     def current_checks(self) -> List[Dict[str, Any]]:
         """The checks recorded so far for this thread's case; [] outside one."""

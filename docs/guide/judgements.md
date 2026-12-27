@@ -64,6 +64,37 @@ Assertion failed (2/3 checks failed)
 
 用一串 `assert` 的话，你只会看到第一个失败，修完再跑才发现第二个。
 
+**写了的判定要交出去**
+
+check 只是一个值，写出来并不会生效，要交给 `assert_all`，或者写成 `assert`。忘了交出去的，`ipandora run` 会指出来：
+
+```python
+from ipandora.core.assertion import assert_all, that
+
+
+def test_total():
+    total, code = 1, 0
+    bad = that(total, 'total') == 2       # 写了，但没有交出去
+    assert_all(that(code, 'code') == 0)
+```
+
+```
+Judgement made and never asserted (1)
+
+  [FAIL] total == 2 (derived) | total = 1 (expected 2)
+      at tests/test_order.py:6
+```
+
+| 这个判定 | 结果 |
+|---|---|
+| 不成立，而且用例结束时已经没有任何东西引用它 | 用例失败，写明是哪一行 |
+| 不成立，但还被引用着（比如放进了模块级的列表） | 用例照常通过，结论变成"通过，但需要复核" |
+| 成立 | 只在终端、报告和 MCP 的摘要里提一句 |
+
+这些都算用过，不会被指出来：交给 `assert_all`、`assert`、`if`、`all()`、`any()`；读它的 `ok`、`expr` 等字段；打印出来；返回给调用的函数再断言；交给评测当评分。放在同一个列表（或字典、元组、集合）里的，以及一次调用返回的一组（`cli.offers(...)`、`claims.check(...)` 这类），看了其中一条，整组就算看过：`any([...])` 遇到第一个成立的就停，后面的不会被指出来。只数个数不算看过：`assert len(checks) == 2` 仍然会指出里面不成立的。模型评委的判定不在此列，它不决定用例的成败。`eventually()` 等待期间的中间结果不算。用例中途失败或跳过的，也不检查：后面的断言本来就没有机会执行；用例自己开的线程里写的判定不记录（用 `concurrently()` 开的会记录）。
+
+确实不打算断言的，写明理由：`@pytest.mark.unasserted(reason='演示 Check 长什么样')`。没有理由的标记会让用例出错。
+
 **可用的判定**
 
 | 函数 | 用途 |

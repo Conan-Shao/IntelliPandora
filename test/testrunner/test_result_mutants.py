@@ -12,7 +12,7 @@ have failed.
 import json
 
 from ipandora.core.runner import store
-from ipandora.core.runner.result import CaseResult, RunResult
+from ipandora.core.runner.result import SUMMARY_LIST_MAX, CaseResult, RunResult
 
 
 def _everything():
@@ -93,6 +93,30 @@ class TestWhatAnAgentReads:
         assert (_out['judgements_weakened'], _out['judgement_changes'], 'judgement_hint' in _out) == \
             (False, ['+ 新增  b  fee <= 50'], False)
         assert _out['duration'] == 1.235
+
+    def test_judgements_never_asserted_the_ones_that_do_not_hold_first(self):
+        _run = RunResult(run_id='r', cases=[
+            CaseResult('t.py::a', 'passed', unasserted=[
+                {'claim': 'a == 1', 'ok': True, 'expr': '', 'at': 't.py:3'},
+                {'claim': 'b == 2', 'ok': False, 'expr': 'b = 1 (expected 2)', 'at': 't.py:4'}]),
+            CaseResult('t.py::c', 'passed', unasserted=[
+                {'claim': 'c', 'ok': False, 'expr': 'x' * 500, 'at': ''},
+                {'claim': 'mail', 'ok': True, 'expr': 'password=hunter2hunter2', 'at': 't.py:9'}])])
+        _out = _run.summary()
+        assert _out['unasserted'] == [
+            't.py:4 [does NOT hold] b == 2 | b = 1 (expected 2)',
+            ('t.py::c [does NOT hold] c | ' + 'x' * 500)[:400],
+            't.py:3 [holds] a == 1', _out['unasserted'][3]]
+        assert 'hunter2' not in _out['unasserted'][3]
+        assert _out['unasserted_hint'] == ('the case made these judgements and never asserted them, so they decided '
+                                           'nothing -- pass them to assert_all(), or drop the line')
+        assert _out['ok'] is True
+
+    def test_a_long_list_of_them_is_cut(self):
+        _run = RunResult(run_id='r', cases=[CaseResult('t.py::a', 'passed', unasserted=[
+            {'claim': str(_i), 'ok': True, 'expr': '', 'at': 't.py:1'} for _i in range(500)])])
+        assert len(_run.summary()['unasserted']) == SUMMARY_LIST_MAX
+        assert 'unasserted' not in RunResult(run_id='r', cases=[CaseResult('t.py::a', 'passed')]).summary()
 
     def test_a_run_that_did_not_collect(self):
         _out = RunResult(run_id='r', collect_error='E' * 500, cases=[CaseResult('t.py::a', 'failed')]).summary()

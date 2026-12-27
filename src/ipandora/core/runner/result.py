@@ -61,6 +61,8 @@ class CaseResult:
     # added after v1.13.0, so last: a call that passed the earlier fields by position still works
     perf: List[Dict[str, Any]] = field(default_factory=list)
     """App performance series the case measured (core/perf.py): samples, median, spread, baseline, limit."""
+    unasserted: List[Dict[str, Any]] = field(default_factory=list)
+    """Judgements the case made and never asserted, with where (core/assertion/made.py)."""
 
     @property
     def unverified(self) -> bool:
@@ -203,6 +205,16 @@ class RunResult:
         # what an agent reads goes on to a model provider: masked like the report,
         # and masked before it is cut (a cut token no longer matches its shape)
         from ipandora.core.report.redact import redact_text
+        _left = sorted(((_c, _m) for _c in self.cases for _m in _c.unasserted), key=lambda _p: bool(_p[1].get('ok')))
+        if _left:
+            _out['unasserted'] = [
+                redact_text('{} [{}] {}{}'.format(_m.get('at') or _c.nodeid, 'holds' if _m.get('ok') else 'does NOT hold',
+                                                  _m.get('claim', ''),
+                                                  ' | ' + _m['expr'] if _m.get('expr') else ''))[:SUMMARY_MESSAGE_CHARS]
+                for _c, _m in _left][:SUMMARY_LIST_MAX]
+            _out['unasserted_hint'] = (
+                'the case made these judgements and never asserted them, so they decided nothing -- '
+                'pass them to assert_all(), or drop the line')
         if self.collect_error:
             _out['collect_error'] = redact_text(self.collect_error)[:SUMMARY_MESSAGE_CHARS]
             return _out

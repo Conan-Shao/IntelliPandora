@@ -488,8 +488,8 @@ def test_every_suite_names_modules_and_tests_that_exist():
                         assert re.search(r'^\s*(class|def) {}\b'.format(re.escape(_name.split('::')[-1])),
                                          fh.read(), re.MULTILINE), _t
                     continue
-                # a directory is all the tests in it (--suite assertion: test/testassertion)
-                _path = os.path.join(mutation.REPO, _t)
+                # a directory is all the tests in it (--suite assertion: test/testassertion); a file left out exists too
+                _path = os.path.join(mutation.REPO, _t[len('--ignore='):] if _t.startswith('--ignore=') else _t)
                 assert os.path.isfile(_path) or os.path.isdir(_path), _t
 
 

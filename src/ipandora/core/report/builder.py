@@ -142,6 +142,7 @@ def build_from_run(result, title: str = None, include_triage: bool = True) -> Re
             artifacts=[_artifact(_a) for _a in (getattr(_case, 'artifacts', []) or [])],
             faults=redact(list(getattr(_case, 'faults', []) or [])),
             perf=redact(list(getattr(_case, 'perf', []) or [])),
+            unasserted=redact(list(getattr(_case, 'unasserted', []) or [])),
             trace_id=_trace(_case),
             trace_url=_trace_link(_case)))
 

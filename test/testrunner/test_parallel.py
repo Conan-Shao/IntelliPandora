@@ -55,7 +55,7 @@ def comparable(result):
         'cases': [{'nodeid': _c.nodeid, 'outcome': _c.outcome, 'message': _c.message,
                    'checks': _c.checks, 'exchanges': _c.exchanges, 'dims': _c.dims,
                    'flaky': _c.flaky, 'title': _c.title, 'judgeable': _c.judgeable,
-                   'unverified': _c.unverified}
+                   'unverified': _c.unverified, 'unasserted': _c.unasserted}
                   for _c in result.cases],
         'coverage': result.coverage,
         'deselected': result.deselected,
@@ -94,6 +94,16 @@ MIXED = '''
     def test_checks_and_that():
         assert_all(Check(name='fee ok', ok=True, expr='fee=1', claim='fee <= 100'),
                    that(3, 'count') > 2)
+
+    KEPT = []
+
+    def test_drops_a_judgement():
+        that(1, 'total') == 2
+
+    def test_keeps_two_unasserted():
+        KEPT.append(that(1, 'kept') == 2)
+        that(1, 'held') == 1
+        assert_all(that(3, 'count') > 2)
 
     def test_judges_nothing():
         x = 1 + 1
@@ -151,6 +161,16 @@ class TestSameAnswer:
         _names = sorted(_c.name for _c in _serial.unverified)
         assert _names == ['test_judges_nothing', 'test_literal_assert_is_not_a_judgement']
         assert sorted(_c.name for _c in _parallel.unverified) == _names
+
+    def test_a_dropped_judgement_reads_the_same(self, tmp_path):
+        # xdist puts a line of its own above the failure, and the message was cut from the wrong end
+        for _run in run_both(suite(tmp_path, MIXED)):
+            _by = {_c.name: _c for _c in _run.cases}
+            _dropped = _by['test_drops_a_judgement']
+            assert _dropped.message.startswith('Judgement made and never asserted (1)\n  [FAIL] total == 2 (derived)')
+            assert [(_m['claim'], _m['ok']) for _m in _by['test_keeps_two_unasserted'].unasserted] == [
+                ('kept == 2', False), ('held == 1', True)]
+            assert [_f.category for _f in triage(_run).findings if _f.nodeid == _dropped.nodeid] == ['harness']
 
     def test_declarations_reach_the_main_process(self, tmp_path):
         _, _parallel = run_both(suite(tmp_path, MIXED))

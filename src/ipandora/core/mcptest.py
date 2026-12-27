@@ -67,6 +67,7 @@ except ImportError as _exc:                         # an extra, not the core
                       name='mcp') from _exc
 
 from ipandora.core import cli
+from ipandora.core.assertion import made
 from ipandora.core.assertion.check import Check, Source
 from ipandora.core.assertion.field import Field, that
 from ipandora.core.assertion.jsonpath import MISSING, resolve
@@ -733,7 +734,7 @@ def offers(listing: Any, *names: str) -> List[Check]:
             _expr = '{} {} among: {}'.format(_name or "''", 'is' if _ok else 'is not', ', '.join(sorted(_items)) or '(none)')
         _checks.append(Check(name='服务提供 {} {}'.format(_kind or 'tool', _name), ok=_ok, expr=_expr,
                              src=Source.SCHEMA, claim='offers {} {}'.format(_kind or 'tool', _name)))
-    return _checks
+    return made.together(_checks)
 
 
 def accepts(listing: Any, tool: str, arguments: Dict[str, Any], name: str = None) -> Check:

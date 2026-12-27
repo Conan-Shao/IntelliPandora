@@ -10,6 +10,7 @@ from typing import Dict, List
 
 import pytest
 
+from ipandora.core.assertion import made
 from ipandora.core.runner import plugin
 from ipandora.core.runner.result import CaseResult, ERROR, FAILED, PASSED, SKIPPED
 
@@ -59,7 +60,10 @@ def short_reason(report) -> str:
     # under the source. That indentation is noise once the source is gone.
     _error_lines = [_l[1:] for _l in _lines if _l.startswith('E ')]
     if not _error_lines:
-        return _lines[-1].strip()
+        # raised by the plugin with no traceback: from its first line on, all of it is the message.
+        # Not always the report's first line: xdist puts the worker's above it
+        _made = next((_i for _i, _l in enumerate(_lines) if _l.startswith(made.HEADER)), None)
+        return '\n'.join(_lines[_made:]) if _made is not None else _lines[-1].strip()
 
     return textwrap.dedent('\n'.join(_error_lines)).strip()
 
@@ -167,6 +171,7 @@ class ResultCollector:
             case.faults.extend(_payload.get('faults') or [])
             case.app_events.extend(_payload.get('app_events') or [])
             case.perf.extend(_payload.get('perf') or [])
+            case.unasserted.extend(_payload.get('unasserted') or [])
             if _payload.get('trace_id'):
                 case.trace_id = _payload['trace_id']
             for _artifact in _payload.get('artifacts') or []:

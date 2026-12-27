@@ -218,6 +218,7 @@
                 {%- if c.status == 'UNVERIFIED' %}<div>未判定：通过了，没有判定任何东西</div>{% endif %}
                 {%- if c.flaky %}<div>标记为不稳定：{{ c.flaky }}</div>{% endif %}
                 {%- if weak_by_case.get(c.nodeid) %}<div>比基线弱 {{ weak_by_case[c.nodeid] }} 处</div>{% endif %}
+                {%- if c.unasserted_failed %}<div>{{ c.unasserted_failed }} 处判定不成立，但没有断言</div>{% endif %}
                 {%- if c.gaps %}<div>声明了 {{ c.gaps|length }} 处缺口</div>{% endif %}
               {%- elif bad_checks %}
                 {%- for k in bad_checks[:3] %}<div>{{ k.expr or k.name }}</div>{% endfor %}
@@ -372,6 +373,27 @@
         </div>
         {%- elif case.status == 'PASS' %}
         <div class="hint">这条用例通过了，但没有留下任何判定。</div>
+        {%- endif %}
+
+        {%- if case.unasserted %}
+        <div>
+          <h3>写了但没有断言的判定 · {{ case.unasserted|length }} 处</h3>
+          <div class="scroll" style="margin-top:8px;border:0">
+          <table class="checks">
+            <thead><tr><th scope="col">结果</th><th scope="col">判定</th><th scope="col">实际</th><th scope="col">位置</th></tr></thead>
+            <tbody>
+            {%- for check in case.unasserted|sort(attribute='ok') %}
+            <tr class="{{ 'ok' if check.ok else 'bad' }}">
+              <td class="r">{{ '成立' if check.ok else '不成立' }}</td>
+              <td class="e">{{ check.name }}</td>
+              <td class="e">{{ check.expr or '—' }}</td>
+              <td class="s">{{ check.at or '—' }}</td>
+            </tr>
+            {%- endfor %}
+            </tbody>
+          </table>
+          </div>
+        </div>
         {%- endif %}
 
         {%- if case.perf %}
