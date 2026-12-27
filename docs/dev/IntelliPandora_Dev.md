@@ -95,6 +95,7 @@ python scripts/mutation.py --suite runner --min-score 90 # 改了判定清单、
 python scripts/mutation.py --suite assertion --min-score 90 # 改了 core/assertion 的判定原语：六个模块，约半小时
 python scripts/mutation.py --suite protocols --min-score 90 # 改了契约基准、MCP、Kafka、命令行的判定：四个模块，约三小时
 python scripts/mutation.py --suite transport --min-score 90 # 改了 HTTP 响应的取值、HTTP 和 gRPC 的记录、登录态：四个模块，约两分钟
+python scripts/mutation.py --suite measured --min-score 90 # 改了并发、性能、Web 性能、无障碍、一致性的判定：五个模块，约十五分钟
 python scripts/flakes.py                       # 找偶发失败：打乱顺序跑 2 轮、4 个进程并行跑 1 轮
 ```
 

@@ -134,7 +134,7 @@ class TestScan:
         tab.goto(site + '/checkout.html')
         _part = a11y.scan(tab, exclude=['#pay'], disable=['color-contrast'], tags=['wcag2a'])
         assert {_v.rule for _v in _part.violations} == {'image-alt', 'html-has-lang'}
-        assert _part.no_violations().claim.endswith('（axe-core {} wcag2a，关闭 color-contrast）'.format(a11y.AXE_VERSION))
+        assert _part.no_violations().claim.endswith('（axe-core {} wcag2a，关闭 color-contrast，跳过 #pay）'.format(a11y.AXE_VERSION))
         assert {_v.rule for _v in a11y.scan(tab, include=['#pay']).violations} == {'label', 'button-name'}
         # a rule turned off is not run, among the rule sets that would run it
         _off = a11y.scan(tab, disable=['color-contrast'])
@@ -165,6 +165,21 @@ class TestScan:
             a11y.engine_source()
         _f = classify('t::a', 'failed', 'E   ipandora.core.a11y.A11yError: {}'.format(exc.value))
         assert (_f.category, _f.confidence) == (Category.ENVIRONMENT, 'high')
+
+    @pytest.mark.parametrize('kwargs, said', [
+        ({'tags': ['wcag2AA']}, 'tags= names no rule of axe-core .*: wcag2AA --'),
+        ({'tags': ['wcag2a', 'wcag2AA']}, ': wcag2AA --'),
+        ({'disable': ['image-altt']}, 'disable= names a rule axe-core .* does not have')])
+    def test_a_mistyped_name_is_not_a_page_without_violations(self, site, tab, kwargs, said):
+        """axe-core runs nothing for a tag it does not know, and the page read as clean (35 §A4)."""
+        tab.goto(site + '/checkout.html')
+        with pytest.raises(ValueError, match=said):
+            a11y.scan(tab, **kwargs)
+
+    def test_every_rule_turned_off(self, site, tab):
+        tab.goto(site + '/checkout.html')
+        with pytest.raises(a11y.A11yError, match='没有规则可跑'):
+            a11y.scan(tab, tags=['wcag134'], disable=['css-orientation-lock'])
 
     def test_not_a_page(self):
         with pytest.raises(TypeError, match='synchronous API'):
@@ -284,6 +299,13 @@ class TestTriageAndRegistry:
 
 class TestWhatCR46Found:
     """docs/design/reviews/46-CR46.md"""
+
+    def test_one_include_of_two_that_matches_nothing(self, site, tab):
+        """axe-core checked the other one and said nothing (35 §A4)."""
+        tab.goto(site + '/checkout.html')
+        with pytest.raises(a11y.A11yError, match=r"include= 的选择器 \['#gone'\]"):
+            a11y.scan(tab, include=['form', '#gone'])
+        assert a11y.scan(tab, include=['form', 'main'], exclude=['#gone']).violations
 
     def test_an_include_that_matches_nothing_is_the_cases_selector(self, site, tab):
         tab.goto(site + '/checkout.html')

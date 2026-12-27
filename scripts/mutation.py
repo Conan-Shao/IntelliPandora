@@ -25,6 +25,7 @@ This script is that practice, automated and scored, which is what the plan's
     scripts/mutation.py --suite assertion --min-score 90 # the judgement primitives every case is decided by
     scripts/mutation.py --suite protocols --min-score 90 # contract baselines, MCP, Kafka and command judgements
     scripts/mutation.py --suite transport --min-score 90 # HTTP and gRPC exchanges, and who they are sent as
+    scripts/mutation.py --suite measured --min-score 90  # concurrency, performance, accessibility, consistency
 
 Scope every run. Mutating all of src/ at once means re-running the suite once
 per mutant across ~10k lines; pairing one module with its own tests keeps a run
@@ -383,6 +384,18 @@ SUITES = {
         ('core/protocol/http/model/data/responseobject.py', 'test/testtransport/test_exchange_mutants.py'),
         ('core/rpc.py', 'test/testrpc/test_rpc_mutants.py'),
         ('core/auth.py', 'test/testauth/test_auth_mutants.py'),
+    ),
+    # judgements on something measured or observed rather than answered (docs/design/decisions/35 §A4): operations
+    # run at once, an app's and a page's performance, an accessibility scan, a history a checker explains. Each
+    # module by exact tests with a stand-in for the device, the page and the checker; the tests with real ones
+    # (test_perf_on_emulator.py, test_web_perf.py, test_a11y.py, test_consistency.py) stay out, and say
+    # when a stand-in no longer behaves as they do.
+    'measured': (
+        ('core/concurrency.py', 'test/testconcurrency/test_concurrency_mutants.py'),
+        ('core/perf.py', 'test/testandroid/test_perf_mutants.py'),
+        ('core/perf_web.py', 'test/testweb/test_web_perf_mutants.py'),
+        ('core/a11y.py', 'test/testa11y/test_a11y_mutants.py'),
+        ('core/consistency.py', 'test/testconsistency/test_consistency_mutants.py'),
     ),
 }
 """`--suite NAME`: modules run one after another, each against its own tests."""

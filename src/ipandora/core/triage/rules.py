@@ -107,6 +107,7 @@ PERF_FAILED_MARKER = '性能采集失败'                                 # core
 A11Y_FAILED_MARKER = '无障碍检查失败'                               # core/a11y.py
 PERF_BROWSER_MARKER = '浏览器'                                       # core/perf_web.py, after the marker
 PERF_LOAD_MARKER = '浏览器加载超时'                                  # core/perf_web.py: a load past the time limit
+PERF_ERROR_PAGE_MARKER = '页面出错'                                  # core/perf_web.py: a load answered 4xx or 5xx
 PERF_THROTTLED = '限速 '                                            # ... while throttled, said in the message
 
 HARNESS_MARKERS = ('fixture', 'not found', 'ImportError', 'ModuleNotFoundError',
@@ -217,6 +218,12 @@ def classify(nodeid: str, outcome: str, message: str, locator_failures=None, fau
                                 '不限速也加载不完的话，是服务没有应答，那是环境问题'.format(_detail))
             return _finding(Category.ENVIRONMENT, Confidence.MEDIUM,
                             '页面没有在时限内加载完（{}）：服务没有应答，或者慢得反常'.format(_detail))
+        if _what.startswith(PERF_ERROR_PAGE_MARKER):
+            _detail = _what[len(PERF_ERROR_PAGE_MARKER):].lstrip('：: ')[:240]
+            if re.search(r'返回 5\d\d', _detail):
+                return _finding(Category.DEFECT, Confidence.MEDIUM, '被测页面返回服务端错误（{}）'.format(_detail))
+            return _finding(Category.HARNESS, Confidence.LOW,
+                            '页面没有打开（{}）：多半是用例给的地址不对，或者没有登录'.format(_detail))
         if _what.startswith(PERF_BROWSER_MARKER):
             # core/perf_web.py: the page did not answer, or the action left it
             return _finding(Category.ENVIRONMENT, Confidence.MEDIUM,

@@ -51,6 +51,20 @@ def test_login_and_feed(android):
     assert_all(perf.no_regression(login.frame_p90), perf.no_regression(feed.frame_p90))
 ```
 
+不分开会直接报错，两次测量会共用、并互相覆盖同一个基准。同一条用例里量两次启动也一样，用 `key=` 分开，名字以 `cold_start` 结尾才沿用它的最小变化量：
+
+```python
+def test_two_entries(android):
+    home = perf.cold_start(android, key='home_cold_start', name='首页冷启动')
+    pay = perf.cold_start(android, activity='.PayActivity', key='pay_cold_start', name='收银台冷启动')
+    assert_all(perf.no_regression(home), perf.no_regression(pay))
+```
+
+两种写法会报错，因为它们怎么量都能过：
+
+- 比例的预算大于等于 1：`janky_ratio.at_most(5)` 想说 5%，实际是 500%，应写 `at_most(0.05)`。
+- 系统回答启动耗时为 0：Activity 本来就在最前面，这一次什么也没启动，不是"0 ms 启动"。
+
 ## iOS
 
 ```python
