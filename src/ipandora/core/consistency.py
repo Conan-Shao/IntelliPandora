@@ -174,7 +174,8 @@ class History:
 
         :param ok:     the operation took effect (default: it returned).
         :param fail:   it certainly did not -- a 409, a validation error.
-        :param result: the value it completed with -- what a read read.
+        :param result: the value it completed with -- what a read read. Without it a read
+                       is recorded as having read None, which no checker judges.
         Returns what `operation` returned; re-raises what it raised, after
         recording the operation as `info`.
         """
@@ -229,6 +230,12 @@ class History:
                                                         if consistency_models else '')
         if not self.ops:
             return Check(name=_name, ok=False, expr='历史是空的：没有记录任何操作', src=CONSISTENCY, claim=_claim)
+        if not self._confirmed():
+            # nothing took effect as far as anyone knows, so no order can be wrong: the checkers call it
+            # valid. A service a fault took down whole read as consistent.
+            return Check(name=_name, ok=False, src=CONSISTENCY, claim=_claim,
+                         expr='{} 个操作没有一个确认成功，没有可以核对的结果'.format(self._operations())
+                              + self._under_faults())
         _java, _jar = checker()
         _options = []
         for _c in consistency_models:
@@ -254,6 +261,9 @@ class History:
                 _done.returncode, (_done.stderr or _done.stdout).strip()[-500:]))
         self._keep(model, _options, self.result)
         _valid = self.result.get('valid?')
+        if _valid is True and not self._observed(model):
+            return gap(_name, '{} 个操作里没有一个读到值，检查器没有东西可以核对：写完要读回来'.format(self._operations())
+                       + self._unjudged(model) + self._under_faults(), src=CONSISTENCY)
         if _valid is True:
             return Check(name=_name, ok=True, src=CONSISTENCY, claim=_claim,
                          expr='{} 个操作，检查器判定一致'.format(self._operations()) + self._unjudged(model)
@@ -265,6 +275,26 @@ class History:
 
     def _operations(self) -> int:
         return sum(1 for _op in self.ops if _op['type'] == 'invoke')
+
+    def _confirmed(self) -> List[Dict[str, Any]]:
+        with self._lock:
+            return [_op for _op in self.ops if _op['type'] == 'ok']
+
+    def _observed(self, model: str) -> bool:
+        """
+        Whether any operation says what the state was, for a checker to contradict: a read that
+        read something, a compare-and-set that matched, a lock that was taken. Writes alone fit
+        any order.
+        """
+        for _op in self._confirmed():
+            _value = _op.get('value')
+            if model == 'mutex' or (_op['f'] in ('read', 'cas') and _value is not None):
+                return True
+            if isinstance(_value, (list, tuple)) and any(
+                    isinstance(_m, (list, tuple)) and len(_m) == 3 and _m[0] in ('r', 'read') and _m[2] is not None
+                    for _m in _value):
+                return True
+        return False
 
     def _under_faults(self) -> str:
         """'' without injected faults; else how many operations ran under which."""

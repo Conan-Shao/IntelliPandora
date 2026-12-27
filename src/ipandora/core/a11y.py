@@ -119,12 +119,18 @@ class Scan:
     """What axe-core could not decide and a person should look at: reported, never judged."""
     notes: List[str] = field(default_factory=list)
     """What was not checked: an iframe axe-core could not be put into."""
+    include: List[str] = field(default_factory=list)
+    exclude: List[str] = field(default_factory=list)
+    """The parts of the page checked and left out (CSS selectors); none: the whole of it."""
 
     @property
     def rules(self) -> str:
         """The rule set, as a claim names it: what was checked is part of the judgement."""
         _text = '{} {}'.format('axe-core ' + self.engine, ','.join(self.tags))
         _text += '，关闭 {}'.format(','.join(sorted(self.disabled))) if self.disabled else ''
+        # a scan narrowed to a part made the claim of the whole page, and the inventory did not see it (35 §A4)
+        _text += '，只查 {}'.format('、'.join(sorted(self.include))) if self.include else ''
+        _text += '，跳过 {}'.format('、'.join(sorted(self.exclude))) if self.exclude else ''
         return _text + ('' if self.frames else '，不含 iframe')
 
     def aside(self) -> str:
@@ -133,8 +139,9 @@ class Scan:
         return ''.join('；' + _p for _p in _parts + self.notes)
 
     def at_least(self, impact: str) -> List[Violation]:
+        """The violations at `impact` or worse, and those axe-core gave no impact it is known to give: not passed over."""
         _floor = IMPACTS.index(impact)
-        return [_v for _v in self.violations if _v.impact in IMPACTS and IMPACTS.index(_v.impact) >= _floor]
+        return [_v for _v in self.violations if _v.impact not in IMPACTS or IMPACTS.index(_v.impact) >= _floor]
 
     def no_violations(self, impact: str = 'serious') -> Check:
         """No rule broken at `impact` or worse ('minor', 'moderate', 'serious', 'critical')."""
@@ -150,7 +157,8 @@ class Scan:
 
     def to_dict(self) -> Dict[str, Any]:
         return {'name': self.name, 'url': self.url, 'tags': list(self.tags), 'engine': self.engine,
-                'disabled': list(self.disabled), 'frames': self.frames, 'notes': list(self.notes),
+                'disabled': list(self.disabled), 'include': list(self.include), 'exclude': list(self.exclude),
+                'frames': self.frames, 'notes': list(self.notes),
                 'violations': [vars(_v) for _v in self.violations],
                 'incomplete': [vars(_v) for _v in self.incomplete]}
 
@@ -159,6 +167,7 @@ class Scan:
         return cls(name=data['name'], url=data.get('url', ''), tags=list(data.get('tags') or ()),
                    engine=data.get('engine', ''), disabled=list(data.get('disabled') or ()),
                    frames=bool(data.get('frames', True)), notes=list(data.get('notes') or ()),
+                   include=list(data.get('include') or ()), exclude=list(data.get('exclude') or ()),
                    violations=[Violation(**_v) for _v in data.get('violations') or ()],
                    incomplete=[Violation(**_v) for _v in data.get('incomplete') or ()])
 
@@ -184,14 +193,22 @@ def _default_name(url: str) -> str:
     return (_parts.path or '/') if _parts.scheme in ('http', 'https') else (url or 'page')
 
 
+# A tag no rule has makes axe-core run nothing for it, and say nothing: `wcag2AA` for `wcag2aa` found no
+# violation on any page (35 §A4). So the tags are checked against its rules, and the rules it ran counted.
+# Of several include= selectors it passes over one that matches nothing, as long as another does: asked too.
 RUN = '''async (_, options) => {
+  const known = new Set(window.axe.getRules().flatMap((r) => r.tags));
+  const unknown = options.run.runOnly.values.filter((t) => !known.has(t));
+  if (unknown.length) return {unknown};
+  const missed = (options.context ? options.context.include : []).map((s) => s[0]).filter((s) => !document.querySelector(s));
+  if (missed.length) return {missed};
   const result = await window.axe.run(options.context || document, options.run);
   const one = (v) => ({rule: v.id, impact: v.impact || '', help: v.help, url: v.helpUrl,
     targets: v.nodes.map((n) => n.target), html: v.nodes.map((n) => (n.html || '').slice(0, 300)),
     why: v.nodes.map((n) => ((n.any[0] || n.all[0] || n.none[0] || {}).message || '').slice(0, 300))});
-  return {violations: result.violations.map(one), incomplete: result.incomplete.map(one)};
+  const ran = ['violations', 'incomplete', 'passes', 'inapplicable'].reduce((n, k) => n + (result[k] || []).length, 0);
+  return {violations: result.violations.map(one), incomplete: result.incomplete.map(one), ran};
 }'''
-
 
 
 SANDBOXED = ('沙箱 iframe {} 没有查到（sandbox 没有 allow-same-origin，来源不透明：'
@@ -217,13 +234,18 @@ def _put(target, source: str, origins: List[str]) -> None:
                    'return window.axe.version }', {'origins': origins}, timeout=READ_TIMEOUT)
 
 
+def _several(names) -> List[str]:
+    """One name written as a string is one name: exclude='nav' left out every <a>, letter by letter."""
+    return [names] if isinstance(names, str) else list(names or ())
+
+
 def scan(page, name: str = '', include: Optional[Sequence[str]] = None, exclude: Optional[Sequence[str]] = None,
          tags: Sequence[str] = TAGS, disable: Sequence[str] = (), frames: bool = True) -> Scan:
     """
     Check the page as it is now with axe-core: the rules of `tags` (WCAG 2.0 and 2.1, A and AA by
     default), over the whole document or the parts `include` names, less those `exclude` names,
     and inside its iframes unless `frames=False`. `disable` turns rules off by id. What was checked
-    -- the tags, the rules turned off, the iframes left out -- is written into every claim.
+    -- the tags, the rules turned off, the parts and iframes left out -- is written into every claim.
 
     What axe-core could not decide (text over a background image, say) is kept as `incomplete`:
     quoted in the report for a person to look at, never judged.
@@ -231,6 +253,7 @@ def scan(page, name: str = '', include: Optional[Sequence[str]] = None, exclude:
     from ipandora.core import web
     if web._playwright(page) != 'Page':
         raise TypeError('a11y.scan() takes a page of Playwright\'s synchronous API')
+    include, exclude, tags, disable = _several(include), _several(exclude), _several(tags), _several(disable)
     if not tags:
         raise ValueError('a11y: tags= names the rule sets to check, e.g. a11y.TAGS')
     _source = engine_source()
@@ -263,17 +286,28 @@ def scan(page, name: str = '', include: Optional[Sequence[str]] = None, exclude:
                                                             str(exc).splitlines()[0][:120]))
         _context = None
         if include or exclude:
-            _context = {'include': [[_s] for _s in include or ['html']], 'exclude': [[_s] for _s in exclude or ()]}
+            _context = {'include': [[_s] for _s in include or ['html']], 'exclude': [[_s] for _s in exclude]}
         _run = {'runOnly': {'type': 'tag', 'values': list(tags)}, 'resultTypes': ['violations', 'incomplete'],
                 'rules': {_r: {'enabled': False} for _r in disable}, 'iframes': bool(frames)}
         _found = page.locator('html').evaluate(RUN, {'context': _context, 'run': _run}, timeout=READ_TIMEOUT)
     except Exception as exc:  # noqa: BLE001 -- said as a scan that could not run
         _first = str(exc).splitlines()[0][:200]
-        if 'No elements found for include' in _first:
-            # the case's selector, not the page: it read "the page did not answer, a dialog is open" (CR46)
-            raise A11yError('{} {} 在页面上一个元素也没有匹配到：选择器写错了，或者页面还没走到那一步'.format(
-                INCLUDE_MISSED, list(include or ()))) from exc
+        if 'unknown rule' in _first:
+            raise ValueError('a11y: disable= names a rule axe-core {} does not have ({})'.format(
+                AXE_VERSION, _first)) from exc
         raise A11yError('页面没有应答（{}）。常见原因是对话框开着'.format(_first)) from exc
+    if not isinstance(_found, dict):
+        raise A11yError('页面没有给出检查结果')
+    if _found.get('unknown'):
+        raise ValueError('a11y: tags= names no rule of axe-core {}: {} -- nothing would be checked for it. The names are '
+                         'lower case: {}, best-practice, ...'.format(
+                             AXE_VERSION, ', '.join(map(str, _found['unknown'])), ', '.join(TAGS)))
+    if _found.get('missed'):
+        # the case's selector, not the page: it read "the page did not answer, a dialog is open" (CR46)
+        raise A11yError('{} {} 在页面上一个元素也没有匹配到：选择器写错了，或者页面还没走到那一步'.format(
+            INCLUDE_MISSED, list(_found['missed'])))
+    if not _found.get('ran'):
+        raise A11yError('没有规则可跑：tags= 选中的规则都被 disable= 关掉了')
 
     def _results(items):
         return [Violation(rule=_v['rule'], impact=_v['impact'], help=_v.get('help', ''), url=_v.get('url', ''),
@@ -281,8 +315,8 @@ def scan(page, name: str = '', include: Optional[Sequence[str]] = None, exclude:
                           why=list(_v.get('why') or ()))
                 for _v in items or ()]
     _scan = Scan(name=name or _default_name(page.url), url=page.url, tags=list(tags), disabled=list(disable),
-                 frames=bool(frames), notes=_notes, violations=_results((_found or {}).get('violations')),
-                 incomplete=_results((_found or {}).get('incomplete')))
+                 include=include, exclude=exclude, frames=bool(frames), notes=_notes, violations=_results(_found.get('violations')),
+                 incomplete=_results(_found.get('incomplete')))
     _keep(_scan)
     return _scan
 

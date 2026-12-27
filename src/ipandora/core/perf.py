@@ -123,6 +123,9 @@ def parse_start(output: str) -> Dict[str, Any]:
         _first = next((_l for _l in _lines if _l.startswith('Error:')), '') or \
             next((_l for _l in _lines if _l.startswith(('Error', 'Status'))), '')
         raise PerfError('am start gave no launch time{}'.format(' ({})'.format(_first.strip()) if _first else ''))
+    if int(_total.group(1)) == 0:
+        # what the system answers when the activity was in front already: 0 ms is within any budget (35 §A4)
+        raise PerfError('am start launched nothing: the activity was in front already (TotalTime: 0)')
     _state = re.search(r'^LaunchState:\s*(\S+)', output, re.M)
     return {'total': float(_total.group(1)), 'state': _state.group(1).upper() if _state else ''}
 
@@ -388,6 +391,9 @@ class Samples:
         """The median within an absolute budget, in the metric's unit (a ratio for janky_ratio)."""
         # the unit in the subject and a bare number after the operator, so the judgement inventory reads the
         # bound: with `<= 800 ms` it could not, and a budget tightened to 700 was gated as changed (CR33)
+        if self.unit == 'ratio' and budget >= 1:
+            raise ValueError('perf: a budget for {} is a ratio, below 1 (0.05 is 5%): {:g} holds whatever is measured'
+                             .format(self.name, float(budget)))
         _claim = '{}中位数（{}） <= {:g}'.format(label or self.name, UNIT_NAMES.get(self.unit, self.unit),
                                             float(budget))
         # not `or`: a Check is falsy when it does not hold
@@ -442,9 +448,22 @@ def _check_runs(runs: int, warmup: int) -> None:
                          'the first run is always a warm-up'.format(runs, warmup))
 
 
+def _taken(keys, how: str) -> None:
+    """
+    Two measurements of one case under one key share one baseline, and the later one's median is what is
+    kept: the page or launch that got slower is compared with the other's (35 §A4; for the web, CR39).
+    """
+    _have = {_r.get('key') for _r in getattr(recorder.current(), 'perf', None) or () if isinstance(_r, dict)}
+    _clash = sorted(_have & set(keys))
+    if _clash:
+        raise ValueError('perf: this case has already measured {} -- give each measurement its own {}'.format(
+            ', '.join(_clash), how))
+
+
 def _starts(device, key: str, name: str, cold: bool, runs: int, package: str, activity: str,
             settle: float, warmup: int = 1) -> Samples:
     _check_runs(runs, warmup)
+    _taken([key], "key= (key='login_cold_start')")
     _pkg = _package(package)
     _comp = _component(_pkg, activity) if activity else _launcher(device, _pkg)
     _info = device_info(device)
@@ -574,6 +593,7 @@ def scenario(device, action: Callable[[], Any], runs: int = SCENARIO_RUNS, packa
     if templates is not None:
         raise ValueError('perf: templates= is for iOS (Instruments templates)')
     _check_runs(runs, warmup)
+    _taken([prefix + _m[0] for _m in Scenario.METRICS], "prefix= (prefix='feed_')")
     _pkg = _package(package)
     _info = device_info(device)
     _hz_ = _hz(device)
@@ -719,7 +739,8 @@ def no_regression(samples: Samples, tolerance: Optional[float] = None, floor: Op
         samples.record['baseline'] = None
         return _check
     _median = float(_base['median'])
-    _limit = max(_median * (1 + _tol), _median + _floor)
+    # rounded: 100 x 1.15 is 114.99999999999999, and 115 ms failed a limit written as 115 ms
+    _limit = round(max(_median * (1 + _tol), _median + _floor), 6)
     _claim = '{}中位数 <= max(基准 {} x {:g}, 基准 + {})（{}）'.format(
         samples.name, samples._value(_median), round(1 + _tol, 4), samples._value(_floor), _signature)
     _check = samples._blocked(_claim)

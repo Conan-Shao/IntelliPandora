@@ -501,7 +501,7 @@ def test_modules_of_a_suite_have_work_directories_of_their_own():
         assert len(_stems) == len(set(_stems)), _name
 
 
-@pytest.mark.parametrize('suite', ['eval', 'runner', 'assertion', 'protocols', 'transport'])
+@pytest.mark.parametrize('suite', ['eval', 'runner', 'assertion', 'protocols', 'transport', 'measured'])
 def test_every_suite_runs_each_of_its_modules(tmp_path, monkeypatch, suite):
     import mutation
     _ran, _without = [], []

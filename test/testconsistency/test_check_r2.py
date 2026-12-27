@@ -77,9 +77,10 @@ class TestWhatItIsCalled:
 
     def test_name_and_claim_carry_the_model_and_the_consistency_models(self, monkeypatch):
         Checker(monkeypatch, {'valid?': True})
-        _plain = _history().check('cas-register')
+        _read = _history(('write', 1), ('read', 1))
+        _plain = _read.check('cas-register')
         assert (_plain.name, _plain.claim) == ('历史符合 cas-register 模型', 'history consistent under cas-register')
-        _models = _history().check('rw-register', consistency_models=['serializable', 'snapshot-isolation'])
+        _models = _read.check('rw-register', consistency_models=['serializable', 'snapshot-isolation'])
         assert _models.name == '历史符合 rw-register 模型（serializable、snapshot-isolation）'
         assert _models.claim == 'history consistent under rw-register serializable,snapshot-isolation'
         assert _plain.src == _models.src == consistency.CONSISTENCY == 'consistency'
@@ -94,8 +95,48 @@ class TestVerdicts:
 
     def test_consistent(self, monkeypatch):
         Checker(monkeypatch, {'valid?': True})
-        _c = _history(('write', 1), ('write', 2)).check('counter')
+        _c = _history(('write', 1), ('read', 1)).check('counter')
         assert (_c.ok, _c.is_gap, _c.expr) == (True, False, '2 个操作，检查器判定一致')
+
+    def test_nothing_confirmed_is_not_consistent(self, monkeypatch):
+        """
+        The checkers call it valid: with nothing known to have happened, no order is wrong. A service
+        that a fault took down whole, every operation an error, passed (35 §A4).
+        """
+        _asked = Checker(monkeypatch, {'valid?': True})
+        _h = History()
+        with pytest.raises(ZeroDivisionError):
+            _h.call('write', 1, lambda: 1 / 0)
+        _h.call('read', None, lambda: 409, fail=lambda r: True)
+        _h.call('read', None, lambda: 409, ok=lambda r: False)
+        _c = _h.check('cas-register')
+        assert (_c.ok, _c.is_gap, _c.expr) == (False, False, '3 个操作没有一个确认成功，没有可以核对的结果')
+        assert (_c.name, _c.claim, _c.src) == ('历史符合 cas-register 模型', 'history consistent under cas-register', 'consistency')
+        assert _asked.calls == []
+
+    @pytest.mark.parametrize('model, ops, judged', [
+        ('counter', [('add', 1)], False), ('counter', [('add', 1), ('read', 1)], True),
+        ('counter', [('read', 0)], True), ('set', [('add', 1), ('read', [])], True),
+        ('cas-register', [('write', 1), ('read', None)], False), ('cas-register', [('cas', [1, 2])], True),
+        ('mutex', [('acquire', None)], True),
+        ('list-append', [('txn', [consistency.append('x', 1)])], False),
+        ('list-append', [('txn', [consistency.read('x')])], False),
+        ('list-append', [('txn', [consistency.append('x', 1), consistency.read('x', [1])])], True),
+        ('list-append', [('txn', [consistency.read('x', [])])], True),
+        ('rw-register', [('txn', [consistency.write('x', 1)]), ('txn', [consistency.read('x', 1)])], True),
+        ('bank', [('transfer', {'from': 1, 'to': 2, 'amount': 3})], False), ('bank', [('read', {'a': 5})], True)])
+    def test_nothing_read_back_is_a_gap(self, monkeypatch, model, ops, judged):
+        """Writes alone fit any order: valid is what the checker says of them, and says nothing (35 §A4)."""
+        Checker(monkeypatch, {'valid?': True})
+        _c = _history(*ops).check(model)
+        assert _c.ok and _c.is_gap is not judged
+        if not judged:
+            assert _c.expr.startswith('{} 个操作里没有一个读到值，检查器没有东西可以核对：写完要读回来'.format(len(ops)))
+            assert _c.name == '历史符合 {} 模型'.format(model) and _c.src == 'consistency'
+
+    def test_nothing_read_back_is_still_inconsistent_when_the_checker_says_so(self, monkeypatch):
+        Checker(monkeypatch, {'valid?': False, 'anomaly-types': ['G0']})
+        assert not _history(('write', 1)).check('list-append').ok
 
     def test_inconsistent_gives_the_counterexample(self, monkeypatch):
         Checker(monkeypatch, {'valid?': False, 'anomaly-types': ['G1c'], 'not': ['serializable']})
@@ -129,7 +170,7 @@ class TestVerdicts:
 
     def test_operations_are_counted_by_their_invocations(self, monkeypatch):
         Checker(monkeypatch, {'valid?': True})
-        _h = _history(('write', 1))
+        _h = _history(('read', 1))
         with pytest.raises(KeyError):
             _h.call('write', 2, lambda: {}['x'])
         _h.ops.append({'process': 9, 'type': consistency.K('invoke'), 'f': consistency.K('read'), 'value': None})

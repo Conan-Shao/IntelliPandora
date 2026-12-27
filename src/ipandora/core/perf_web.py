@@ -186,7 +186,7 @@ def _number(value: float) -> str:
     As written, not rounded: two throttles must not read alike. '{:g}' keeps six significant digits --
     12345.6 and 12345.64 kbps were one signature, one baseline (CR44).
     """
-    return repr(float(value)).rstrip('0').rstrip('.') if float(value) != int(value) else str(int(value))
+    return repr(float(value)) if float(value) != int(value) else str(int(value))
 
 
 THROTTLES = {
@@ -262,6 +262,20 @@ def _throttled(info: Dict[str, Any], throttle: Optional[Throttle]) -> Dict[str, 
     if throttle is None:
         return info
     return dict(info, signature='{} / 限速 {}'.format(info['signature'], throttle.spec), throttle=throttle.spec)
+
+
+WARM = '暖缓存'
+ERROR_PAGE_MARKER = '页面出错'
+"""Starts the reason of a load that was answered with an error status: triage reads it (core/triage/rules.py)."""
+
+
+def _warmed(info: Dict[str, Any], cache: str) -> Dict[str, Any]:
+    """
+    The same for a load from a warm cache: an easier measurement than the cold one, under a name and a
+    baseline of its own. With one name for both, a case changed from cold to warm made the same claim,
+    and the judgement inventory saw nothing get weaker (35 §A4).
+    """
+    return dict(info, signature='{} / {}'.format(info['signature'], WARM), cache=WARM) if cache == 'warm' else info
 
 
 def _perf():
@@ -384,22 +398,13 @@ def _series(metrics, values: Dict[str, List[float]], supported: List[str], info:
             _why = nothing.get(_key) or '浏览器没有给出{}'.format(_name)
         # the throttle in the name, so in every claim: at_most(2500) without it is an easier judgement
         _named = '{}{}'.format(label, _name)
+        if info.get('cache'):
+            _named = '{}（{}）'.format(_named, info['cache'])
         if info.get('throttle'):
             _named = '{}（限速 {}）'.format(_named, info['throttle'])
         _out[_key] = perf.Samples(key=prefix + _key, name=_named, unit=_unit,
                                   values=[] if _why else values[_key], device=info, unavailable=_why)
     return _out
-
-
-def _taken(prefix: str, keys) -> None:
-    """Two measurements of one case under the same keys would share -- and overwrite -- one baseline."""
-    from ipandora.core.evidence import recorder
-    _evidence = recorder.current()
-    _have = {_r.get('key') for _r in getattr(_evidence, 'perf', None) or () if isinstance(_r, dict)}
-    _clash = sorted(_have & {prefix + _k for _k in keys})
-    if _clash:
-        raise ValueError('perf: this case has already measured {} -- give each measurement its own prefix= '
-                         '(prefix=\'home_\')'.format(', '.join(_clash)))
 
 
 def _keep(perf, series, raw: List[Dict[str, Any]], group: str) -> None:
@@ -439,16 +444,16 @@ def page_load(page, url: str = '', runs: Optional[int] = None, cache: str = 'col
     _url = url or page.url
     if not _url or _url == 'about:blank':
         raise ValueError('perf: no address to load -- pass url= or open the page first')
-    _taken(prefix, [_m[0] for _m in LOAD_METRICS])
+    perf._taken([prefix + _m[0] for _m in LOAD_METRICS], "prefix= (prefix='home_')")
     _throttle = throttle_of(throttle)
-    _info = _throttled(browser_info(page), _throttle)
+    _info = _throttled(_warmed(browser_info(page), cache), _throttle)
     _values: Dict[str, List[float]] = {}
     _raw: List[Dict[str, Any]] = []
     _supported: List[str] = []
     with _overrides(page, _info, cache == 'cold', _throttle):
         for _i in range(_runs):
             try:
-                page.goto(_url, wait_until=wait_until)
+                _answer = page.goto(_url, wait_until=wait_until)
             except Exception as exc:  # noqa: BLE001 -- said as a load that did not finish, with what was read
                 if 'Timeout' not in type(exc).__name__ and 'Timeout' not in str(exc):
                     raise
@@ -458,6 +463,12 @@ def page_load(page, url: str = '', runs: Optional[int] = None, cache: str = 'col
                 raise perf.PerfError('浏览器加载超时：第 {} 次加载没有在导航时限内完成{}（{}）'.format(
                     _i + 1, '（限速 {}）'.format(_throttle.spec) if _throttle else '',
                     str(exc).splitlines()[0][:160])) from exc
+            # an error page is quick to paint, and any budget held (35 §A4). None: the address changed only its #part
+            _status = getattr(_answer, 'status', None) or 0
+            if _status >= 400:
+                _keep_failed(perf, _raw, prefix or 'page_load')
+                raise perf.PerfError('{}：第 {} 次加载返回 {}，量到的是错误页：{}'.format(
+                    ERROR_PAGE_MARKER, _i + 1, _status, _url))
             try:
                 page.wait_for_load_state('networkidle', timeout=IDLE_TIMEOUT)
                 _quiet = True
@@ -514,7 +525,7 @@ def interaction(page, action: Callable[[], Any], runs: Optional[int] = None, pre
     perf = _perf()
     _runs = perf.SCENARIO_RUNS if runs is None else runs
     perf._check_runs(_runs, warmup)
-    _taken(prefix, [_m[0] for _m in INTERACTION_METRICS])
+    perf._taken([prefix + _m[0] for _m in INTERACTION_METRICS], "prefix= (prefix='home_')")
     _throttle = throttle_of(throttle)
     _info = _throttled(browser_info(page), _throttle)
     _values: Dict[str, List[float]] = {}

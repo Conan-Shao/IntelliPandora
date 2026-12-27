@@ -414,6 +414,7 @@ def launches(driver, key: str, name: str, cold: bool, runs: int, warmup: int, pa
     """Black-box launch times (ms): `runs` launches, the first `warmup` not counted."""
     _perf_ = _perf()
     _perf_._check_runs(runs, warmup)
+    _perf_._taken([key], "key= (key='login_cold_start')")
     _bundle_ = _bundle(package)
     _info = _perf_.device_info(driver)
     _values, _raw = [], []
@@ -523,6 +524,7 @@ def scenario(driver, action: Callable[[], Any], runs: int, warmup: int, package:
     """
     _perf_ = _perf()
     _perf_._check_runs(runs, warmup)
+    _perf_._taken([prefix + _m[0] for _m in METRICS], "prefix= (prefix='feed_')")
     _bundle_ = _bundle(package)
     _info = _perf_.device_info(driver)
     _why_not = exportable()
