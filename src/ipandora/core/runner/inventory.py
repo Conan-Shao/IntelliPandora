@@ -403,6 +403,11 @@ def compare(baseline: Optional[Dict[str, Any]], result: RunResult) -> List[Findi
             _findings.extend(_diff_claims('夹具 ' + _name, _before, _shared[_name]))
 
     if full_scope_of(baseline, result):
+        # one that ran and judges nothing any more is in no evidence at all; one that failed is (see _fixtures)
+        _seen = {_c['fixture'] for _case in result.cases for _c in _case.checks if _c.get('fixture')}
+        for _name, _before in (baseline.get('fixtures') or {}).items():
+            if _name not in _seen:
+                _findings.extend(Finding(REMOVED, '夹具 ' + _name, before=_claim) for _claim in _before)
         _present = {_c.nodeid for _c in result.cases} | set(result.deselected or ())
         for _nodeid, _before in _base.items():
             if _nodeid not in _present and _before.get('state') == S_PASSED:

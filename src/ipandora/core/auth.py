@@ -101,6 +101,7 @@ def _jwt_expiry(token: str) -> Optional[float]:
 
 def Bearer(token: str, expires_in: Optional[float] = None, **data) -> Credential:
     """`Authorization: Bearer <token>`. A JWT's own `exp` is used when expires_in is not given."""
+    _know(token)
     _now = time.time()
     _expires = _now + float(expires_in) if expires_in is not None else _jwt_expiry(token)
     return Credential(headers={'Authorization': 'Bearer {}'.format(token)},
@@ -109,6 +110,7 @@ def Bearer(token: str, expires_in: Optional[float] = None, **data) -> Credential
 
 def ApiKey(value: str, header: str = 'X-Api-Key', param: Optional[str] = None) -> Credential:
     """A fixed key, in a header or, with `param`, in the query string."""
+    _know(value)
     if param:
         return Credential(params={param: value})
     return Credential(headers={header: value})
@@ -401,13 +403,47 @@ def _know(*values) -> None:
 
 
 def _known(credential: Credential) -> Credential:
-    """The same credential, every value in it known as one."""
+    """The same credential, with what in it is one known as such: not every cookie a login leaves is."""
+    from ipandora.core.report.redact import know_if_secret
     _cookies = credential.cookies
-    _values = [str(_v).split(None, 1)[-1] for _v in credential.headers.values() if str(_v).strip()]   # `Bearer ...`
-    _values += [_c.value for _c in _cookies] if _cookies is not None and not isinstance(_cookies, dict) \
-        else list((_cookies or {}).values())
-    _know(*_values, *credential.params.values(), *credential.data.values())
+    _pairs = [(_c.name, _c.value) for _c in _cookies] if _cookies is not None and not isinstance(_cookies, dict) \
+        else list((_cookies or {}).items())
+    _pairs += [(_k, str(_v).split(None, 1)[-1]) for _k, _v in credential.headers.items() if str(_v).strip()]   # `Bearer ...`
+    for _name, _value in _pairs + list(credential.data.items()):
+        know_if_secret(_name, _value)
+    _know(*credential.params.values())          # auth.ApiKey(param=) is what puts one there
     return credential
+
+
+def keep_browser_state(name: str, state: Dict[str, Any]) -> None:
+    """
+    What a login through the page left in the browser, for the identity's next page. Its cookies and
+    its storage hold the session, so what in them is a credential is known as one (CR93): a page
+    keeps a token in localStorage, often inside a JSON text.
+    """
+    _items = list(state.get('cookies') or ())
+    for _origin in state.get('origins') or ():
+        _items += _origin.get('localStorage') or ()
+    for _item in _items:
+        _know_in(str(_item.get('name') or ''), _item.get('value'))
+    BROWSER_STATES[name] = state
+
+
+def _know_in(name: str, value: Any) -> None:
+    from ipandora.core.report.redact import know_if_secret
+    if isinstance(value, str) and value[:1] in ('{', '['):
+        try:
+            value = json.loads(value)
+        except ValueError:
+            pass
+    if isinstance(value, dict):
+        for _k, _v in value.items():
+            _know_in(str(_k), _v)
+    elif isinstance(value, list):
+        for _v in value:
+            _know_in(name, _v)
+    else:
+        know_if_secret(name, value)
 
 
 # -- credentials -------------------------------------------------------------------------

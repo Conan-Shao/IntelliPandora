@@ -315,7 +315,8 @@ class Recorder:
         if _current is None:
             return
         with self._write:
-            _current.checks.extend(dict(_e, claim=_e['claim'] or _e['name']) for _e in entries)
+            _whose = {'fixture': self.fixture} if self.fixture else {}
+            _current.checks.extend(dict(_e, claim=_e['claim'] or _e['name'], **_whose) for _e in entries)
 
     def current_checks(self) -> List[Dict[str, Any]]:
         """The checks recorded so far for this thread's case; [] outside one."""

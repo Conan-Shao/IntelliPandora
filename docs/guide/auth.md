@@ -5,7 +5,7 @@
 ## 三个概念
 
 - **身份**：用例说的"谁"，例如 `buyer`、`seller`、`anonymous`。只是名字，可以出现在用例、报告和日志里。
-- **凭据**：token、cookie、API key。只出现在请求里，报告里会脱敏。
+- **凭据**：token、cookie、API key。只出现在请求里，报告里会脱敏。登录拿到的令牌和 API key 按值遮盖，不管它出现在哪个字段里；登录留下的 cookie、请求头和 localStorage，名字像凭据（`session`、`token` 等）或值像随机串的才遮，`region=us-east-1` 这样的照原样写进判定。
 - **提供者**：为一个身份拿到凭据的代码。每个系统登录方式不一样，所以用 Python 写。
 
 ## 用例怎么写

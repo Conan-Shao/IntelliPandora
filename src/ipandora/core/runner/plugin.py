@@ -613,8 +613,16 @@ def pytest_fixture_setup(fixturedef):
     # the last added runs first: _enter, what the fixture itself tears down, _leave
     fixturedef.addfinalizer(_leave)
     recorder.enter_fixture(_name)
+    _evidence = recorder.current()
+    _before = len(_evidence.made) if _evidence is not None else 0
     try:
-        yield
+        _outcome = yield
+        if _evidence is not None and _outcome.excinfo is None:
+            # one it dropped fails the fixture, so every case that asks for it, as an assert in it would:
+            # the first case alone is one in a serial run and one for each worker in a parallel one (CR93)
+            _failure = _fail_for_dropped(_outcome, made.dropped(_evidence, since=_before))
+            if _failure is not None:
+                _remember_failure(fixturedef, _failure)
     finally:
         recorder.leave_fixture()
     fixturedef.addfinalizer(_enter)
@@ -638,16 +646,41 @@ def pytest_runtest_call(item):
     item.stash[_RETURNED] = True
     if _evidence is None or _may_drop(item):
         return
-    _bad = made.dropped(_evidence)
-    if not _bad:
-        return
-    made.settle(_bad)
-    recorder.add_entries([_m.entry for _m in _bad])
+    _fail_for_dropped(_outcome, made.dropped(_evidence))
+
+
+class _Dropped(pytest.fail.Exception):
+    """Judgements made and never asserted. Unpacks as pytest 8.4 and later keep a fixture's failure: (it, its traceback)."""
+
+    def __iter__(self):
+        return iter((self, None))
+
+
+def _remember_failure(fixturedef, failure) -> None:
+    """
+    pytest has kept this fixture's value for the next case that asks: make that the failure, or only the first
+    case would fail. Kept as the exception (8.0 to 8.2), as a pair, or as sys.exc_info() (7).
+    """
+    _kept = getattr(fixturedef, 'cached_result', None)
+    if isinstance(_kept, tuple) and len(_kept) == 3:
+        fixturedef.cached_result = (
+            None, _kept[1], (type(failure), failure, None) if pytest.version_tuple < (8,) else failure)
+
+
+def _fail_for_dropped(outcome, bad):
+    """What a hook wrapper's `outcome` was, made the failure of these judgements: that failure; None when there are none."""
+    if not bad:
+        return None
+    made.settle(bad)
+    recorder.add_entries([_m.entry for _m in bad])
     # the line that made it is in the message: the traceback here is pytest's and this plugin's own
-    _failure = pytest.fail.Exception(made.report(_bad), pytrace=False)
-    if not hasattr(_outcome, 'force_exception'):
-        raise _failure                  # pluggy before 1.1, which pytest 7.4 still takes: there it is enough
-    _outcome.force_exception(_failure)
+    _failure = _Dropped(made.report(bad), pytrace=False)
+    if not hasattr(outcome, 'force_exception'):
+        # pluggy before 1.1, which pytest 7.4 still takes: this is what force_exception() does
+        outcome._result, outcome._excinfo = None, (type(_failure), _failure, None)
+        return _failure
+    outcome.force_exception(_failure)
+    return _failure
 
 
 def _may_drop(item) -> str:

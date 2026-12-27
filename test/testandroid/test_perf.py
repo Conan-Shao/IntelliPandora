@@ -48,9 +48,10 @@ def _quiet(tmp_path, monkeypatch):
     monkeypatch.delenv(visual.UPDATE_VAR, raising=False)
     (tmp_path / 'artifacts').mkdir()
     monkeypatch.setenv('IPANDORA_CONFIG_DIR', str(tmp_path / 'conf'))
-    PerfDevice.starts = [612, 640, 598, 605, 630, 615, 620]
-    PerfDevice.frames = {'total': 120, 'janky': 10, 'p50': 8, 'p90': 14, 'p99': 32}
-    PerfDevice.emulator = False
+    # what a case changes of them is put back when it ends: another file's case may be next in this process (CR93)
+    for _name, _value in (('starts', [612, 640, 598, 605, 630, 615, 620]), ('emulator', False),
+                          ('frames', {'total': 120, 'janky': 10, 'p50': 8, 'p90': 14, 'p99': 32})):
+        monkeypatch.setattr(PerfDevice, _name, _value)
     yield
 
 
