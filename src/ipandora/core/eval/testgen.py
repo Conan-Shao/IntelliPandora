@@ -222,7 +222,8 @@ def _unchanged_since(workdir: str, base: str, path: str) -> bool:
     if not _tracked_at(workdir, base, path):
         return False
     try:
-        coding._git(workdir, 'diff', '--quiet', base, '--', path)
+        with coding.index_of(workdir, base) as _index:
+            coding._git(workdir, 'diff', '--quiet', base, '--', ':(literal)' + path, index=_index)
         return True
     except RuntimeError:
         return False
@@ -237,14 +238,18 @@ def _tracked_at(workdir: str, base: str, path: str) -> bool:
 
 
 def restore(workdir: str, base: str, paths: Iterable[str]) -> None:
-    """Put `paths` back as they were at `base`: a file new since then is removed."""
-    for _p in paths:
-        if _tracked_at(workdir, base, _p):
-            coding._git(workdir, 'checkout', base, '--', _p)
-        else:
-            _full = os.path.join(workdir, _p)
-            if os.path.isfile(_full) or os.path.islink(_full):
-                os.remove(_full)
+    """
+    Put `paths` back as they were at `base`: a file new since then is removed. Through an index made from
+    `base`: one marked --skip-worktree in the repository's own was not put back, and ended the grading (CR90).
+    """
+    with coding.index_of(workdir, base) as _index:
+        for _p in paths:
+            if _tracked_at(workdir, base, _p):
+                coding._git(workdir, 'checkout', base, '--', ':(literal)' + _p, index=_index)
+            else:
+                _full = os.path.join(workdir, _p)
+                if os.path.isfile(_full) or os.path.islink(_full):
+                    os.remove(_full)
 
 
 def hooks_in(workdir: str, test_files: Sequence[str]) -> List[str]:
@@ -554,7 +559,7 @@ def _in_base(workdir: str, base: str, lines: Sequence[str]) -> set:
         # bandit B603: a fixed argument list with the git found on PATH; no shell
         _done = subprocess.run(coding.git_argv(_exe, workdir, 'grep', '--no-color', '-h', '-I', '-F',  # nosec B603
                                                '-f', _patterns, base, '--'),
-                               capture_output=True, text=True, errors='replace', timeout=120)
+                               capture_output=True, text=True, errors='replace', timeout=120, env=coding.git_env())
     except (OSError, subprocess.TimeoutExpired):
         return set()
     finally:
@@ -1246,6 +1251,8 @@ def flags(checks: Sequence[Any], over_budget: bool = False) -> List[str]:
 def _reset(workdir: str, base: str) -> None:
     """Back to `base`: tracked files as committed, untracked ones removed -- ignored files (an editable
     install's metadata, build output) are kept, the environment depends on them."""
+    coding._here(workdir)              # core.worktree: it would clean out whatever directory that names (CR90)
+    coding._git(workdir, 'read-tree', '--empty')        # reset leaves a file the index says not to look at (CR90)
     coding._git(workdir, 'reset', '-q', '--hard', base)
     coding._git(workdir, 'clean', '-q', '-fd')
 
