@@ -94,6 +94,15 @@ for order in resp: ...                # 遍历当前筛选出来的，每次都�
 
 > `fetch_all()`、`fetch_one()`、`fetch_last()`、`fetch(i)` 是**消耗性**的：取的是筛选以后的结果，同时清掉已应用的 filter，让下次查询从完整响应重新开始。`len(resp)` 和 `for` 不消耗。
 
+> **同一个响应要筛两份时，先把第一份取出来**。`filter()` 筛的是 `resp` 自己，返回的也是它：
+>
+> ```python
+> paid = resp.filter(status='paid').fetch_all()      # 对：取出来是普通的列表
+> closed = resp.filter(status='closed').fetch_all()
+> ```
+>
+> 写成 `paid = resp.filter(status='paid')`、`closed = resp.filter(status='closed')`，两个名字是同一个对象，里面是"既是 paid 又是 closed"的，也就是零条。
+
 ## 传输行为（超时 / 重试 / TLS）
 
 框架给每个请求都套了默认策略，**不需要在用例里写这些**：

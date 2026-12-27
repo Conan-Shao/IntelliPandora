@@ -35,6 +35,14 @@ class TestOneAfterAnother:
     def test_filters_narrow(self):
         assert ids(handler({'data': ORDERS}).filter(s='ok').filter(t='b').fetch_all()) == [2]
 
+    def test_two_filters_of_one_response_are_one(self):
+        """filter() narrows the response itself; the guide says to take the first with fetch_all() (CR88)."""
+        _r = handler({'data': ORDERS})
+        _ok, _no = _r.filter(s='ok'), _r.filter(s='no')
+        assert _ok is _no is _r and len(_no) == 0
+        _r = handler({'data': ORDERS})
+        assert ids(_r.filter(s='ok').fetch_all()) == [1, 2] and ids(_r.filter(s='no').fetch_all()) == [3]
+
     def test_a_loop_left_early_does_not_move_the_next_one(self):
         """The handler was its own iterator: any() stopped at 1, and the next loop began at 2."""
         _r = handler({'data': ORDERS})

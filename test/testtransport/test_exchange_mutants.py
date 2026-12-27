@@ -140,9 +140,19 @@ class TestACallThatDied:
         with auth.identity('buyer'), pytest.raises(HttpConnectionError) as _e:
             NiceRequest(_req)
         assert entry(case) == {'method': 'POST', 'url': URL, 'ms': 250.0, 'error': 'ConnectionError: refused',
-                               'identity': 'buyer', 'trace_id': 'ab' * 16}
+                               'identity': 'buyer', 'trace_id': 'ab' * 16,
+                               'request_headers': {'traceparent': _req.kwargs['headers']['traceparent']}}
         assert _e.value.__cause__ is _exc
         assert (_e.value.url, _e.value.method, _e.value.elapsed) == (URL, 'POST', 0.25)
+
+    def test_what_was_sent(self, case):
+        """The report of a request that timed out had neither its headers nor its body (CR88)."""
+        _sent = requests.Request('POST', URL, params={'q': 1}, json={'n': 1}, headers={'A': 'b'}).prepare()
+        with pytest.raises(HttpConnectionError):
+            NiceRequest(request(requests.exceptions.ConnectionError('refused', request=_sent), headers={'A': 'raw'}))
+        _e = entry(case)
+        assert (_e['url'], _e['request_body'], _e['request_headers']['A'], _e['request_headers']['Content-Type']) == (
+            URL + '?q=1', '{\n  "n": 1\n}', 'b', 'application/json')
 
     def test_an_error_that_is_not_the_transports_is_raised_as_it_is(self, case):
         _exc = ValueError('a bad argument')

@@ -125,7 +125,7 @@ def test_open_cart(page):
 
 浏览器没有的指标是缺口，判定写明原因，不是 0 也不是通过。框架自己的 CI 只验证 Chromium；Firefox、WebKit 这一列是 2026-12-21 在本地用 Playwright 自带的 Firefox 159、WebKit 27.2 跑出来的（`test/testweb/test_browsers.py`）。
 
-**Firefox 的 TTFB**：Firefox 有时不给出响应开始的时间（`responseStart` 是 0，本地量过一次，40 次加载里有 3 次）。那几次不计入；每一次都没有时，这个指标是缺口，不会当成 0 毫秒。
+**Firefox 的 TTFB**：页面整个从缓存来、没有联系服务器时，Firefox 不给出响应开始的时间（`responseStart` 是 0），Chromium 和 WebKit 照样给。那几次不计入；每一次都没有时，这个指标是缺口，不会当成 0 毫秒。服务器没说缓存多久时，浏览器按文件的新旧自己估，所以同一个页面有时联系服务器、有时不联系；要每次都联系，让服务器回 `Cache-Control: no-cache`。
 
 **Firefox 的传输量**：缓存里的文件过期、浏览器去服务器确认、服务器回 304 时，Firefox 报的传输量是整个文件，Chromium 和 WebKit 报的是几百字节的响应头。所以在 Firefox 上用 `cache='warm'`，传输量看起来和没有缓存一样，量不出缓存省了多少。这是 Firefox 自己报的数，页面上分不出是不是缓存命中。基准按浏览器分开存，不会拿 Firefox 的数和 Chromium 的比。
 
