@@ -38,9 +38,10 @@
   **每次发布：**
 
   1. 开一个发布 PR：把 `CHANGELOG` 最上面的 `Unreleased` 改名为新版本 `vX.Y.Z`。同一个 PR 里，把发布说明的草稿 `docs/releases/unreleased.md` 改名为 `docs/releases/vX.Y.Z.md`，里面的 `vX.Y.Z` 换成版本号（漏了会报错）；没有这个文件，就用 `CHANGELOG` 里这个版本的条目，超过 GitHub 的 12.5 万字符时报错。之后的改动再记到新加的 `Unreleased` 下。
+     开这个 PR 之前，在干净的环境里按 wheel 声明的最低版本装一遍（把 `Requires-Dist` 写成清单，`uv pip install --resolution lowest-direct -r 清单`），跑一次 `test/testpackaging/project-v*` 里的项目：CI 只测锁定的版本。
   2. PR 上 CI 的 `version` 作业会写出"Merging this releases vX.Y.Z"和发布说明；版本号比已有标签旧、标题不是 `vX.Y.Z` 时它就失败，合入前就能发现。合入后，main 上这个提交的 CI 全部通过（约 15 分钟），`tag` 作业自动打标签 `vX.Y.Z`，并在标签上启动 `release.yml`。不用手动打标签。CI 有作业失败就不会打标签：重跑（Re-run failed jobs）通过后，`tag` 作业随之运行。
   3. `release.yml` 跑完 `build` 后停在 `publish` → Actions 里打开这次运行，Review deployments → 勾选 `pypi` → Approve and deploy。不批准就不会发布。
-  4. `release` 创建 GitHub release、挂上 SBOM。之后给下一版留下数据：`python scripts/old_data.py --root <新版本的检出> --out test/testpackaging/old-vX.Y.Z`，再用 `--project` 写 `project-vX.Y.Z`，下一次升级拿它们核对。发完用 `pip install intellipandora==X.Y.Z` 在干净的虚拟环境里装一次确认。
+  4. `release` 创建 GitHub release、挂上 SBOM。之后给下一版留下数据：`python scripts/old_data.py --root <新版本的检出> --out test/testpackaging/old-vX.Y.Z`，再用 `--project` 写 `project-vX.Y.Z`，下一次升级拿它们核对；新建 `docs/releases/unreleased.md`，下一版的说明写在里面，版本号写成 `vX.Y.Z`。发完用 `pip install intellipandora==X.Y.Z` 在干净的虚拟环境里装一次确认。
   5. 录下新版本的公开接口基准，以后的改动和它比：在新标签的检出上运行 `python scripts/api_surface.py --root <检出目录> --out test/testpackaging/surface-vX.Y.Z.json`，删掉旧的基准，把 `test/testpackaging/test_api_surface.py` 的 `RELEASE` 改成 `vX.Y.Z`，开 PR 合入（决策 33 §A1）。
   6. 在同一份检出上生成这个版本写下的文件和它得出的结论：`python scripts/old_data.py --root <检出目录> --out test/testpackaging/old-vX.Y.Z`，和第 5 步放在同一个 PR 里。旧版本的那几组保留，`test/testpackaging/test_old_data.py` 逐组读（决策 33 §A2）。
 
