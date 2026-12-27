@@ -50,8 +50,9 @@ import subprocess  # nosec B404
 import sys
 import tempfile
 import time
+from contextlib import contextmanager
 from dataclasses import asdict, dataclass, field
-from typing import Any, Dict, Iterable, List, Optional, Sequence, Union
+from typing import Any, Dict, Iterable, Iterator, List, Optional, Sequence, Union
 
 from ipandora.core.assertion.check import Check
 
@@ -123,13 +124,18 @@ def git_argv(exe: str, repo: str, *args: str) -> List[str]:
     return [exe, '-C', repo, *_off, *_sub]
 
 
+def git_env() -> Dict[str, str]:
+    """This process's environment, for a git run in an agent's work directory."""
+    # a replace ref makes one commit read as another: `git replace <base> HEAD`, and nothing has changed
+    return dict(os.environ, GIT_NO_REPLACE_OBJECTS='1', GIT_OPTIONAL_LOCKS='0')
+
+
 def _git(repo: str, *args: str, index: Optional[str] = None, given: Optional[str] = None) -> str:
     """git's output in `repo`; `index`: with that file as its index, `given`: what it reads from stdin."""
     _exe = shutil.which('git')
     if not _exe:
         raise RuntimeError('git is not installed: changes() reads the work directory with git')
-    # a replace ref makes one commit read as another: `git replace <base> HEAD`, and nothing has changed
-    _env = dict(os.environ, GIT_NO_REPLACE_OBJECTS='1', GIT_OPTIONAL_LOCKS='0')
+    _env = git_env()
     if index:
         _env['GIT_INDEX_FILE'] = index
     try:
@@ -182,6 +188,30 @@ def _files_in(repo: str, path: str) -> List[str]:
     return _out or [path]
 
 
+def _here(repo: str) -> None:
+    """Git in `repo` reads and writes `repo`: core.worktree in its config, the agent's to write, can name any directory."""
+    _top = os.path.realpath(_git(repo, 'rev-parse', '--show-toplevel').rstrip('\n'))
+    if os.path.commonpath([_top, os.path.realpath(repo)]) != _top:
+        raise RuntimeError('git in {} reads another directory, {} (core.worktree): its changes cannot be told'.format(
+            repo, _top))
+
+
+@contextmanager
+def index_of(repo: str, base: str) -> Iterator[str]:
+    """
+    An index made here from `base`, for `_git(..., index=)`: the repository's own is the agent's to write,
+    and `update-index --skip-worktree` in it hides an edit from diff and keeps it from checkout.
+    """
+    _here(repo)
+    _own = tempfile.mkdtemp(prefix='ipandora-index-')
+    try:
+        _index = os.path.join(_own, 'index')
+        _git(repo, '-c', 'core.sparseCheckout=false', 'read-tree', base, index=_index)
+        yield _index
+    finally:
+        shutil.rmtree(_own, ignore_errors=True)
+
+
 def _hidden(repo: str, base: str, index: str) -> List[str]:
     """
     New files an ignore rule hides that was not there at `base`: written to .git/info/exclude, to a file
@@ -232,16 +262,8 @@ def changes(repo: str, base: str = 'HEAD') -> List[FileChange]:
     which `update-index --skip-worktree` hides an edit; replace refs are not followed; and a new file an
     ignore rule hides that was not there at `base` is a change like any other.
     """
-    _top = os.path.realpath(_git(repo, 'rev-parse', '--show-toplevel').rstrip('\n'))
-    if os.path.commonpath([_top, os.path.realpath(repo)]) != _top:
-        # core.worktree in its config: git would compare another directory, and find it unchanged
-        raise RuntimeError('git in {} reads another directory, {} (core.worktree): its changes cannot be told'.format(
-            repo, _top))
     _out = {}
-    _own = tempfile.mkdtemp(prefix='ipandora-index-')
-    try:
-        _index = os.path.join(_own, 'index')
-        _git(repo, '-c', 'core.sparseCheckout=false', 'read-tree', base, index=_index)
+    with index_of(repo, base) as _index:
         _new = _git(repo, 'ls-files', '-z', '--others', '--exclude-standard', index=_index).split('\0')
         for _path in _new + _hidden(repo, base, _index):
             for _file in _files_in(repo, _path) if _path else ():
@@ -253,8 +275,6 @@ def changes(repo: str, base: str = 'HEAD') -> List[FileChange]:
                 # binary, or a text file .git/info/attributes calls binary: its size is not the agent's to hide
                 if _entry.startswith('-\t-\t') and _lines_of(os.path.join(repo, _entry[4:])):
                     _out[_entry[4:]] = _counted(repo, base, _entry[4:], _using)
-    finally:
-        shutil.rmtree(_own, ignore_errors=True)
     # a name that is not UTF-8 is still one the report can write
     return sorted((FileChange(_c.path.encode('utf-8', 'surrogateescape').decode('utf-8', 'replace'), _c.added, _c.removed)
                    for _c in _out.values()), key=lambda _c: _c.path)
