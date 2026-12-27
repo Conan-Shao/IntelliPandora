@@ -7,6 +7,7 @@
 import logging
 import time
 from abc import ABCMeta, abstractmethod
+from http.cookiejar import CookieJar
 from typing import Union, Optional
 from requests import Response
 
@@ -105,6 +106,14 @@ class PandoraRequest(metaclass=ABCMeta):
                                   self.request_object.method)
         return _request_handle(*self.request_object.args, **self.request_object.kwargs)
 
+    def _session(self):
+        """
+        The session this request goes through, or None for one that has no cookie jar: HttpModel sends
+        through the `requests` module, whose `cookies` is a submodule and passed for a jar.
+        """
+        _obj = self.request_object.option.obj
+        return _obj if isinstance(getattr(_obj, 'cookies', None), CookieJar) else None
+
     def _authenticate(self):
         """
         Put the current identity's credential on the request (core/auth.py).
@@ -116,8 +125,7 @@ class PandoraRequest(metaclass=ABCMeta):
         if not self.AUTHENTICATED or auth.logging_in() or not auth.managed() \
                 or auth.written_by_case(self.request_object):
             return None
-        _session = self.request_object.option.obj
-        _session = _session if hasattr(_session, 'cookies') else None
+        _session = self._session()
         _entry = auth.credential(session=_session)
         if _entry is None or not auth.apply(self.request_object, _session, _entry):
             return None
@@ -136,8 +144,7 @@ class PandoraRequest(metaclass=ABCMeta):
             return
         self.total_time = time.perf_counter() - self._started
         self.record_exchange()
-        _session = self.request_object.option.obj
-        _session = _session if hasattr(_session, 'cookies') else None
+        _session = self._session()
         _entry = auth.renew(auth.current(), entry[0], _session)
         from ipandora.core import tracing
         tracing.inject(self.request_object, renew=True)     # before apply(), so sign() covers it

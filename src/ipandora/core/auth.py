@@ -417,6 +417,14 @@ def _obtain(name: str, old: Optional[Credential], session) -> Credential:
     return _got
 
 
+def _session_or_own(session):
+    """The session to log in with: the request's, or this identity's own for a request sent without one."""
+    if session is not None:
+        return session
+    from ipandora.core.schedule.session import SessionManager
+    return SessionManager.getSession()
+
+
 def credential(name: Optional[str] = None, session=None):
     """
     (version, Credential) for a managed identity: cached, refreshed when due,
@@ -425,9 +433,7 @@ def credential(name: Optional[str] = None, session=None):
     _name = current() if name is None else name
     if not managed(_name):
         return None
-    if session is None:
-        from ipandora.core.schedule.session import SessionManager
-        session = SessionManager.getSession()
+    session = _session_or_own(session)
     with _lock_for(_name):
         _entry = _CACHE.get(_name)
         if _entry is not None and not _entry[1].due():
@@ -631,6 +637,7 @@ def renew(name: str, seen_version: int, session):
     it since `seen_version` was used, that one is returned instead of logging
     in a second time.
     """
+    session = _session_or_own(session)
     with _lock_for(name):
         _dir = _shared_dir(name)
         if _dir:
@@ -689,7 +696,14 @@ def apply(request, session, entry) -> bool:
             from urllib.parse import urlencode
             _text = _params.decode('utf-8') if isinstance(_params, bytes) else _params
             request.kwargs['params'] = '&'.join(filter(None, [_text, urlencode(_cred.params)]))
-    if _cred.cookies is not None and session is not None:
+    if _cred.cookies is not None and session is None:
+        # no session to carry them: on this request, under the case's own
+        from requests.cookies import RequestsCookieJar
+        _jar = RequestsCookieJar()
+        _jar.update(_cred.cookies)
+        _jar.update(request.kwargs.get('cookies') or {})
+        request.kwargs['cookies'] = _jar
+    elif _cred.cookies is not None:
         if getattr(session, '_ipandora_cookie_version', None) != (id(_cred), _version):
             try:
                 session.cookies.update(_cred.cookies)

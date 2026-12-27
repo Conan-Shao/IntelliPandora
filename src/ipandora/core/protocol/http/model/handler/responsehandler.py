@@ -289,9 +289,10 @@ class ResponseHandler(HttpResponseInterface):
                     'filter({k}={v!r}): operator dicts were removed, write it in Python -- '
                     'filter(lambda x: x[{k!r}] ...)'.format(k=_key, v=_value))
 
-        _f = self.target or self.origin_fetched or []
+        # what the filters before this one left, which may be nothing: `or` the whole response here
+        # made filter(...) after an empty one start again from everything
         _n = []
-        for item in _f:
+        for item in self._current_items():
             if equals:
                 _mapping = as_mapping(item)
                 if _mapping is None:
@@ -342,7 +343,11 @@ class ResponseHandler(HttpResponseInterface):
         return get_item_by_index(ori_list=self.fetch_all(), index=-1)
 
     def fetch(self, index=0):
-        _items = as_item_list(self._valid_data())
+        """
+        The item at `index` of what the filters left, as fetch_one() takes the first. An index
+        past either end is the item at that end; None when there are no items.
+        """
+        _items = self.fetch_all()
 
         if not _items:
             return None
@@ -350,7 +355,9 @@ class ResponseHandler(HttpResponseInterface):
         return _items[nice_index(index=index, length=len(_items))]
 
     def __iter__(self):
-        return self
+        # its own position each time: with the handler as its own iterator, a loop left early --
+        # any(), break -- made the next one start where it stopped, and a loop inside a loop never ended
+        return iter(self._current_items())
 
     def __len__(self):
         # Non-consuming: len() must not have side effects, and the old version

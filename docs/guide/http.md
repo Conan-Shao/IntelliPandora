@@ -66,7 +66,7 @@ resp.data['x-req-id']      # 键访问 —— 含连字符、Python 关键字的
 resp.data.user.name        # 嵌套
 ```
 
-字段不存在时报错会列出有哪些字段，不用去翻响应体。
+字段不存在时报错会列出有哪些字段，不用去翻响应体。和字典方法同名的字段（`items`、`keys`、`values`、`copy`、`get`、`pop`、`update` 等）用属性取到的是那个方法，要用键访问：`resp.data['items']`。
 
 **取列表数据**：
 
@@ -76,6 +76,10 @@ resp.fetch_one()                      # 第一个；没有数据时返回 None
 resp.filter(status='ok').fetch_all()  # 字段等于（严格：'0' 不等于 0）
 resp.filter(lambda x: x['amount'] > 1000).fetch_all()   # 任意条件，直接写 Python
 resp.filter(lambda x: 0 <= x['fee'] <= 100, type='A')   # 两种可以一起用
+resp.filter(status='ok').filter(type='A')               # 接着筛：在上一次剩下的里面筛，剩下零条就还是零条
+resp.fetch(1)                         # 按下标取，从 0 起；超出两头时取那一头的，没有数据时返回 None
+
+for order in resp: ...                # 遍历当前筛选出来的，每次都从头开始
 ```
 
 各种响应形态的行为：
@@ -88,7 +92,7 @@ resp.filter(lambda x: 0 <= x['fee'] <= 100, type='A')   # 两种可以一起用
 | `{"data":5}` | `[5]` |
 | 非 JSON（HTML/二进制） | 原样返回 str / bytes |
 
-> `fetch_all()` 是**消耗性**的：它会清掉已应用的 filter，让下次查询从完整响应重新开始。`len(resp)` 不消耗。
+> `fetch_all()`、`fetch_one()`、`fetch_last()`、`fetch(i)` 是**消耗性**的：取的是筛选以后的结果，同时清掉已应用的 filter，让下次查询从完整响应重新开始。`len(resp)` 和 `for` 不消耗。
 
 ## 传输行为（超时 / 重试 / TLS）
 
