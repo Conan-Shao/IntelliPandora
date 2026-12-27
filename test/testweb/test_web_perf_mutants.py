@@ -174,6 +174,20 @@ class TestALoad:
         _s = perf.page_load(Page(read={}), runs=2)
         assert _s.load.unavailable == "页面的 load 事件还没有结束，见 wait_until=" and len(_s.series) == len(pw.LOAD_METRICS)
 
+    @pytest.mark.parametrize('sent, chain, at, landed', [
+        ('http://h/shop', [], 'http://h/shop#top', ''), ('http://h/shop?a=1', [], 'http://h/shop?b=2', ''),
+        ('http://h/shop', ['http://h/m', 'http://h/login?next=/shop'], 'http://h/login?next=/shop', 'http://h/login'),
+        ('http://h/shop', [], 'http://h/login?t=1#x', 'http://h/login')])
+    def test_where_a_load_ended(self, sent, chain, at, landed):
+        """A login page is quick: the budget held, and nothing said it was not the page asked for (CR89)."""
+        _request = NS(url=sent, redirected_from=None)
+        for _url in chain:
+            _request = NS(url=_url, redirected_from=_request)
+        _s = perf.page_load(Page(url=at, goto=NS(status=200, request=_request)), sent, runs=4)
+        assert _s.lcp.record.get('landed', '') == landed and _s.lcp.record['url'] == sent
+        assert ('，页面跳转到了 {}，预算'.format(landed) in _s.lcp.at_most(99).expr) is bool(landed)
+        assert '跳转' not in _s.lcp.at_most(99).claim
+
     def test_a_page_that_never_rests_is_read_all_the_same(self):
         _p = Page(idle=RuntimeError('Timeout'))
         _s = perf.page_load(_p, runs=2)

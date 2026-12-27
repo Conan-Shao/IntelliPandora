@@ -240,6 +240,9 @@ def classify(nodeid: str, outcome: str, message: str, locator_failures=None, fau
         if _what.startswith('include= 的选择器'):
             return _finding(Category.HARNESS, Confidence.MEDIUM,
                             '无障碍检查没有运行（{}）：用例的问题。页面确实没有这一块的话，那是产品的问题'.format(_what))
+        if _what.startswith(('没有规则可跑', '页面是空的')):
+            return _finding(Category.HARNESS, Confidence.MEDIUM,
+                            '无障碍检查没有运行（{}）：用例的问题。页面一直是空的话，那是产品的问题'.format(_what))
         if '不是准入的 axe-core' in _what or '读不到随包分发的 axe-core' in _what:
             return _finding(Category.ENVIRONMENT, Confidence.HIGH,
                             '无障碍检查没有运行（{}）：框架安装里的 axe-core 不对，重装框架'.format(_what))

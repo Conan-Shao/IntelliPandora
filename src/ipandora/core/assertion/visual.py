@@ -228,6 +228,10 @@ def matches_golden(value: Any, name: str, label: str = 'screen', tolerance: floa
     from ipandora.core.evidence import recorder
     if noise not in NOISE:
         raise ValueError('noise must be one of {}, got {!r}'.format(NOISE, noise))
+    if not 0 <= tolerance < 1 or not 0 <= threshold < 1:
+        # tolerance=1 meant as 1% lets every pixel differ: any two images of a size matched (CR89)
+        raise ValueError('visual: tolerance= and threshold= are 0 or more and below 1 (tolerance=0.01 is 1% of the '
+                         'pixels), got tolerance={:g}, threshold={:g}'.format(tolerance, threshold))
     _require()
     _evidence = recorder.current()
     _context = getattr(_evidence, 'context', {}) or {}

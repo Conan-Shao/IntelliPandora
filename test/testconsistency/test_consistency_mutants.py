@@ -208,6 +208,12 @@ class TestTheVerdict:
         elle.answer = '{"valid?": false}'
         assert history(*READ[:2]).check('set').kind == Kind.ASSERT         # what it did find is never a gap
 
+    def test_what_counts_as_read_is_the_models(self, elle):
+        _c = history(('invoke', 'acquire', None), ('ok', 'acquire', None)).check('mutex')
+        assert (_c.ok, _c.kind) == (True, Kind.ASSERT)                      # a lock taken is what a mutex is judged by
+        _c = history(('invoke', 'read', None), ('ok', 'read', None)).check('cas-register')
+        assert _c.kind == Kind.GAP and '写完要读回来；1 个读到空值（None）' in _c.expr
+
     @pytest.mark.parametrize('model, op, seen', [
         ('mutex', ('ok', 'acquire', None), True), ('set', ('ok', 'acquire', None), False), ('set', ('ok', 'read', None), False),
         ('set', ('ok', 'read', []), True), ('cas-register', ('ok', 'cas', [1, 2]), True), ('set', ('ok', 'write', [1, 2]), False),
@@ -246,7 +252,7 @@ class TestTheEvidence:
         with open(_edn['path'], encoding='utf-8') as _f:
             _text = _f.read()
         assert _text.startswith('{:process 0, :type :invoke, :f :write, :value {:token "') and _text.count('\n') == 2
-        assert 'abc' not in _text and ':type :ok, :f :read, :value 1, ' in _text
+        assert 'abc' not in _text and ':type :ok, :f :read, :value 1, ' in _text and ', :n [1 "***' in _text
         with open(_json['path'], encoding='utf-8') as _f:
             _text = _f.read()
         assert _text.startswith('{\n "valid?": true,\n "é": {') and 'abc' not in _text

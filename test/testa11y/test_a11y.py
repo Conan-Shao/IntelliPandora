@@ -468,3 +468,25 @@ class TestWhatCR47Found:
         assert _found.notes == [a11y.SANDBOXED.format('about:srcdoc')]
         assert '沙箱 iframe about:srcdoc 没有查到' in _found.no_violations().expr
 
+
+class TestWhatCR89Found:
+    """docs/design/reviews/89-CR89.md"""
+
+    @pytest.mark.parametrize('body, empty', [
+        ('<div id="root"></div>', True), ('<p style="display: none">later</p>', True), ('', True),
+        ('<main><h1>x</h1></main>', False), ('<img src="x" alt="a">', False), ('<button aria-label="x"></button>', False),
+        ('<my-app></my-app>', False)])
+    def test_an_application_that_has_not_rendered(self, site, tab, body, empty):
+        tab.set_content('<!doctype html><html lang="en"><title>t</title><body>{}</body></html>'.format(body))
+        if not empty:
+            assert a11y.scan(tab).rules
+            return
+        with pytest.raises(a11y.A11yError, match='页面是空的') as exc:
+            a11y.scan(tab)
+        assert classify('t::a', 'failed', 'E   ipandora.core.a11y.A11yError: {}'.format(exc.value)).category == Category.HARNESS
+
+    def test_an_error_page(self, site, tab):
+        tab.goto(site + '/no-such-page.html')
+        assert '这个页面的响应是 404：查的可能是错误页' in a11y.scan(tab).no_violations().expr
+        tab.goto(site + '/checkout.html')
+        assert '的响应是' not in a11y.scan(tab).no_violations().expr

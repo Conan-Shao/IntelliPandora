@@ -123,6 +123,13 @@ class TestWhatCountsAsDifferent:
         assert not that(_changed).matches_golden('checkout', tolerance=0.01).ok
         assert that(_changed).matches_golden('checkout', tolerance=0.2).ok
 
+    @pytest.mark.parametrize('more', [{'tolerance': 1}, {'tolerance': 5}, {'tolerance': -.1}, {'threshold': 1}, {'threshold': -1}])
+    def test_a_tolerance_no_image_can_exceed_is_refused(self, tmp_path, case, more):
+        """tolerance=1 meant as 1%: every pixel may differ, and any two images of a size matched (CR89)."""
+        golden(tmp_path, drawing())
+        with pytest.raises(ValueError, match=r'^visual: tolerance= and threshold= are 0 or more and below 1 '):
+            that(drawing(color=(22, 163, 74))).matches_golden('checkout', **more)
+
     def test_a_change_inside_a_mask_passes(self, tmp_path, case):
         golden(tmp_path, drawing())
         _clock = drawing(extra=lambda d, s: d.rectangle((10 * s, 160 * s, 120 * s, 190 * s),
