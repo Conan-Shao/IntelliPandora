@@ -37,13 +37,15 @@ _BY_ID: Dict[int, 'Made'] = {}
 
 class Made:
     """What is kept of a Check: not the Check itself, whose end is what tells a dropped one."""
-    __slots__ = ('entry', 'line', 'used', 'ref', 'group')
+    __slots__ = ('entry', 'line', 'used', 'ref', 'group', 'unsure')
 
     def __init__(self, check, line):
         self.entry = {_k: object.__getattribute__(check, _k) for _k in ('name', 'ok', 'expr', 'src', 'kind', 'claim')}
         self.line = line
         self.used = False
         self.group = (self,)
+        self.unsure = False
+        """It may have been kept beside one that was looked at: that was not gone into (MOST_LOOKS)."""
         _id = id(check)
         # the id is another object's once this one is gone
         self.ref = weakref.ref(check, lambda _: _BY_ID.pop(_id, None))
@@ -136,6 +138,11 @@ def use(*checks) -> None:
         _look_beside(_check)
 
 
+MOST_LOOKS = 50
+"""
+How often a case has all the objects gone through, ten milliseconds each: a case that piles up judgements
+that do not hold while it uses others would have it at every one. Past it, one that is dropped is said and not failed.
+"""
 _HOLDS = (list, tuple, dict, set, frozenset, deque)
 
 
@@ -163,6 +170,11 @@ def _look_beside(check) -> None:
     _ids = {id(_o) for _o in _with}
     _with += [_o for _o in _young if any(id(_i) in _ids for _i in _items(_o))]
     if not _use_all(_with, _new) and not all(_m.entry['ok'] for _m in _new):
+        _evidence.made_looks += 1
+        if _evidence.made_looks > MOST_LOOKS:
+            for _m in _new:
+                _m.unsure = True
+            return
         del _young, _with               # they hold everything, and would be found
         _with = [_o for _o in gc.get_referrers(check) if _keeps(_o, _spaces)]
         if _with:
@@ -249,7 +261,7 @@ def dropped(evidence) -> List[Made]:
     _bad = [_m for _m in unused(evidence) if not _m.entry['ok']]
     if any(not _m.gone for _m in _bad):
         gc.collect()
-    return [_m for _m in _bad if _m.gone]
+    return [_m for _m in _bad if _m.gone and not _m.unsure]
 
 
 def settle(items: List[Made]) -> None:
@@ -262,14 +274,20 @@ HEADER = 'Judgement made and never asserted'
 """Starts the failure of a case that dropped one that does not hold: triage reads it (core/triage/rules.py)."""
 
 
+MOST_NAMED = 20
+"""One written in a loop is dropped once for each turn, from one line: the first ones say it. The report has them all."""
+
+
 def report(dropped: List[Made]) -> str:
     """The failure of a case that dropped judgements that do not hold."""
     _lines = ['{} ({})'.format(HEADER, len(dropped)), '']
-    for _m in dropped:
+    for _m in dropped[:MOST_NAMED]:
         _e = _m.entry                   # as Check.__str__ writes it
         _lines.append('  [FAIL] {} ({}){}'.format(_e['name'], _e['src'], ' | ' + _e['expr'] if _e['expr'] else ''))
         if _m.at:
             _lines.append('      at {}'.format(_m.at))
+    if len(dropped) > MOST_NAMED:
+        _lines.append('  ... and {} more'.format(len(dropped) - MOST_NAMED))
     _lines += ['', '  Pass it to assert_all(), or assert it. A case that means not to says why: '
                    '@pytest.mark.unasserted(reason=...)']
     return '\n'.join(_lines)

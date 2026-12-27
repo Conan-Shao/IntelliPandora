@@ -81,6 +81,17 @@ class TestADroppedJudgementThatDoesNotHoldFailsTheCase:
         assert [_l.rsplit(':', 1)[1] for _l in _lines if _l.strip().startswith('at ')] == ['9', '6']
         assert left(_case) == [('fine == 1', True)]
 
+    def test_a_long_list_of_them_names_the_first(self, tmp_path):
+        _case = only(tmp_path, '''
+            def test_loop():
+                for n in range(23):
+                    that(n, 'n') == -1
+        ''')
+        _lines = _case.message.splitlines()
+        assert _lines[0] == 'Judgement made and never asserted (23)'
+        assert sum('[FAIL]' in _l for _l in _lines) == 20 and _lines[-2] == '  ... and 3 more'
+        assert len(_case.checks) == 23
+
     def test_built_by_hand_without_an_expr(self, tmp_path):
         _case = only(tmp_path, '''
             from ipandora.core.assertion.check import Check
@@ -469,6 +480,25 @@ class TestTheLookBeside:
         assert {_c.outcome for _c in _cases.values()} == {'passed'}
         # `before`, once; and a new list a collection has just moved out of the young ones, now and then
         assert 1 <= len(_full) <= 10
+
+    def test_it_is_not_gone_into_for_ever_and_then_nothing_fails_for_it(self, tmp_path, monkeypatch):
+        from types import SimpleNamespace
+        _full = []
+        monkeypatch.setattr(made, 'gc', SimpleNamespace(
+            collect=gc.collect, get_objects=gc.get_objects, get_referrers=lambda *a: _full.append(1) or []))
+        _cases = suite(tmp_path, '''
+            def test_piled_up():
+                soft = []
+                for n in range({most} + 5):
+                    soft.append(that(n, 'n') == -1)
+                    assert that(n) == n
+                assert len(soft) == {most} + 5
+                assert_all(that(1) == 1)
+        '''.format(most=made.MOST_LOOKS))
+        _case = _cases['test_piled_up']
+        assert len(_full) == made.MOST_LOOKS
+        assert _case.message.startswith('Judgement made and never asserted ({})'.format(made.MOST_LOOKS))
+        assert left(_case) == [('n == -1', False)] * 5      # those it did not go into: said, not failed
 
     def test_what_counts_as_keeping(self):
         class Rows(list):

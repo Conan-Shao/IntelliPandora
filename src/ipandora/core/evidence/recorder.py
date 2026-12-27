@@ -143,6 +143,8 @@ class CaseEvidence:
     """How many of them its fixtures had made before its body ran."""
     made_looked: int = field(default=0, repr=False)
     """How many of them there were when what is kept beside one was last looked for."""
+    made_looks: int = field(default=0, repr=False)
+    """How often that took going through every object (made.MOST_LOOKS)."""
 
     def to_dict(self) -> Dict[str, Any]:
         return {'checks': list(self.checks), 'exchanges': list(self.exchanges)}
