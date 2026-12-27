@@ -92,6 +92,34 @@ class TestWhatASharedFixtureJudges:
         assert [(_c['claim'], _c.get('fixture', '')) for _c in _by['test_alone'].checks][0] == ('c == 5', '')
         assert 'test_shared.py::users' not in inventory.build(_run).get('fixtures', {})
 
+    @pytest.mark.parametrize('workers', [None, 2])
+    def test_one_it_dropped_fails_it_for_every_case(self, tmp_path, workers):
+        # only the first case to ask failed: one in a serial run, one for each worker in a parallel one (CR93)
+        if workers:
+            pytest.importorskip('xdist')
+        _run = quiet(suite(tmp_path, '''
+            import pytest
+            from ipandora.core.assertion import assert_all, that
+
+            @pytest.fixture(scope='session')
+            def service():
+                that('down', 'state') == 'up'
+
+            @pytest.fixture(scope='module')
+            def kept():
+                return that(1, 'later') == 2
+
+            @pytest.mark.parametrize('n', range(4))
+            def test_uses(service, n):
+                assert_all(that(n, 'n') < 4)
+
+            def test_alone(kept):
+                assert_all(that(1, 'a') == 1)
+        '''), workers=workers)
+        assert [_c.outcome for _c in _run.cases] == ['error'] * 4 + ['passed']
+        assert {_c.message.splitlines()[0] for _c in _run.cases[:4]} == {'Judgement made and never asserted (1)'}
+        assert {_c.get('fixture') for _case in _run.cases[:4] for _c in _case.checks} == {'test_shared.py::service'}
+
     def test_the_report_counts_neither_and_shows_whose_it_is(self, tmp_path):
         from ipandora.core.report.render import to_html
         _report = build_from_run(quiet(suite(tmp_path, SUITE.replace('{users}', '3'))))
@@ -117,6 +145,15 @@ class TestTheBaselineKeepsThem:
         (_loose, _gone) = inventory.compare(_base, result(OWN + shared('env', 'users >= 1')))
         assert (_loose.kind, _loose.line()) == ('loosened', '~ 放宽  夹具 env  users >= 3 → users >= 1')
         assert (_gone.kind, _gone.line(), _gone.weakening) == ('removed', '- 删除  夹具 env  up == 1', True)
+
+    def test_all_of_them_removed_is_found(self):
+        # the fixture is then in no evidence, and nothing was said (CR93)
+        _base = inventory.build(result(OWN + shared('env', 'users == 3', 'up == 1')))
+        assert [(_f.kind, _f.nodeid, _f.before) for _f in inventory.compare(_base, result(OWN))] == [
+            ('removed', '夹具 env', 'up == 1'), ('removed', '夹具 env', 'users == 3')]
+        # a narrower run may not have asked for it, and one that failed says nothing of what it did not reach
+        assert inventory.compare(_base, result(OWN, selector='tests/a.py')) == []
+        assert inventory.compare(_base, result(OWN + shared('env', 'up == 1', ok=False))) == []
 
     def test_a_baseline_from_before_holds_them_under_a_case(self):
         _base = {'version': 1, 'selector': 'tests', 'cases': {

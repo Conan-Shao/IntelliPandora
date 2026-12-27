@@ -17,7 +17,7 @@ be harmless costs someone a re-run; a leaked credential does not get un-leaked.
 import json
 import re
 from typing import Any, Dict
-from urllib.parse import unquote_plus
+from urllib.parse import quote, quote_plus, unquote_plus
 
 MASK = '***REDACTED***'
 
@@ -305,7 +305,29 @@ def know(*values: Any) -> None:
     """
     for _value in values:
         if isinstance(_value, str) and len(_value) >= KNOWN_MIN:
-            _KNOWN[_value] = None
+            # and as it stands in a URL, or in a form
+            for _form in (_value, quote(_value), quote(_value, safe=''), quote_plus(_value)):
+                _KNOWN[_form] = None
+
+
+def know_if_secret(name: str, value: Any) -> None:
+    """
+    A value a login left beside its credential -- a cookie, a header, something the provider kept: a
+    credential when its name says so, or when it looks like one. `region=us-east-1` is neither, and masked
+    it was gone from every judgement about it: one changed to eu-west-1 read the same (CR93).
+    """
+    if isinstance(value, str) and (_is_secret_key(name) or _SESSION.search(name) or _looks_random(value)):
+        know(value)
+
+
+_SESSION = re.compile(r'sess|(?:^|[._-])sid$', re.I)       # `session`, `PHPSESSID`, `connect.sid`
+
+
+def _looks_random(value: str) -> bool:
+    """A part of it runs letters and digits together: a token, a UUID; `user-20261227-0001` is none."""
+    return len(value) >= 16 and re.fullmatch(r'[A-Za-z0-9._~+/=%-]+', value) is not None \
+        and any(len(_part) >= 8 and re.search('[0-9]', _part) and re.search('[A-Za-z]', _part)
+                for _part in re.split('[._~-]', value))
 
 
 def forget_known() -> None:

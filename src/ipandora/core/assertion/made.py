@@ -241,24 +241,25 @@ def started(evidence) -> None:
     evidence.made_before = len(evidence.made)
 
 
-def unused(evidence) -> List[Made]:
+def unused(evidence, since: int = 0) -> List[Made]:
     """
     What the case made and never used. Not a gap: it is a remark, and holds either way. Not a model's
     judgement (core/eval/trial.py LLM_JUDGE): a model decides no verdict. Not one a fixture made and
-    still holds: a module's fixture hands it to every case, and the last may assert it.
+    still holds: a module's fixture hands it to every case, and the last may assert it. `since`: only
+    those made after that many.
     """
     return [_m for _i, _m in enumerate(evidence.made)
-            if not _m.used and _m.entry['kind'] != 'gap' and _m.entry['src'] != 'llm_judge'
+            if _i >= since and not _m.used and _m.entry['kind'] != 'gap' and _m.entry['src'] != 'llm_judge'
             and (_i >= evidence.made_before or _m.gone)]
 
 
-def dropped(evidence) -> List[Made]:
+def dropped(evidence, since: int = 0) -> List[Made]:
     """
     Of the unused ones that do not hold, those that are gone: nothing can assert them any more.
     One left in a reference cycle goes when the collector next runs, whenever that is: it runs here,
     so that the same case does not fail in one run and pass in the next.
     """
-    _bad = [_m for _m in unused(evidence) if not _m.entry['ok']]
+    _bad = [_m for _m in unused(evidence, since) if not _m.entry['ok']]
     if any(not _m.gone for _m in _bad):
         gc.collect()
     return [_m for _m in _bad if _m.gone and not _m.unsure]

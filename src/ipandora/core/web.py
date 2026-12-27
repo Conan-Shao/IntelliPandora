@@ -826,7 +826,7 @@ def _context_for(new_context, provider, name, base_url, login_context, context_a
                 _state = _login.storage_state(indexed_db=bool(provider.web_indexed_db))
             finally:
                 _login.close()
-            auth.BROWSER_STATES[name] = _state
+            auth.keep_browser_state(name, _state)
         _context = new_context(storage_state=_state)
         provider.web_prepare(name, None, _context)
         return _context
