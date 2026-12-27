@@ -112,6 +112,9 @@ def site(tmp_path_factory):
     (_root / 'sw.js').write_text(WORKER, encoding='utf-8')
     (_root / 'empty.html').write_text('<!doctype html><title>Empty</title><body></body>', encoding='utf-8')
     (_root / 'work.html').write_text(WORK, encoding='utf-8')
+    (_root / 'old').mkdir()
+    (_root / 'old' / 'index.html').write_text('<!doctype html><title>Old</title><h1>Old</h1>', encoding='utf-8')
+    (_root / 'gone.html').write_text('<!doctype html><script>location.replace("other.html?t=1")</script>', encoding='utf-8')
 
     class _Quiet(SimpleHTTPRequestHandler):
         def log_message(self, *args):
@@ -336,7 +339,8 @@ class TestJudged:
         _c = perf.no_regression(_load.tbt)
         # a browser's tolerance: 20%, and the floor of 50 ms
         assert _c.claim == '总阻塞时间（TBT）中位数 <= max(基准 40 ms x 1.2, 基准 + 50 ms)（{}）'.format(_signature)
-        assert _c.ok == (_load.tbt.median <= 90)
+        # on a busy machine the series may be too noisy to judge, and then it does not hold whatever the median
+        assert _c.ok == (_load.tbt.stable and _load.tbt.median <= 90)
 
     def test_a_metric_the_browser_does_not_have_is_a_gap(self):
         _info = {'signature': 'firefox 157 / 1000x700 / Linux x86_64, 4 CPU', 'browser': 'firefox',
@@ -510,3 +514,14 @@ class TestWhatCR44Found:
         assert perf.Throttle(download=12345.6).spec != perf.Throttle(download=12345.64).spec
         assert perf.Throttle(latency=1234567).spec == '网络 1234567 ms / 下行 不限 / 上行 不限'
         assert perf.Throttle(cpu=2.5).spec == 'CPU 2.5x'
+
+
+class TestWhatCR89Found:
+    """docs/design/reviews/89-CR89.md"""
+
+    @pytest.mark.parametrize('sent, landed', [('/old', '/old/'), ('/gone.html', '/other.html'), ('/shop.html', '')])
+    def test_a_page_that_sends_the_browser_on_is_said(self, site, tab, sent, landed):
+        """By the server and by the page's own script: what was measured is where it ended."""
+        _s = perf.page_load(tab, site + sent, runs=2, settle=.1)
+        assert _s.lcp.record.get('landed', '') == (site + landed if landed else '')
+        assert ('页面跳转到了 ' + site + landed in _s.lcp.evidence()) is bool(landed)

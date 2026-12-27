@@ -484,6 +484,7 @@ def page_load(page, url: str = '', runs: Optional[int] = None, cache: str = 'col
             _reading.update({'run': _i + 1, 'warmup': _i < warmup, 'quiet': _quiet})
             _raw.append(_reading)
             _supported = _reading.get('supported') or _supported
+            _landed = _landed_on(page, _answer)
             if _i < warmup:
                 continue
             for _k, _v in load_values(_reading).items():
@@ -498,9 +499,25 @@ def page_load(page, url: str = '', runs: Optional[int] = None, cache: str = 'col
     for _s in _series_.values():
         _s.record['url'] = _url
         _s.record['cache'] = cache
+        if _landed:
+            _s.record['landed'] = _landed
         if _throttle is not None:
             _s.record['throttle'] = _throttle.spec
     return perf.Scenario(_series_)
+
+
+def _landed_on(page, answer) -> str:
+    """
+    Where a load ended when that is not where it was sent: by the server's redirect or the page's own
+    script. '' otherwise. Without the query, which may carry a credential, and the #part.
+    """
+    _request = getattr(answer, 'request', None)
+    if _request is None:
+        return ''
+    while _request.redirected_from is not None:
+        _request = _request.redirected_from
+    _to, _from = (_u.split('#')[0].split('?')[0] for _u in (page.url, _request.url))
+    return _to if _to != _from else ''
 
 
 def _keep_failed(perf, raw, group: str) -> None:

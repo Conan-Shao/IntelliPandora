@@ -275,6 +275,13 @@ class TestTheBaseline:
         _other = self._kept(tmp_path, 1, nodeid='other')
         assert perf.no_regression(series(9, 9, 9), path=_other).is_gap
 
+    def test_a_tolerance_meant_as_a_percentage(self):
+        """tolerance=15 allowed 16 times the baseline (CR89)."""
+        with pytest.raises(ValueError) as _e:
+            perf.no_regression(series(1, 1, 1), tolerance=15)
+        assert str(_e.value) == 'perf: tolerance= is a ratio (0.15 is 15%): 15 allows 16 times the baseline'
+        assert perf.no_regression(series(1, 1, 1), tolerance=1).is_gap
+
     def test_outside_a_case(self, tmp_path):
         _path = self._kept(tmp_path, 1, nodeid='')
         recorder.end('t.py::test_a')

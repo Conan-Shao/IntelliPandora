@@ -202,12 +202,17 @@ RUN = '''async (_, options) => {
   if (unknown.length) return {unknown};
   const missed = (options.context ? options.context.include : []).map((s) => s[0]).filter((s) => !document.querySelector(s));
   if (missed.length) return {missed};
+  // text, or anything that shows without it; a custom element may keep its content where this cannot look
+  const shows = 'img,svg,canvas,video,audio,object,embed,iframe,input,button,select,textarea,[role],[aria-label]';
+  if (!(document.body && document.body.innerText || '').trim() && !document.querySelector(shows)
+      && ![...document.querySelectorAll('*')].some((e) => e.shadowRoot || e.localName.includes('-'))) return {empty: true};
+  const status = ((performance.getEntriesByType('navigation')[0] || {}).responseStatus) || 0;
   const result = await window.axe.run(options.context || document, options.run);
   const one = (v) => ({rule: v.id, impact: v.impact || '', help: v.help, url: v.helpUrl,
     targets: v.nodes.map((n) => n.target), html: v.nodes.map((n) => (n.html || '').slice(0, 300)),
     why: v.nodes.map((n) => ((n.any[0] || n.all[0] || n.none[0] || {}).message || '').slice(0, 300))});
   const ran = ['violations', 'incomplete', 'passes', 'inapplicable'].reduce((n, k) => n + (result[k] || []).length, 0);
-  return {violations: result.violations.map(one), incomplete: result.incomplete.map(one), ran};
+  return {violations: result.violations.map(one), incomplete: result.incomplete.map(one), ran, status};
 }'''
 
 
@@ -306,8 +311,14 @@ def scan(page, name: str = '', include: Optional[Sequence[str]] = None, exclude:
         # the case's selector, not the page: it read "the page did not answer, a dialog is open" (CR46)
         raise A11yError('{} {} 在页面上一个元素也没有匹配到：选择器写错了，或者页面还没走到那一步'.format(
             INCLUDE_MISSED, list(_found['missed'])))
+    if _found.get('empty'):
+        # an application that has not rendered yet has nothing to break a rule: it read "no violations" (CR89)
+        raise A11yError('页面是空的：没有文字，也没有图片和控件，没有东西可查。等页面渲染完再扫描')
     if not _found.get('ran'):
         raise A11yError('没有规则可跑：tags= 选中的规则都被 disable= 关掉了')
+    if (_found.get('status') or 0) >= 400:
+        # said, not refused: an error page is a page too, and a case may mean to check it (CR89)
+        _notes.append('这个页面的响应是 {}：查的可能是错误页'.format(_found['status']))
 
     def _results(items):
         return [Violation(rule=_v['rule'], impact=_v['impact'], help=_v.get('help', ''), url=_v.get('url', ''),

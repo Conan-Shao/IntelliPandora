@@ -362,9 +362,11 @@ class Samples:
         """The measurement, for a judgement's expr."""
         if not self.values:
             return '没有样本'
-        return '中位数 {}（{} 次，{}–{}，离散 {}）'.format(
+        _text = '中位数 {}（{} 次，{}–{}，离散 {}）'.format(
             self._value(self.median), self.n, self._value(self.low), self._value(self.high),
             '{:.0%}'.format(self.spread) if self.spread is not None else '—')
+        # a page that sent the browser on -- to a login page, say -- is what was measured (CR89)
+        return _text + ('，页面跳转到了 {}'.format(self.record['landed']) if self.record.get('landed') else '')
 
     def _unmeasured(self, claim: str) -> Optional[Check]:
         if not self.unavailable:
@@ -719,6 +721,9 @@ def no_regression(samples: Samples, tolerance: Optional[float] = None, floor: Op
     matches_golden() takes the current image: the judgement (and its claim) is the one the
     next run will make, so the judgement inventory and the baseline file change together.
     """
+    if tolerance is not None and tolerance > 1:
+        raise ValueError('perf: tolerance= is a ratio (0.15 is 15%): {:g} allows {:g} times the baseline'.format(
+            float(tolerance), 1 + float(tolerance)))
     _evidence = recorder.current()
     _nodeid = getattr(_evidence, 'nodeid', '') or ''
     _signature = samples.device.get('signature', '') or 'unknown device'

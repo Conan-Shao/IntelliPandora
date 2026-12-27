@@ -289,6 +289,20 @@ class TestScan:
         (_put, _origins), = page.did('put')
         assert _origins == {'origins': ['http://h']} and '\nAXE\n' in _put
 
+    @pytest.mark.parametrize('status, notes', [(500, ['这个页面的响应是 500：查的可能是错误页']),
+                                               (400, ['这个页面的响应是 400：查的可能是错误页']), (399, []), (0, []), (None, [])])
+    def test_an_error_page_is_said(self, page, status, notes):
+        """A 500 page has little to break a rule: "no violations", and nothing said which page it was (CR89)."""
+        page.answers['run'] = dict(RESULT, status=status)
+        _s = a11y.scan(page)
+        assert _s.notes == notes and _s.no_violations().expr.endswith(''.join('；' + _n for _n in notes))
+
+    def test_an_empty_page_is_not_a_page_without_violations(self, page):
+        page.answers['run'] = {'empty': True}
+        with pytest.raises(A11yError) as _e:
+            a11y.scan(page)
+        assert str(_e.value) == ('无障碍检查失败：页面是空的：没有文字，也没有图片和控件，没有东西可查。等页面渲染完再扫描')
+
     def test_a_part_of_the_page(self, page):
         a11y.scan(page, include=['#a', '#b'], exclude=['#c'])
         a11y.scan(page, exclude=['#c'])
