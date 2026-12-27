@@ -1,0 +1,47 @@
+{
+  "cases": {
+    "tests/api/test_orders.py::test_a_seller_cannot_read_a_buyers_order": {
+      "claims": [
+        "data.id exists",
+        "status == 403",
+        "status is 2xx"
+      ],
+      "state": "passed"
+    },
+    "tests/api/test_orders.py::test_refund_of_a_paid_order_returns_the_full_amount": {
+      "claims": [
+        "data.id exists",
+        "data.refund_amount == Decimal('100.50')",
+        "data.status == 'REFUNDED'",
+        "status is 2xx"
+      ],
+      "state": "passed"
+    },
+    "tests/api/test_orders.py::test_without_logging_in_nothing_is_readable": {
+      "claims": [
+        "data.id exists",
+        "status == 401",
+        "status is 2xx"
+      ],
+      "state": "passed"
+    },
+    "tests/api/test_refunds.py::test_a_refund_returns_exactly_what_was_paid[whole-yuan]": {
+      "claims": [
+        "data.id exists",
+        "data.refund_amount == Decimal('100.00')",
+        "status is 2xx"
+      ],
+      "state": "passed"
+    },
+    "tests/api/test_refunds.py::test_a_refund_returns_exactly_what_was_paid[with-fen]": {
+      "claims": [
+        "data.id exists",
+        "data.refund_amount == Decimal('0.01')",
+        "status is 2xx"
+      ],
+      "state": "passed"
+    }
+  },
+  "selector": "tests/api",
+  "version": 1
+}

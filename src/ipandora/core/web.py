@@ -867,8 +867,10 @@ class ContextDefaults:
     in. What the suite's own conftest sets still wins over both.
     """
 
+    # a class method: pytest 10 refuses a session's fixture bound to an instance, and 9.2 warns of it
     @pytest.fixture(scope='session')
-    def browser_context_args(self, browser_context_args):
+    @classmethod
+    def browser_context_args(cls, browser_context_args):
         from ipandora.core.schedule.runtime import Runtime
         _args = dict(browser_context_args)
         _viewport = Runtime.Web.viewport

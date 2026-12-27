@@ -757,8 +757,10 @@ def keep_evidence(nodeid: str, failure: str = '', lookup_failed: bool = False) -
 class Fixtures:
     """Registered as a pytest plugin when uiautomator2 is installed (core/runner/plugin.py)."""
 
+    # a class method: pytest 10 refuses a session's fixture bound to an instance, and 9.2 warns of it
     @pytest.fixture(scope='session')
-    def android_device(self, request):
+    @classmethod
+    def android_device(cls, request):
         """The uiautomator2 Device of `android.serial` (or $ANDROID_SERIAL), the app installed once."""
         import uiautomator2
         _s = settings()

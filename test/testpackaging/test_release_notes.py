@@ -297,3 +297,33 @@ def test_runs_on_main_are_never_cancelled_and_a_release_runs_once_per_tag():
     _release = _flow('release.yml')
     assert 'group: release-${{ github.ref }}\n  cancel-in-progress: false' in _release
     assert 'run-name: Release ${{ github.ref_name }}' in _release
+
+
+def test_notes_github_would_refuse_are_refused_before_the_build(tmp_path):
+    """PyPI comes first and the GitHub release last: too long was found out with the package published (35 §A6)."""
+    _long = CHANGELOG.replace('* add (b): two', '* add (b): ' + 'x' * rn.LIMIT)
+    with pytest.raises(ValueError, match='^the notes of v1.2.3 have 1250[0-9]{2} characters, and GitHub takes 125000: '
+                                         'write docs/releases/v1.2.3.md$'):
+        rn.notes('v1.2.3', _long, str(tmp_path))
+    (tmp_path / 'v1.2.3.md').write_text('short', encoding='utf-8')
+    assert rn.notes('v1.2.3', _long, str(tmp_path)) == 'short\n'
+
+
+def test_a_draft_renamed_and_not_filled_in(tmp_path):
+    (tmp_path / 'v1.2.3.md').write_text('see blob/vX.Y.Z/README.md', encoding='utf-8')
+    with pytest.raises(ValueError, match='^v1.2.3.md still says vX.Y.Z: write v1.2.3$'):
+        rn.notes('v1.2.3', CHANGELOG, str(tmp_path))
+
+
+def test_the_draft_becomes_the_notes_of_the_next_version(tmp_path):
+    """docs/releases/unreleased.md, as the release's pull request renames it."""
+    _draft = os.path.join(rn.NOTES_DIR, 'unreleased.md')
+    if not os.path.isfile(_draft):
+        pytest.skip('no draft: the version was just released')
+    with open(_draft, encoding='utf-8') as _f:
+        _text = _f.read()
+    _linked = re.findall(r'IntelliPandora/blob/([^/)]+)/([^)#]+)', _text)
+    assert _linked and {_v for _v, _ in _linked} == {rn.DRAFT}
+    assert [_p for _, _p in _linked if not os.path.isfile(os.path.join(REPO, _p))] == []
+    (tmp_path / 'v9.0.0.md').write_text(_text.replace(rn.DRAFT, 'v9.0.0'), encoding='utf-8')
+    assert 'pip install -U intellipandora' in rn.notes('v9.0.0', 'v9.0.0\n====\n* x', str(tmp_path))
