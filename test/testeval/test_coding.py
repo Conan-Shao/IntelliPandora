@@ -125,7 +125,7 @@ class TestScope:
     def test_numstat_and_errors(self, tmp_path):
         assert coding.parse_numstat('3\t1\ta.py\n-\t-\timg.png\nnoise') == [
             coding.FileChange('a.py', 3, 1), coding.FileChange('img.png', 0, 0)]
-        with pytest.raises(RuntimeError, match='git diff'):
+        with pytest.raises(RuntimeError, match='git rev-parse .* failed in .*not a git repository'):
             coding.changes(str(tmp_path))                                  # not a repository
 
 
