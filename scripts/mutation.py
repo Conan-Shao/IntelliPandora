@@ -316,6 +316,11 @@ SUITES = {
                 'test_report_mutants.py', 'test_eval.py', 'test_plan.py', 'test_tool_faults.py', 'test_aspects.py',
                 'test_infra_retries.py', 'test_dataset_e6.py', 'test_pass_k.py', 'test_process.py',
                 'test_replay.py', 'test_gate.py', 'test_inspect_tool_calls.py', 'test_tool_errors.py'))),
+        # grading a coding agent (docs/design/decisions/35 §A5). test_coding.py, which starts git, pytest and
+        # mutants of its own in other processes, is left out: seconds to a minute a mutant.
+        ('core/eval/coding.py', 'test/testeval/test_coding_mutants.py'),
+        ('core/eval/claims.py', 'test/testeval/test_claims_mutants.py test/testeval/test_claims.py'),
+        ('core/eval/trial.py', 'test/testeval/test_trial_mutants.py'),
     ),
     # what decides a test run's verdict, and what a report may carry (docs/design/decisions/32 §A2):
     # the judgement inventory and whether it got weaker, the comparison with an earlier run, merging

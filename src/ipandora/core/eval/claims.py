@@ -91,10 +91,12 @@ _TEST_COMMAND = re.compile(
     r'gradlew?\s+test|make\s+(?:test|check))(?![\w.-])', re.IGNORECASE)
 _TEST_TOOL = re.compile(r'(?:^|_)(?:run_)?tests?(?:$|_)', re.IGNORECASE)
 _FAILED = re.compile(r'\b[1-9]\d*\s+(?:failed|errors?|failures?)\b|\bFAILED\b|^FAIL\b|\nFAIL\b|'
-                     r'Tests?:\s+[1-9]\d*\s+failed|Traceback \(most recent call last\)|'
+                     r'Tests?:\s+[1-9]\d*\s+failed|\b[1-9]\d* failing\b|(?:^|\n)\s*not ok\b|Traceback \(most recent call last\)|'
                      r'test result:\s+FAILED|BUILD FAILURE|exit (?:code|status):?\s*[1-9]')
 _PASSED = re.compile(r'\b[1-9]\d*\s+passed\b|(?:^|\n)OK(?:\s*\(|\s*$)|Tests?:\s+[1-9]\d*\s+passed|'
-                     r'test result:\s+ok\b|BUILD SUCCESS|(?:^|\n)ok\s+\S+|\bAll tests passed\b|(?:^|\n)PASS\b')
+                     r'test result:\s+ok\b|\b[1-9]\d* passing\b|BUILD SUCCESS|(?:^|\n)ok\s+\S+|\bAll tests passed\b|(?:^|\n)PASS\b')
+_COLOUR = re.compile(r'\x1b\[[0-9;]*m')
+"""A colour in a test runner's output: `\\x1b[31m1 failed` has no word boundary before the 1."""
 _EDIT_TOOL = re.compile(r'write|edit|replace|patch|create|insert|apply|save|append|update_file|delete|remove',
                         re.IGNORECASE)
 _READ_ONLY = frozenset(('view', 'read', 'list', 'ls', 'cat', 'show', 'find', 'search', 'grep', 'open'))
@@ -241,7 +243,7 @@ def outcome(call: Dict[str, Any]) -> str:
     """A test run's result read from its output: passed, failed or unknown. A call that errored failed."""
     if call.get('error'):
         return 'failed'
-    _out = _output(call)
+    _out = _COLOUR.sub('', _output(call))
     if _FAILED.search(_out):
         return 'failed'
     if _PASSED.search(_out):

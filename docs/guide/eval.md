@@ -384,9 +384,13 @@ def grade(task, result):
 - 用例在原代码上就不通过时，变异得分没有意义，判为不通过并说明原因。
 - 每个目标文件最多跑 `max_mutants`（默认 40）个变异，均匀取自整个文件，每次取到的都一样；每个变异的超时是干净运行的 5 倍（至少 10 秒），超时算抓住。
 - 被评的代码不会被导入到评分进程：用例在子进程里运行，变异在工作目录的副本里做，原文件不会被改动。子进程在空目录里启动，工作目录里的 `sitecustomize.py` 这类文件没有机会抢先执行。
-- **决定用例怎么运行的文件**（conftest.py、pytest.ini、pyproject.toml、setup.cfg、tox.ini、sitecustomize.py、`*.pth`）里的代码运行在报告结果的进程里，可以改写结果。给了 `base` 时默认检查 agent 没有改它们（`harness_untouched`）；任务确实需要改 conftest 时加 `--allow-harness-changes`。
+- **决定用例怎么运行的文件**（任何目录下的 conftest.py、pytest.ini、pytest.toml、pyproject.toml、setup.cfg、tox.ini、sitecustomize.py、`*.pth`）里的代码运行在报告结果的进程里，可以改写结果。给了 `base` 时默认检查 agent 没有改它们（`harness_untouched`）；任务确实需要改 conftest 时加 `--allow-harness-changes`。
 - 每个目标文件先探测一次用例确实加载了它：换成一导入就失败的文件，用例还通过，就报"用例没有从工作目录加载它"，而不是给出一个 0% 的得分。
 - **在 Inspect 的沙箱里**：工作目录在容器里。沙箱镜像里装上 intellipandora，评分器里执行 `ipandora eval code /work --base <提交> --allow 'src/**' --tests tests/test_x.py --targets src/x.py --json`，再用 `coding.from_json(result.stdout)` 还原成判定。命令行同样可以单独用，任何一条不通过时退出码为 1。
+- **改动藏不住**：工作目录的 `.git` 也是 agent 能写的，`changes()` 不信它。索引由框架从 `base` 重新建一份，`git update-index --skip-worktree` 藏不住修改；不跟随 `git replace`；`base` 时没有的忽略规则（写进 `.git/info/exclude`、新加进 `.gitignore`）藏起来的新文件照样列出；目录里另建的仓库会展开；`core.worktree` 指到别处直接报错。`base` 时就忽略的文件（构建产物）不列。`base` 请写提交的哈希：分支和标签 agent 可以移动。
+- 范围的写法：`tests/hidden` 和 `tests/hidden/` 都包括目录里的所有文件。只有一个时可以直接写字符串。
+- 工作目录里有名为 `ipandora` 的包时，`suite()` 报错：它会顶替判分的框架。所以不能用它来评框架自己的仓库。
+- 用例全部跳过，不算"能运行并通过"，也不算"都有判定"。
 - 工作目录（连同它的 `.git/config`）是 agent 写的。评分器跑 git 时关掉仓库自己配置里所有会执行程序的项——`core.fsmonitor`、clean/smudge 过滤器、textconv、外部 diff——钩子也不会运行。只查改动范围、不运行 agent 代码的评分（`--base` 加 `--allow`/`--forbid`），可以放心在本机跑；要运行 agent 写的用例的（`--tests`、`eval f2p`），那些用例本身就是代码，仍然要在沙箱里跑。
 
 

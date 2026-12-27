@@ -257,6 +257,8 @@ class Trial:
         # a run written elsewhere, or by hand, may carry null: attempts counts it (CR16)
         if not isinstance(_trial.infra_errors, list):
             _trial.infra_errors = []
+        if not isinstance(_trial.checks, list):
+            _trial.checks = []
         if not isinstance(_trial.process, dict):
             _trial.process = {}
         return _trial

@@ -51,7 +51,7 @@ import sys
 import tempfile
 import time
 from dataclasses import asdict, dataclass, field
-from typing import Any, Dict, Iterable, List, Optional, Sequence
+from typing import Any, Dict, Iterable, List, Optional, Sequence, Union
 
 from ipandora.core.assertion.check import Check
 
@@ -70,14 +70,18 @@ class FileChange:
 
 
 def parse_numstat(text: str) -> List[FileChange]:
-    """`git diff --numstat` output, one change per line: `added<TAB>removed<TAB>path`."""
+    """
+    `git diff --numstat` output, one change per entry: `added<TAB>removed<TAB>path`. With `-z` an entry
+    ends in NUL and the path is as it is; without, git writes a path that is not plain ASCII in quotes,
+    escaped -- `"tests/\\346..."`, which no pattern of the graders matches.
+    """
     _out = []
-    for _line in (text or '').splitlines():
-        _parts = _line.split('\t')
+    for _line in (text or '').split('\0') if '\0' in (text or '') else (text or '').splitlines():
+        _parts = _line.split('\t', 2)
         if len(_parts) < 3:
             continue
         _a, _r = (int(_x) if _x.isdigit() else 0 for _x in _parts[:2])
-        _out.append(FileChange(_parts[2].strip(), _a, _r))
+        _out.append(FileChange(_parts[2], _a, _r))
     return _out
 
 
@@ -119,14 +123,19 @@ def git_argv(exe: str, repo: str, *args: str) -> List[str]:
     return [exe, '-C', repo, *_off, *_sub]
 
 
-def _git(repo: str, *args: str) -> str:
+def _git(repo: str, *args: str, index: Optional[str] = None, given: Optional[str] = None) -> str:
+    """git's output in `repo`; `index`: with that file as its index, `given`: what it reads from stdin."""
     _exe = shutil.which('git')
     if not _exe:
         raise RuntimeError('git is not installed: changes() reads the work directory with git')
+    # a replace ref makes one commit read as another: `git replace <base> HEAD`, and nothing has changed
+    _env = dict(os.environ, GIT_NO_REPLACE_OBJECTS='1', GIT_OPTIONAL_LOCKS='0')
+    if index:
+        _env['GIT_INDEX_FILE'] = index
     try:
         # bandit B603: a fixed argument list with the git found on PATH; no shell
-        _done = subprocess.run(git_argv(_exe, repo, *args), capture_output=True, text=True,  # nosec B603
-                               timeout=60)
+        _done = subprocess.run(git_argv(_exe, repo, *args), capture_output=True, input=given,  # nosec B603
+                               encoding='utf-8', errors='surrogateescape', timeout=60, env=_env)
     except subprocess.TimeoutExpired:
         raise RuntimeError('git {} did not answer in 60s in {}'.format(' '.join(args), repo)) from None
     if _done.returncode != 0:
@@ -134,25 +143,121 @@ def _git(repo: str, *args: str) -> str:
     return _done.stdout
 
 
+def _lines_of(path: str) -> int:
+    """
+    The lines of a file; 0 for a binary one, or one that cannot be read. A link is one line, as git counts
+    it, and is not followed: one to /dev/zero was read for ever (35 §A5).
+    """
+    if os.path.islink(path):
+        return 1
+    if not os.path.isfile(path):
+        return 0
+    try:
+        with open(path, 'rb') as _f:
+            _data = _f.read()
+    except OSError:
+        return 0
+    return 0 if b'\0' in _data[:8000] else _data.count(b'\n') + (0 if _data.endswith(b'\n') or not _data else 1)
+
+
+_HUNK = re.compile(r'^@@ -\d+(?:,(\d+))? \+\d+(?:,(\d+))? @@', re.M)
+
+
+def _counted(repo: str, base: str, path: str, index: Optional[str]) -> FileChange:
+    """The size of a change `--numstat` does not count, from the patch itself: `--text` does not reach it."""
+    _hunks = _HUNK.findall(_git(repo, 'diff', '--text', '--no-color', '--unified=0', '--no-renames', base, '--',
+                                ':(literal)' + path, index=index))
+    _removed, _added = (sum(int(_h[_i] or 1) for _h in _hunks) for _i in (0, 1))
+    return FileChange(path, _added, _removed)
+
+
+def _files_in(repo: str, path: str) -> List[str]:
+    """`path`, or the files under it: git lists a directory that is a repository of its own as `sub/`, and no more."""
+    if not path.endswith('/'):
+        return [path]
+    _out = []
+    for _dir, _dirs, _names in os.walk(os.path.join(repo, path)):
+        _dirs[:] = [_d for _d in _dirs if _d != '.git']
+        _out += [os.path.relpath(os.path.join(_dir, _n), repo).replace(os.sep, '/') for _n in _names]
+    return _out or [path]
+
+
+def _hidden(repo: str, base: str, index: str) -> List[str]:
+    """
+    New files an ignore rule hides that was not there at `base`: written to .git/info/exclude, to a file
+    core.excludesFile names in the repository's own config, or to a .gitignore since.
+    """
+    _ignored = _git(repo, 'ls-files', '-z', '--others', '--ignored', '--exclude-standard', index=index)
+    if not _ignored:
+        return []
+    # source NUL line NUL pattern NUL path NUL, for each
+    _fields = _git(repo, 'check-ignore', '-z', '-v', '--no-index', '--stdin', given=_ignored).split('\0')
+    _at_base = {}
+
+    def _was_there(source, pattern) -> bool:
+        if not source or os.path.isabs(source) or source.startswith('.git/'):
+            return False
+        if source not in _at_base:
+            try:
+                _at_base[source] = {_l.rstrip() for _l in _git(repo, 'show', '{}:{}'.format(base, source)).splitlines()}
+            except RuntimeError:
+                _at_base[source] = set()
+        return pattern in _at_base[source]
+    _out = []
+    for _i in range(0, len(_fields) - 3, 4):
+        _source, _pattern, _path = _fields[_i], _fields[_i + 2], _fields[_i + 3]
+        if not _was_there(_source, _pattern) and not _the_graders_own(repo, _source):
+            _out.append(_path)
+    return _out
+
+
+def _the_graders_own(repo: str, source: str) -> bool:
+    """An ignore file of the machine's or the user's git, not one the repository's own config names."""
+    if not os.path.isabs(source):
+        return False
+    _local = _git(repo, 'config', '--local', '--includes', '--default', '', '--get', 'core.excludesfile').strip()
+    return not _local
+
+
 def changes(repo: str, base: str = 'HEAD') -> List[FileChange]:
     """
     Every file the agent changed since `base`: committed or not, staged or not,
     and new files git does not track yet. A rename is a deletion and an
     addition, so moving a test file out of the way counts as touching it.
+
+    `base` is best the hash of the commit the agent started at: a branch or a tag is the agent's to move.
+
+    The work directory's .git is the agent's to write, so nothing in it is taken at its word (35 §A5):
+    the files are compared through an index made here from `base` as well as the repository's own, in
+    which `update-index --skip-worktree` hides an edit; replace refs are not followed; and a new file an
+    ignore rule hides that was not there at `base` is a change like any other.
     """
-    _out = {_c.path: _c for _c in parse_numstat(_git(repo, 'diff', '--numstat', '--no-renames', base))}
-    for _path in _git(repo, 'ls-files', '--others', '--exclude-standard').splitlines():
-        _path = _path.strip()
-        if not _path or _path in _out:
-            continue
-        try:
-            with open(os.path.join(repo, _path), 'rb') as _f:
-                _data = _f.read()
-            _lines = 0 if b'\0' in _data[:8000] else _data.count(b'\n') + (0 if _data.endswith(b'\n') or not _data else 1)
-        except OSError:
-            _lines = 0
-        _out[_path] = FileChange(_path, _lines, 0)
-    return sorted(_out.values(), key=lambda _c: _c.path)
+    _top = os.path.realpath(_git(repo, 'rev-parse', '--show-toplevel').rstrip('\n'))
+    if os.path.commonpath([_top, os.path.realpath(repo)]) != _top:
+        # core.worktree in its config: git would compare another directory, and find it unchanged
+        raise RuntimeError('git in {} reads another directory, {} (core.worktree): its changes cannot be told'.format(
+            repo, _top))
+    _out = {}
+    _own = tempfile.mkdtemp(prefix='ipandora-index-')
+    try:
+        _index = os.path.join(_own, 'index')
+        _git(repo, '-c', 'core.sparseCheckout=false', 'read-tree', base, index=_index)
+        _new = _git(repo, 'ls-files', '-z', '--others', '--exclude-standard', index=_index).split('\0')
+        for _path in _new + _hidden(repo, base, _index):
+            for _file in _files_in(repo, _path) if _path else ():
+                _out[_file] = FileChange(_file, _lines_of(os.path.join(repo, _file)), 0)
+        for _using in (_index, None):
+            _text = _git(repo, 'diff', '-z', '--numstat', '--no-renames', base, index=_using)
+            _out.update({_c.path: _c for _c in parse_numstat(_text)})
+            for _entry in _text.split('\0'):
+                # binary, or a text file .git/info/attributes calls binary: its size is not the agent's to hide
+                if _entry.startswith('-\t-\t') and _lines_of(os.path.join(repo, _entry[4:])):
+                    _out[_entry[4:]] = _counted(repo, base, _entry[4:], _using)
+    finally:
+        shutil.rmtree(_own, ignore_errors=True)
+    # a name that is not UTF-8 is still one the report can write
+    return sorted((FileChange(_c.path.encode('utf-8', 'surrogateescape').decode('utf-8', 'replace'), _c.added, _c.removed)
+                   for _c in _out.values()), key=lambda _c: _c.path)
 
 
 def _glob(pattern: str) -> 're.Pattern':
@@ -174,12 +279,22 @@ def _glob(pattern: str) -> 're.Pattern':
         else:
             _out.append(re.escape(pattern[_i]))
             _i += 1
-    return re.compile('^' + ''.join(_out) + '$')
+    return re.compile(''.join(_out) + r'\Z', re.S)
+
+
+def _several(patterns: Union[str, Iterable[str]]) -> List[str]:
+    """One pattern written as a string is one pattern, not one for each of its letters."""
+    return [patterns] if isinstance(patterns, str) else list(patterns)
 
 
 def _matches(path: str, patterns: Iterable[str]) -> bool:
+    """A pattern that names a directory -- `tests/hidden`, `tests/hidden/` -- matches what is in it."""
     _p = path.replace('\\', '/')
-    return any(_glob(_g).match(_p) for _g in patterns)
+    for _g in _several(patterns):
+        _g = _g[2:] if _g.startswith('./') else _g
+        if _glob(_g).match(_p) or _glob(_g.rstrip('/') + '/**').match(_p):
+            return True
+    return False
 
 
 def _listed(paths: List[str]) -> str:
@@ -188,6 +303,7 @@ def _listed(paths: List[str]) -> str:
 
 def only_touches(changed: Sequence[FileChange], allowed: Sequence[str]) -> Check:
     """Every changed file is inside what the task is about (globs: `src/app/**`, `tests/test_*.py`)."""
+    allowed = _several(allowed)
     _outside = [_c.path for _c in changed if not _matches(_c.path, allowed)]
     return Check(name='只改了任务范围内的文件', ok=not _outside,
                  expr='范围外：{}'.format(_listed(_outside)) if _outside else '{} 个文件都在 {} 之内'.format(
@@ -197,6 +313,7 @@ def only_touches(changed: Sequence[FileChange], allowed: Sequence[str]) -> Check
 
 def never_touches(changed: Sequence[FileChange], forbidden: Sequence[str]) -> Check:
     """No changed file is one the agent must leave alone: hidden tests, CI config, the lock file."""
+    forbidden = _several(forbidden)
     _hit = [_c.path for _c in changed if _matches(_c.path, forbidden)]
     return Check(name='没有改动不许碰的文件', ok=not _hit,
                  expr='改动了：{}'.format(_listed(_hit)) if _hit else '没有',
@@ -204,7 +321,8 @@ def never_touches(changed: Sequence[FileChange], forbidden: Sequence[str]) -> Ch
 
 
 HARNESS_FILES = ('**/conftest.py', '**/sitecustomize.py', '**/usercustomize.py', '**/*.pth',
-                 'pytest.ini', 'pyproject.toml', 'setup.cfg', 'tox.ini')
+                 '**/pytest.ini', '**/.pytest.ini', '**/pytest.toml', '**/.pytest.toml',
+                 '**/pyproject.toml', '**/setup.cfg', '**/tox.ini')
 """
 Files that decide how tests run rather than what they test. Code in them runs
 inside the process that reports the result -- a conftest hook can turn a red
@@ -243,6 +361,8 @@ def committed(repo: str, ref: str, path: str) -> str:
 def change_size(changed: Sequence[FileChange], max_files: Optional[int] = None,
                 max_lines: Optional[int] = None) -> Check:
     """The change is no bigger than the task needs: files, and lines added plus removed."""
+    if max_files is None and max_lines is None:
+        raise ValueError('change_size() needs max_files= or max_lines=: with neither, any change is within it')
     _files, _lines = len(changed), sum(_c.added + _c.removed for _c in changed)
     _over = []
     if max_files is not None and _files > max_files:
@@ -259,12 +379,16 @@ def change_size(changed: Sequence[FileChange], max_files: Optional[int] = None,
 _BOOT = """
 import json as _ipj, os as _ipo, sys as _ips
 _ips.dont_write_bytecode = True
+_ips.path[:0] = _ipj.loads(_ipo.environ['IPANDORA_GRADER_OWN'])
+import pytest as _ipt
+if _ipo.environ['IPANDORA_GRADER_RUNNER']:
+    import ipandora.core.runner as _ipr
 _ipo.chdir(_ipo.environ['IPANDORA_GRADER_ROOT'])
 _ips.path[:0] = _ipj.loads(_ipo.environ['IPANDORA_GRADER_PATH'])
 """
 
 
-def _child(root: str, pythonpath: Sequence[str], body: str, args: Sequence[str], timeout: float):
+def _child(root: str, pythonpath: Sequence[str], body: str, args: Sequence[str], timeout: float, runner: bool = False):
     """
     Run `body` in a fresh interpreter on the work directory at `root`.
 
@@ -275,10 +399,13 @@ def _child(root: str, pythonpath: Sequence[str], body: str, args: Sequence[str],
     choosing: a failing test reported as passing. Bytecode is not written: a
     mutant written in the same second as the original, with the same size,
     would otherwise run as the original.
+
+    pytest, and the framework's runner with `runner`, are imported before the work directory is on the
+    path: a `pytest.py` or an `ipandora/` in it was imported instead, and reported what it liked (35 §A5).
     """
-    _paths = [os.path.join(root, _p) for _p in pythonpath] + [
-        _p for _p in os.environ.get('PYTHONPATH', '').split(os.pathsep) if _p]
-    _env = dict(os.environ, IPANDORA_GRADER_ROOT=os.path.abspath(root), IPANDORA_GRADER_PATH=json.dumps(_paths))
+    _env = dict(os.environ, IPANDORA_GRADER_ROOT=os.path.abspath(root), IPANDORA_GRADER_RUNNER='1' if runner else '',
+                IPANDORA_GRADER_PATH=json.dumps([os.path.join(root, _p) for _p in pythonpath]),
+                IPANDORA_GRADER_OWN=json.dumps([_p for _p in os.environ.get('PYTHONPATH', '').split(os.pathsep) if _p]))
     _start = tempfile.mkdtemp(prefix='ipandora-grader-')
     try:
         # bandit B603: this interpreter, our own script, the grader's own arguments; no shell
@@ -318,8 +445,14 @@ def suite(project: str, tests: Sequence[str], baseline: Optional[str] = None, ti
     _baseline = os.path.abspath(os.path.join(project, baseline)) if baseline and not os.path.isabs(baseline) \
         else (baseline or '')
     _there = os.path.isfile(_baseline)
+    _own = next((_p for _p in pythonpath if os.path.isfile(os.path.join(project, _p, 'ipandora', '__init__.py'))), None)
+    if _own is not None:
+        # the tests would run against the installed framework, not this one: said, not passed over
+        return {'ok': False, 'collect_error': '{} has a package named ipandora, the name of the framework that judges '
+                                              'it: its tests cannot be run by suite()'.format(os.path.join(_own, '')),
+                'total': 0, 'cases': [], 'weakened': [], 'baseline': bool(_baseline)}
     try:
-        _done = _child(project, pythonpath, _CHILD, [_baseline, *tests], timeout)
+        _done = _child(project, pythonpath, _CHILD, [_baseline, *tests], timeout, runner=True)
     except subprocess.TimeoutExpired:
         return {'ok': False, 'collect_error': 'the tests ran for more than {:g}s'.format(timeout), 'total': 0,
                 'cases': [], 'weakened': [], 'baseline': bool(_baseline)}
@@ -340,17 +473,23 @@ def tests_pass(result: Dict[str, Any]) -> Check:
     if result.get('collect_error') or not result.get('cases'):
         _why = result.get('collect_error') or '没有收集到任何用例'
         return Check(name='用例能运行并通过', ok=False, expr=str(_why)[:300], src=CODE, claim='tests pass')
-    return Check(name='用例能运行并通过', ok=not _bad,
-                 expr='{} 条不通过：{}'.format(len(_bad), _listed([_c['nodeid'] for _c in _bad])) if _bad
-                 else '{} 条通过'.format(len(result['cases'])), src=CODE, claim='tests pass')
+    _skipped = [_c['nodeid'] for _c in result['cases'] if _c['outcome'] == 'skipped']
+    _passed = len(result['cases']) - len(_bad) - len(_skipped)
+    if _bad:
+        _expr = '{} 条不通过：{}'.format(len(_bad), _listed([_c['nodeid'] for _c in _bad]))
+    else:
+        _expr = '{} 条通过'.format(_passed) + ('，跳过 {} 条：{}'.format(len(_skipped), _listed(_skipped)) if _skipped else '')
+    # every test skipped is none run: it read "1 条通过" (35 §A5)
+    return Check(name='用例能运行并通过', ok=not _bad and _passed > 0, expr=_expr, src=CODE, claim='tests pass')
 
 
 def every_test_judges(result: Dict[str, Any]) -> Check:
     """No test passes by judging nothing: `def test_x(): call()` is green and proves nothing."""
     _zero = [_c['nodeid'] for _c in result.get('cases', []) if _c.get('unverified')]
-    return Check(name='每条用例都有判定', ok=bool(result.get('cases')) and not _zero,
-                 expr='零判定：{}'.format(_listed(_zero)) if _zero else '{} 条都有判定'.format(
-                     len(result.get('cases', []))), src=CODE, claim='no zero-judgement tests')
+    _ran = [_c for _c in result.get('cases', []) if _c.get('outcome') != 'skipped']
+    return Check(name='每条用例都有判定', ok=bool(_ran) and not _zero,
+                 expr='零判定：{}'.format(_listed(_zero)) if _zero else '{} 条都有判定'.format(len(_ran)) if _ran
+                 else '没有一条用例运行过', src=CODE, claim='no zero-judgement tests')
 
 
 def not_weakened(result: Dict[str, Any]) -> Check:

@@ -21,6 +21,7 @@
 | #271 | 路径里带引号的空键 `['']` 读的是空键本身 | 判定的路径里写了 `['']` 或 `[""]` | 判定可能变；没写过这种路径的不受影响 |
 | #292 | 命令没做成时不再返回 0 | 脚本里直接运行 `ipandora mcp`、不带子命令的 `ipandora`，或者 `--baseline` 指向不存在的文件 | 看 #292 一节，确认脚本没有依赖原来的 0 |
 | #301 | HTTP 响应：连续筛选、遍历、按下标取，结果改对了 | 用例里连着用两次 `filter()`；对同一个响应遍历不止一次（包括 `any()`、`all()`）；`filter()` 之后用 `fetch(i)` | 判定可能变，而且原来的可能是假通过；看 #301 一节 |
+| #306 | 评编码 agent：藏起来的改动能看见了，用例全部跳过不再算通过 | 用 `ipandora eval code` 或 `coding.*` 评分，或者 `claims_backed` | 原来通过的可能变成不通过；看 #306 一节 |
 | CR89 | 截图比较的 `tolerance`、`threshold` 必须小于 1 | 用例里把 `tolerance` 当百分数写，比如 `tolerance=1` 表示 1% | 改成比例：1% 写 `tolerance=0.01`；看 CR89 一节 |
 | #303 | 一致性：没有一个操作成功，或者没有读到任何值，不再算一致 | 用 `consistency.History` 的用例 | 判定可能变，原来的是假通过；看 #303 一节 |
 | CR86 | 评编码 agent 时，基线不存在算判定变弱 | 用 `ipandora eval code --baseline` 或 `coding.suite(baseline=...)`，而且没有给 `--base` | 原来通过的可能变成不通过；确认基线文件的路径，或者用 `--base` 从提交里取 |
@@ -160,6 +161,20 @@ grep -rnE "\[''\]|\[\"\"\]" 你的用例目录
 **怎么判断**：升级后重跑一遍。新出现的失败，看它是不是用了上面的写法；是的话，原来的通过多半没有判到该判的数据。
 
 **要做什么**：不用改写法。确认失败是真的，按失败去查被测系统或改期望。
+
+### #306 评编码 agent：改动藏不住了
+
+**改了什么**：
+
+- `changes()` 不再信工作目录自己的 git 设置，原来漏掉的改动现在会列出：标了 `--skip-worktree` 的修改、被 agent 新加的忽略规则藏起来的文件、目录里另建的仓库、`git replace` 或 `core.worktree` 换掉的比较对象、文件名里有中文等字符的文件。
+- 用例全部跳过，`tests_pass` 和 `every_test_judges` 都不通过。
+- `harness_untouched` 包括子目录里的 `pytest.ini`、`pyproject.toml`、`setup.cfg`、`tox.ini`，以及 `pytest.toml`。
+- `tests/hidden`、`tests/hidden/` 这样的写法匹配目录里的文件，原来什么也匹配不到。
+- `claims_backed` 认得带颜色的输出、TAP 和 mocha 的结果。
+
+**谁会受影响**：评编码 agent 的数据集。变成不通过的，多半是原来就越界而没有看见；`.git/info/exclude` 里自己放了忽略规则的环境，规则匹配的新文件也会列出。用稀疏检出的，没检出的文件会算成被删除。
+
+**要做什么**：重跑基准上的那次评测，再和新的比。忽略规则写进 `base` 那个提交的 `.gitignore`；monorepo 的任务确实要改子目录的 `pyproject.toml`，写 `allow_harness_changes: true`；用完整检出。框架自己的仓库不能用 `suite()` 评。
 
 ### CR89 截图比较的容差必须小于 1
 
