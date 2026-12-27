@@ -400,9 +400,14 @@ class Samples:
                                             float(budget))
         # not `or`: a Check is falsy when it does not hold
         _check = self._blocked(_claim)
-        if _check is None:
+        # noise leaves open which side of the budget the median is on -- not when every sample is on one side
+        _all = not self.unavailable and self.n >= MIN_SAMPLES and (self.high <= budget or self.low > budget)
+        if _check is None or _all:
             _check = Check(name='{}中位数'.format(label or self.name), ok=self.median <= budget,
-                           expr='{}，预算 {}'.format(self.evidence(), self._value(budget)), src=SOURCE, claim=_claim)
+                           expr='{}，预算 {}{}'.format(
+                               self.evidence(), self._value(budget),
+                               '' if self.stable else '（离散大，但每一次都在预算{}）'.format(
+                                   '以内' if self.high <= budget else '以外')), src=SOURCE, claim=_claim)
         self.record.setdefault('budgets', []).append({'budget': budget, 'ok': _check.ok, 'gap': _check.is_gap})
         return _check
 

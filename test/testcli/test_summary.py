@@ -17,8 +17,9 @@ def case(nodeid, reason='依据'):
     return SimpleNamespace(nodeid=nodeid, confidence='high', reason=reason, message='', checks=[])
 
 
-def report(groups, never=()):
+def report(groups, never=(), baseline='conf/judgements.json'):
     return SimpleNamespace(
+        baseline=baseline,
         attention=[{'key': _key, 'label': _key, 'next_step': '下一步', 'cases': _cases}
                    for _key, _cases in groups],
         against_baseline={'no_passing_record': list(never)})
@@ -41,6 +42,14 @@ class TestTheExpectationHint:
         _lines = summary.failure_lines(report([('defect', _cases)], never=['t::new']), False)
         assert not any('t::new' in _l for _l in _lines)
         assert _lines[-2:] == ['    … 共 6 条', summary.EXPECTATION_HINT]
+
+    def test_without_a_baseline_nobody_knows_which_ever_passed(self):
+        # a new project has none, and its cases are all new: that is where a wrong expectation is likeliest (36 §A2)
+        _lines = summary.failure_lines(report([('defect', [case('t::a')])], baseline=''), True)
+        assert _lines[-1] == summary.NO_BASELINE_HINT and '期望值也可能写错了' in _lines[-1]
+        assert summary.NO_BASELINE_HINT not in summary.failure_lines(report([('defect', [case('t::a')])]), True)
+        assert summary.NO_BASELINE_HINT not in summary.failure_lines(
+            report([('environment', [case('t::a')])], baseline=''), True)
 
     def test_nothing_failed_nothing_printed(self):
         assert summary.failure_lines(report([('untrusted', [case('t::x')])]), True) == []

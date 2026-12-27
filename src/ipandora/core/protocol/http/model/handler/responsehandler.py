@@ -212,6 +212,30 @@ class ResponseHandler(HttpResponseInterface):
     def response(self, response: Response):
         self._response = response
 
+    # What requests calls these: a case that needs one reads it as on a requests response
+
+    @property
+    def status_code(self) -> int:
+        return self.response.status_code
+
+    @property
+    def headers(self):
+        return self.response.headers
+
+    @property
+    def text(self) -> str:
+        return self.response.text
+
+    def json(self, **kwargs):
+        """The whole body, parsed; `data` is what is inside its `data` or `result`."""
+        return self.response.json(**kwargs)
+
+    def __getattr__(self, name):
+        # only for a name that is nowhere: say where the rest of a response is
+        raise AttributeError(
+            '{!r} object has no attribute {!r}: it has status_code, headers, text, json(), data, fetch_all(), filter(); '
+            'everything else of the requests response is on .response'.format(type(self).__name__, name))
+
     @property
     def target(self):
         # get target data

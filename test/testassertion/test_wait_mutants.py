@@ -9,7 +9,7 @@ import socket
 
 import pytest
 
-from ipandora.core.assertion import Check, eventually, gap, passed, wait
+from ipandora.core.assertion import Check, eventually, failed, gap, passed, wait
 from ipandora.core.assertion.check import Source
 from test.testassertion.test_eventually import Clock
 
@@ -141,7 +141,18 @@ class TestTheJudgement:
     def test_every_read_raised(self, clock):
         assert eventually(raising(KeyError('k')), within=1, every=1) == Check(
             name='最终成立：probe', ok=False, src=Source.DERIVED, claim='eventually probe (within 1 s)',
-            expr="1 s 内读了 2 次都不成立；读到的依次是：KeyError: 'k'")
+            expr="1 s 内读了 2 次，每次都出错，没有读到值；报的错依次是：KeyError: 'k'")
+
+    def test_one_read_that_gave_a_value_was_judged(self, clock):
+        for _order in ([KeyError('k'), failed('已支付', '0 元')], [failed('已支付', '0 元'), KeyError('k')]):
+            _reads = iter(_order)
+
+            def _probe():
+                _r = next(_reads)
+                if isinstance(_r, Exception):
+                    raise _r
+                return _r
+            assert '1 s 内读了 2 次都不成立；读到的依次是：' in eventually(_probe, within=1, every=1).expr
 
     def test_its_arguments(self):
         with pytest.raises(ValueError, match=r'^eventually\(\): within must be >= 0 and every > 0$'):

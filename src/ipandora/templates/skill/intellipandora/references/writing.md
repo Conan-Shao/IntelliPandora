@@ -26,6 +26,8 @@ def test_a_seller_cannot_refund(orders):
 ```
 
 - 比较是严格的：`"12"` 不等于 `12`，`1` 不等于 `True`。接口把类型改了，本身就是要发现的问题。
+- 两个响应的字段互相比，直接写：`field(r, 'sha') == field(written, 'content.sha')`。`field` 没有 `.value`，取值用 `r.json()`。
+- 响应的根是数组时，路径从下标开始：`field(r, '[0].title')`；要判整个列表，`that(r.json(), '工单').len() == 2`、`that([i['id'] for i in r.json()], '编号') == [1, 2]`。
 - `field(...)` 不能当布尔用（`if field(r, 'x'):` 会报错），免得写出永远为真的判断。
 - 普通 `assert` 和 `pytest.raises` 也算判定；但一条用例里多个 `assert` 只会报出第一个失败的。
 

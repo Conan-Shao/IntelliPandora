@@ -369,8 +369,9 @@ class TestJudged:
     def test_a_noisy_series_is_no_verdict(self):
         _s = perf.Samples(key='lcp', name='最大内容绘制（LCP）', unit='ms', values=[16, 108, 20, 112, 16, 108],
                           device={'signature': 'chromium 158', 'kind': 'browser'})
-        _c = _s.at_most(2500)
+        _c = _s.at_most(100)
         assert not _c.ok and perf.UNSTABLE_MARKER in _c.expr
+        assert _s.at_most(2500).ok          # no median of these is past it, whatever the noise
 
 
 class TestTheMetricsAsDefined:

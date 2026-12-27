@@ -364,7 +364,7 @@
               <td class="r">{{ '缺口' if cls == 'gap' else ('成立' if check.ok else '不成立') }}</td>
               <td class="e">{{ check.name }}</td>
               <td class="e">{{ check.expr or '—' }}</td>
-              <td class="s">{{ check.src }}</td>
+              <td class="s">{{ check.src }}{% if check.fixture %} · 夹具 {{ check.fixture }}{% endif %}</td>
             </tr>
             {%- endfor %}
             </tbody>

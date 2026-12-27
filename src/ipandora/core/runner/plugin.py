@@ -240,6 +240,8 @@ def pytest_configure(config):
         '(a test account, a fixed order number). Cases naming the same '
         'resource never run at the same time, across workers and across '
         'concurrent runs on one machine.')
+    if config.pluginmanager.get_plugin('ipandora-known-credentials') is None:
+        config.pluginmanager.register(_KnownCredentials(), 'ipandora-known-credentials')
     if is_worker(config):
         _apply_worker_env()
     # Playwright, when installed: expect() as judgements, locators remembered
@@ -257,6 +259,23 @@ def pytest_configure(config):
     from ipandora.core import ios
     if ios.install() and config.pluginmanager.get_plugin('ipandora-ios') is None:
         config.pluginmanager.register(ios.Fixtures(), 'ipandora-ios')
+
+
+class _KnownCredentials:
+    """
+    A failure that quotes a credential a login obtained (core/report/redact.py know()), masked where it is known:
+    in the process that logged in, before the report goes to the main one, the terminal or a file.
+    """
+
+    @pytest.hookimpl(hookwrapper=True)
+    def pytest_runtest_makereport(self):
+        _outcome = yield
+        from ipandora.core.report.redact import mask_known
+        _report = _outcome.get_result()
+        _report.sections = [(_name, mask_known(_text)) for _name, _text in _report.sections]
+        _text = _report.longreprtext if _report.failed else ''
+        if mask_known(_text) != _text:
+            _report.longrepr = mask_known(_text)        # plain text from here on: only when there is something to hide
 
 
 def _apply_worker_env():
@@ -569,6 +588,39 @@ def pytest_runtest_setup(item):
 
 
 @pytest.hookimpl(hookwrapper=True)
+def pytest_fixture_setup(fixturedef):
+    """
+    A session's or a module's fixture is set up inside the case that asks for it first, and torn down
+    inside the one that happens to be last: which ones differs between a serial and a parallel run. What
+    it judges is noted as the fixture's (evidence/recorder.py), or a baseline accepted from one was
+    "weaker" in the other with nothing changed.
+    """
+    if fixturedef.scope == 'function':
+        yield
+        return
+    _name = '{}::{}'.format(fixturedef.baseid, fixturedef.argname) if fixturedef.baseid else fixturedef.argname
+    _entered = []
+
+    def _enter():
+        recorder.enter_fixture(_name)
+        _entered.append(True)
+
+    def _leave():
+        if _entered:            # not when setting it up failed: then there is nothing between the two
+            _entered.pop()
+            recorder.leave_fixture()
+
+    # the last added runs first: _enter, what the fixture itself tears down, _leave
+    fixturedef.addfinalizer(_leave)
+    recorder.enter_fixture(_name)
+    try:
+        yield
+    finally:
+        recorder.leave_fixture()
+    fixturedef.addfinalizer(_enter)
+
+
+@pytest.hookimpl(hookwrapper=True)
 def pytest_runtest_call(item):
     """
     A judgement the case made and dropped counts (core/assertion/made.py): one that does not hold
@@ -718,7 +770,11 @@ def _pack(item):
     # object it cannot serialise would take the worker's whole report with
     # it. The same normalisation runs serially, so both modes produce the
     # same data.
-    return json.loads(json.dumps(_payload, default=str))
+    from ipandora.core.report.redact import mask_known, redact_login
+    for _exchange in _payload.get('exchanges') or ():
+        if _exchange.get('role') == 'login' and 200 <= (_exchange.get('status') or 0) < 300:
+            _exchange['response_body'] = redact_login(_exchange.get('response_body'))
+    return mask_known(json.loads(json.dumps(_payload, default=str)))
 
 
 # -- exclusive resources ----------------------------------------------------
@@ -820,6 +876,10 @@ class ResourceLock:
             self._fd = None
 
 
+_CASE_HOLDS = set()
+"""Paths of the locks the case being run holds by its own @pytest.mark.resource."""
+
+
 def _acquire_resources(item):
     """
     Take every resource the case names, in sorted order -- two cases naming
@@ -842,10 +902,12 @@ def _acquire_resources(item):
                         'machine still holds it'.format(RESOURCE_WAIT_MARKER, _name, _timeout),
                         pytrace=False)
         _held.append(_lock)
+        _CASE_HOLDS.add(_lock.path)
 
 
 def _release_resources(item):
     for _lock in reversed(item.stash.get(_LOCKS, [])):
+        _CASE_HOLDS.discard(_lock.path)
         try:
             _lock.release()
         # bandit B110: a lock that will not release must not turn a result red; the process exit frees it

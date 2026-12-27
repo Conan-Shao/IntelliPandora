@@ -59,7 +59,8 @@ UNKNOWN = 'unknown'
 ACTIONS = ('click', 'dblclick', 'tap', 'hover', 'focus', 'fill', 'clear', 'press',
            'press_sequentially', 'type', 'check', 'uncheck', 'set_checked',
            'select_option', 'set_input_files', 'inner_text', 'text_content',
-           'inner_html', 'input_value', 'get_attribute')
+           'inner_html', 'input_value', 'get_attribute', 'wait_for',
+           'scroll_into_view_if_needed', 'drag_to')
 
 # kwargs that change how long to wait, not what is judged
 _NOT_PART_OF_THE_CLAIM = ('timeout',)

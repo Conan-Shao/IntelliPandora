@@ -154,7 +154,7 @@ def _look_beside(check) -> None:
     Whose hands they are in only the collector knows. A list just made is among its young objects,
     and going through those takes a twentieth of a millisecond; through all of them, ten. So: only when
     there is one to find -- made since the last look, and not used -- and all of them only when the
-    young ones do not have it and it does not hold.
+    young ones do not have it, a collection having just moved it out.
     """
     from ipandora.core.evidence import recorder
     _evidence = recorder.taking()
@@ -169,7 +169,7 @@ def _look_beside(check) -> None:
     _with = [_o for _o in _young if any(_i is check for _i in _items(_o))]
     _ids = {id(_o) for _o in _with}
     _with += [_o for _o in _young if any(id(_i) in _ids for _i in _items(_o))]
-    if not _use_all(_with, _new) and not all(_m.entry['ok'] for _m in _new):
+    if not _use_all(_with, _new):
         _evidence.made_looks += 1
         if _evidence.made_looks > MOST_LOOKS:
             for _m in _new:

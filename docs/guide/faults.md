@@ -17,7 +17,7 @@ Python 侧都不需要额外安装。别的平台怎么接，见[接入别的故
 ```yaml
 faults:
   allowed: true
-  toxiproxy: http://127.0.0.1:8474     # 默认值；也可以用环境变量 TOXIPROXY_URL
+  toxiproxy: http://127.0.0.1:8474     # 默认值。端口不固定的，这里不写，用环境变量 TOXIPROXY_URL（这里写了就以这里为准）
 ```
 
 没有这一项时注入直接报错；环境名是 `prod` 或 `production` 时，写了也不允许。
@@ -35,6 +35,8 @@ def test_payment_degrades_cleanly_when_the_db_resets_connections():
     assert_all(status_is(resp, 503),                        # 明确地失败，而不是 500
                field(ledger_entries(order_id), 'length') == 0)   # 没有扣款
 ```
+
+**先确认没有故障时是通的**，再注入。被测系统本来就没经过这个代理，或者因为别的原因连不上依赖时，"注入故障以后出错"的判定也会成立，但什么都没测到。完整的写法见[教程](tutorial-service.md#7-故障接收方不在了)。
 
 | 故障 | 效果 |
 |---|---|

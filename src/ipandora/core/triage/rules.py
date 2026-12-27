@@ -111,6 +111,23 @@ PERF_LOAD_MARKER = '浏览器加载超时'                                  # co
 PERF_ERROR_PAGE_MARKER = '页面出错'                                  # core/perf_web.py: a load answered 4xx or 5xx
 PERF_THROTTLED = '限速 '                                            # ... while throttled, said in the message
 
+NOTHING_READ_MARKER = '每次都出错，没有读到值'                          # core/assertion/wait.py: every read of a wait raised
+XPASS_MARKER = '[XPASS(strict)]'                                 # pytest: marked xfail(strict=True), and it passed
+
+# Playwright's own words for a browser that is not there, or cannot start for want of system libraries
+BROWSER_MISSING = "Executable doesn't exist at"
+BROWSER_LIBRARIES = 'Host system is missing dependencies'
+PLAYWRIGHT_EXPECT = re.compile(r'^(?:E\s+)?AssertionError: (?:Locator|Page|Response) (?:expected|not expected)', re.MULTILINE)
+PLAYWRIGHT_TIMEOUT = re.compile(r'TimeoutError: ([\w.]+): Timeout (\d+)ms exceeded')
+
+# Python saying the case's own code is wrong. Not of a None -- `'NoneType' object has no attribute 'id'` is as often
+# the system's answer lacking something -- and a TypeError only of how a function is called.
+CODE_ERROR = re.compile(
+    r"^(?:E\s+)?((?:NameError|UnboundLocalError|ImportError|ModuleNotFoundError|SyntaxError|IndentationError): .+"
+    r"|AttributeError: (?!'NoneType'|response object has no field).+"
+    r"|TypeError: .*(?:positional argument|keyword argument|required keyword-only).*)$", re.MULTILINE)
+FIELD_NOT_THERE = re.compile(r"AttributeError: (response object has no field .+)$", re.MULTILINE)
+
 HARNESS_MARKERS = ('fixture', 'not found', 'ImportError', 'ModuleNotFoundError',
                    'AttributeError', 'TypeError', 'NameError')
 
@@ -205,6 +222,16 @@ def classify(nodeid: str, outcome: str, message: str, locator_failures=None, fau
                         '{}{}。用例执行期间被测 App 自己出了问题，是产品缺陷'.format(
                             _what, '：' + _which if _which else ''))
 
+    if BROWSER_LIBRARIES in _message or BROWSER_MISSING in _message:
+        _which = next((_b for _b in ('firefox', 'webkit') if _b + '-' in _message), 'chromium')
+        return _finding(Category.ENVIRONMENT, Confidence.HIGH,
+                        '浏览器没有装好，用例没有执行。在运行用例的环境里执行 python -m playwright install {}{}（浏览器的版本'
+                        '跟着 Playwright 走，升级以后要重新装）'.format('--with-deps ' if BROWSER_LIBRARIES in _message else '', _which))
+
+    if XPASS_MARKER in _message:
+        return _finding(Category.HARNESS, Confidence.MEDIUM,
+                        '标了 xfail(strict=True) 的用例通过了：它记着的缺陷可能已经修好，核对后去掉标记')
+
     if UNASSERTED_MARKER in _message and outcome != 'skipped':
         # the case dropped a judgement that does not hold: what it says of the system is known once asserted
         return _finding(Category.HARNESS, Confidence.HIGH,
@@ -263,7 +290,9 @@ def classify(nodeid: str, outcome: str, message: str, locator_failures=None, fau
     _asserted = bool(_failed_checks) or 'AssertionError' in _message or bool(_not_raised) \
         or any(_l.lstrip().startswith('assert ') for _l in _message.splitlines())
 
-    _locator = _locator_finding(locator_failures, _message, _asserted)
+    # a wait whose every read raised judged nothing: what it is about is the error
+    _nothing_read = bool(_failed_checks) and all(NOTHING_READ_MARKER in (_m.group('expr') or '') for _m in _failed_checks)
+    _locator = _locator_finding(locator_failures, _message, _asserted and not _nothing_read)
     if _locator:
         return _finding(*_locator)
 
@@ -342,6 +371,16 @@ def classify(nodeid: str, outcome: str, message: str, locator_failures=None, fau
                         '用例在测试体之外出错{}，没有调用到被测系统'.format(
                             '（{}）'.format(_marker) if _marker else ''))
 
+    if _nothing_read:
+        _error = (_failed_checks[0].group('expr') or '').split('：', 1)[-1].strip()
+        _code = CODE_ERROR.search(_error.replace(' → ', '\n'))
+        if _code:
+            return _finding(Category.HARNESS, Confidence.MEDIUM,
+                            '等待期间每次读取都因为用例自己的代码出错（{}），没有判定到被测系统'.format(_code.group(1)[:200]))
+        return _finding(Category.UNKNOWN, Confidence.LOW,
+                        '待确认：等待期间每次读取都出错（{}），没有读到值，谈不上对不对。'
+                        '先看读取为什么出错'.format(_error[:200]))
+
     _sources = failed_check_sources(_message)
     if _sources:
         # Only schema checks failed -> the shape changed, not the value.
@@ -408,12 +447,30 @@ def classify(nodeid: str, outcome: str, message: str, locator_failures=None, fau
         return _finding(Category.DEFECT, Confidence.MEDIUM,
                         'gRPC 服务返回了 {}：这是服务的应答，不是传输失败；用例没有预期这个状态码'.format(_answered))
 
+    if PLAYWRIGHT_EXPECT.search(_message):
+        return _finding(Category.DEFECT, Confidence.MEDIUM,
+                        '页面上的不是用例期望的（Playwright 的 expect 不成立）：对照失败时的页面快照和截图看实际是什么')
+
     # pytest writes "AssertionError:" only before an explanation of more than one line:
     # `assert total == 3` failing reads "assert 2 == 3", and was "no recognisable sign" (CR29)
     if 'AssertionError' in _message or _asserted:
         return _finding(Category.DEFECT, Confidence.MEDIUM,
                         '一条普通 assert 不成立；改用 assert_all，失败时会带上实际值和请求证据')
 
+    _missing = FIELD_NOT_THERE.search(_message)
+    if _missing:
+        return _finding(Category.CONTRACT, Confidence.MEDIUM,
+                        '用例读的字段在响应里不存在（{}）：接口去掉、改名或改了这个字段的结构；'
+                        '也可能是用例写错了字段名，新写的用例先核对'.format(_missing.group(1)[:200]))
+    _code = CODE_ERROR.search(_message)
+    if _code:
+        return _finding(Category.HARNESS, Confidence.MEDIUM,
+                        '用例自己的代码出错（{}），没有走到判定'.format(_code.group(1)[:200]))
+    _waited = PLAYWRIGHT_TIMEOUT.search(_message)
+    if _waited:
+        return _finding(Category.UNKNOWN, Confidence.LOW,
+                        '待确认：{} 等了 {:g} s 没有等到：页面没有走到用例等的那一步，也可能是用例等错了东西。'
+                        '看失败时的页面快照和截图'.format(_waited.group(1), int(_waited.group(2)) / 1000))
     return _finding(Category.UNKNOWN, Confidence.LOW,
                     '失败信息里没有可识别的特征')
 
@@ -570,8 +627,9 @@ def triage(result, include_skipped: bool = False) -> TriageReport:
     """
     _cases = list(getattr(result, 'failures', []))
     if include_skipped:
+        # not a failure someone wrote down as expected: there is nothing to find out
         _cases += [_c for _c in getattr(result, 'cases', [])
-                   if _c.outcome == 'skipped']
+                   if _c.outcome == 'skipped' and not getattr(_c, 'xfail', '')]
     return TriageReport(findings=[
         classify(_c.nodeid, _c.outcome, _c.message,
                  locator_failures=getattr(_c, 'locator_failures', None),

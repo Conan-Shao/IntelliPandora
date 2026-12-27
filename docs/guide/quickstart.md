@@ -53,6 +53,7 @@ git add conf/judgements.json
 
 ## 接下来
 
+- 照着做一遍真实的服务：[教程：测一个真实的服务](tutorial-service.md)
 - 写判定：[判定、零判定与基线](judgements.md)
 - 接进 CI：[接入 CI](ci.md)
 - 让 agent 写用例：[接入 agent](agents.md)

@@ -126,6 +126,7 @@ def build_from_run(result, title: str = None, include_triage: bool = True) -> Re
                 if getattr(_case, 'unverified', False) else '')),
             category=_finding.category if _finding else '',
             reason=redact(_finding.reason) if _finding else '',
+            xfail=redact(getattr(_case, 'xfail', '') or ''),
             next_step=_finding.next_step if _finding else '',
             confidence=_finding.confidence if _finding else '',
             suite=suite_of(_case.nodeid),

@@ -125,6 +125,17 @@ class TestDocker:
             stack.docker()
         assert fake.calls() == []                              # nothing was run
 
+    def test_what_holds_says_what_there_is(self, fake):
+        # each of the three used to carry the words of its failure, held or not (36 §A2)
+        from ipandora.core.evidence import recorder
+        fake.set(version='v2.31.0')
+        recorder.begin('t::docker')
+        try:
+            stack.docker()
+        finally:
+            _said = [_c['expr'] for _c in recorder.end('t::docker').checks]
+        assert _said[:2] == [fake.exe, 'Docker Compose 2.31'] and _said[2].startswith('Docker Engine ')
+
     def test_compose_2_20_is_enough(self, fake):
         fake.set(version='v2.20.0')
         assert stack.docker() == fake.exe

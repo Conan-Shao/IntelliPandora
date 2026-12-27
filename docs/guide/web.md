@@ -59,6 +59,17 @@ web:
   viewport: {width: 1280, height: 720}
 ```
 
+**地址要等环境起来才知道的**（端口由 Docker 分配），在 `conftest.py` 里重写 `base_url` 夹具，`page.goto('/checkout')`、`page_as('buyer', '/orders/7')` 都用它：
+
+```python
+import pytest
+
+
+@pytest.fixture(scope='session')
+def base_url(shop):                       # shop：起环境的夹具，见"依赖环境"
+    return shop.url('web', 8080)
+```
+
 **页面上的值和接口的值用同一套判定**：`that(page.locator('#amount').inner_text(), '页面金额') == field(r, 'data.amount')`。
 
 **需要知道的：**

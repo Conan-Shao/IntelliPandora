@@ -148,9 +148,10 @@ def test_every_image_the_tests_pull_is_pinned_and_registered():
     _root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     _registry = open(os.path.join(_root, 'docs', 'security', 'components.md'), encoding='utf-8').read()
     _images = []
-    for _name in sorted(os.listdir(HERE)):
-        _images += re.findall(r'^\s*image:\s*(\S+)', open(os.path.join(HERE, _name), encoding='utf-8').read(),
-                              re.MULTILINE)
+    for _path in [os.path.join(HERE, _name) for _name in sorted(os.listdir(HERE))] + [
+            os.path.join(_root, 'examples', 'gitea', 'compose.yaml')]:
+        with open(_path, encoding='utf-8') as _f:
+            _images += re.findall(r'^\s*image:\s*(\S+)', _f.read(), re.MULTILINE)
     assert _images
     for _image in _images:
         assert '@sha256:' in _image, '{} is not pinned by digest'.format(_image)

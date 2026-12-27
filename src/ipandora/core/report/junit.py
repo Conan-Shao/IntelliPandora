@@ -174,6 +174,9 @@ def _testcase(parent: ET.Element, case: ReportCase) -> None:
     if _tag is None:
         return
 
+    _note = _SKIP_NOTE.get(case.status, '')
+    if case.xfail and _tag == 'skipped':
+        _type, _note = 'xfail', '预期失败：用例执行了，判定不成立，和标记里写的一样'
     _message = case.message or _SKIP_NOTE.get(case.status, '') or case.status
     _element = ET.SubElement(_node, _tag, {
         'message': clean(_message)[:1000],
@@ -184,7 +187,7 @@ def _testcase(parent: ET.Element, case: ReportCase) -> None:
         # A skip's body is advisory; keep the note so the lost status is
         # readable even where properties are not shown.
         _body = clean('\n'.join(
-            _p for _p in (_SKIP_NOTE.get(case.status, ''), _body) if _p))
+            _p for _p in (_note, _body) if _p))
     if _body:
         _element.text = _body
 

@@ -60,7 +60,11 @@ class RequestObject(BaseObject):
         if 'files' in self.kwargs and self.kwargs.get('files'):
             pass
         elif 'Content-Type' not in _h_n:
-            _h_n.update({"Content-type": "application/json"})
+            # `data=` a mapping, or pairs, is a form, and requests sends it as one: calling it JSON made a login
+            # form arrive empty. Text and bytes keep the default: they are how a JSON body is sent by hand
+            _form = self.kwargs.get('data')
+            if self.kwargs.get('json') is not None or not (_form and isinstance(_form, (dict, list, tuple))):
+                _h_n.update({"Content-type": "application/json"})
             # The session's headers fill in, they do not override: merged on
             # top, requests' defaults (Accept */*, User-Agent) replaced what
             # the case asked for -- Accept: text/csv went out as */*.

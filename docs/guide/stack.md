@@ -12,12 +12,14 @@ compose 文件里**只写容器端口**，让 Docker 分配宿主机端口，并
 services:
   api:
     image: registry.example.com/shop-api@sha256:...
-    ports: ["8080"]                 # 不写 "8080:8080"
+    ports: ["127.0.0.1::8080"]      # 只给本机，端口由 Docker 分配；不写 "8080:8080"
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/health"]
       interval: 2s
       retries: 30
 ```
+
+写成 `["8080"]` 也能用，但 Docker 会监听所有网卡，同一网络里的别人也能访问这个测试环境。
 
 `up --wait` 按每个服务的健康检查等它就绪；没有健康检查的服务，只等到容器在运行。
 
@@ -43,7 +45,41 @@ def test_order(shop):
 - `Stack.port(service, 容器端口)`、`address(...)`、`url(...)`：从这里访问那个端口的地址。
 - `Stack.logs(service=None, since=None, tail=None)`：服务日志。
 
-和 [故障注入](faults.md) 一起用：把 Toxiproxy 也写进 compose 文件，用 `shop.url('toxiproxy', 8474)` 作为 `faults.toxiproxy`，用 `faults.proxy('db', '0.0.0.0:8666', 'db:5432')` 在 compose 网络里建代理。
+**口令每次随机生成**，经 `env=` 传给 compose 文件里的 `${ADMIN_PASSWORD}`，不用写进仓库：
+
+```python
+import secrets
+
+import pytest
+
+from ipandora.core import stack
+
+PASSWORDS = {}
+
+
+@pytest.fixture(scope='session')
+def shop():
+    PASSWORDS['admin'] = secrets.token_urlsafe(16)
+    with stack.compose('compose.yaml', env={'ADMIN_PASSWORD': PASSWORDS['admin']}) as s:
+        yield s
+```
+
+第一个管理员只能在服务里用命令建的，在 compose 文件的 `command` 里先建再启动；其余账号由夹具调接口建。完整的例子见 [`examples/gitea`](../../examples/gitea/README.md)。
+
+和 [故障注入](faults.md) 一起用：把 Toxiproxy 也写进 compose 文件。它的端口是 Docker 分配的，写不进配置文件，用环境变量告诉框架：
+
+```python
+import pytest
+
+from ipandora.core import faults
+
+
+@pytest.fixture
+def db(shop, monkeypatch):
+    monkeypatch.setenv('TOXIPROXY_URL', shop.url('toxiproxy', 8474))      # 配置里不要再写 faults.toxiproxy，它优先
+    faults.proxy('db', listen='0.0.0.0:8666', upstream='db:5432')         # 在 compose 网络里建代理
+    return 'db'
+```
 
 ## 保证
 

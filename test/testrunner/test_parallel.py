@@ -53,7 +53,7 @@ def comparable(result):
     """Everything a report, the JSON and the inventory are built from, minus timing."""
     return {
         'cases': [{'nodeid': _c.nodeid, 'outcome': _c.outcome, 'message': _c.message,
-                   'checks': _c.checks, 'exchanges': _c.exchanges, 'dims': _c.dims,
+                   'checks': _c.own_checks, 'xfail': _c.xfail, 'exchanges': _c.exchanges, 'dims': _c.dims,
                    'flaky': _c.flaky, 'title': _c.title, 'judgeable': _c.judgeable,
                    'unverified': _c.unverified, 'unasserted': _c.unasserted}
                   for _c in result.cases],
@@ -94,6 +94,24 @@ MIXED = '''
     def test_checks_and_that():
         assert_all(Check(name='fee ok', ok=True, expr='fee=1', claim='fee <= 100'),
                    that(3, 'count') > 2)
+
+    @pytest.fixture(scope='session')
+    def service():
+        assert_all(that(200, 'service') == 200)
+        assert 3 > 2
+        yield 'up'
+        assert_all(that('gone', 'after') == 'gone')
+
+    @pytest.mark.parametrize('n', range(6))
+    def test_uses_the_service(service, n):
+        assert_all(that(n, 'n') < 6)
+
+    def test_only_the_service_judged(service):
+        pass
+
+    @pytest.mark.xfail(reason='#12: answers 500')
+    def test_a_known_defect():
+        assert_all(that(500, 'status') == 200)
 
     KEPT = []
 
@@ -159,7 +177,9 @@ class TestSameAnswer:
         # the exact regression: under `-n 4` every case used to be unverified
         _serial, _parallel = run_both(suite(tmp_path, MIXED))
         _names = sorted(_c.name for _c in _serial.unverified)
-        assert _names == ['test_judges_nothing', 'test_literal_assert_is_not_a_judgement']
+        # what a session's fixture judged is nobody's evidence: which case it ran in is chance
+        assert _names == ['test_judges_nothing', 'test_literal_assert_is_not_a_judgement',
+                          'test_only_the_service_judged']
         assert sorted(_c.name for _c in _parallel.unverified) == _names
 
     def test_a_dropped_judgement_reads_the_same(self, tmp_path):

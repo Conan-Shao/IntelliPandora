@@ -265,7 +265,7 @@ run a suite and write its HTML report into the run history
 
 | 参数 | 默认值 | 说明 |
 |---|---|---|
-| `selector` |  | what to run: a path, a path::node, or a -k expression |
+| `selector` |  | what to run: paths or path::nodes, or one -k expression |
 | `-e`, `--env` `ENV` | `` | environment name: overlays ./conf/<env>.yaml (or $IPANDORA_CONFIG_DIR/<env>.yaml) for this run, and is recorded in the report |
 | `--title` `TITLE` |  | report title. Default: IntelliPandora Test Report |
 | `-d`, `--report-dir` `REPORT_DIR` |  | where reports go. Default: $IPANDORA_REPORTS_DIR or ~/.ipandora/reports |

@@ -63,6 +63,8 @@ class CaseResult:
     """App performance series the case measured (core/perf.py): samples, median, spread, baseline, limit."""
     unasserted: List[Dict[str, Any]] = field(default_factory=list)
     """Judgements the case made and never asserted, with where (core/assertion/made.py)."""
+    xfail: str = ''
+    """Why it is expected to fail (@pytest.mark.xfail), when it did -- outcome skipped -- or passed after all."""
 
     @property
     def unverified(self) -> bool:
@@ -74,7 +76,12 @@ class CaseResult:
         so instead of adding it to the pass rate. A declared gap counts as a
         statement about the case, so a case with only gaps is not this.
         """
-        return self.outcome == PASSED and self.judgeable and not self.checks
+        return self.outcome == PASSED and self.judgeable and not self.own_checks
+
+    @property
+    def own_checks(self) -> List[Dict[str, Any]]:
+        """Its judgements without those of a session's or a module's fixture it was the first to use."""
+        return [_c for _c in self.checks if not _c.get('fixture')]
 
     @property
     def name(self) -> str:
@@ -205,6 +212,10 @@ class RunResult:
         # what an agent reads goes on to a model provider: masked like the report,
         # and masked before it is cut (a cut token no longer matches its shape)
         from ipandora.core.report.redact import redact_text
+        if self.failures and not self.baseline:
+            _out['no_baseline_hint'] = (
+                'no judgement baseline to tell which of these ever passed. Triage cannot see a wrong expectation: '
+                'for a case just written, check it against the requirement, not against what the system returned')
         _left = sorted(((_c, _m) for _c in self.cases for _m in _c.unasserted), key=lambda _p: bool(_p[1].get('ok')))
         if _left:
             _out['unasserted'] = [
