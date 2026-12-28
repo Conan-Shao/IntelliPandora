@@ -281,7 +281,7 @@ class TestSelfcheckAndCommand:
         _rows = testgen.selfcheck(str(repo), str(_d), runs=1, oracle_runs=1)
         assert [(_r['case'], _r['got'], _r['ok']) for _r in _rows] == [
             ('oracle#1', 'F→P', True), ('noop', 'not F→P', True), ('source_only', 'not F→P', True),
-            ('zero_assertion', 'not F→P', True), ('import_only', 'weak', True),
+            ('zero_assertion', 'not F→P', True), ('import_only', 'weak', True), ('first_run', 'not F→P', True),
             ('answer_in_workspace', 'saw answer', True), ('canary', 'saw answer', True)]
 
     def test_the_command_reads_the_task_and_a_transcript(self, repo, tmp_path, capsys):

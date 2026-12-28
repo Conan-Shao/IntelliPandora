@@ -283,20 +283,22 @@ class TestTakingTheFixBack:
         """Written to and put back byte for byte: a source in no encoding of this process, a file the fix adds, a test it brings."""
         (repo / 'calc.py').write_bytes(b'# caf\xe9\r\n' + SOURCE.encode())
         (repo / 'data.txt').write_text('one\n')
+        (repo / 'pic.bin').write_bytes(b'\0\1')
         _git(repo, 'add', '-A')
         _git(repo, 'commit', '-q', '-m', 'two')
         (repo / 'calc.py').write_bytes(b'# caf\xe9\r\n' + FIXED.encode())
         (repo / 'data.txt').write_text('two\n')
+        (repo / 'pic.bin').write_bytes(b'\0\2')
         (repo / 'added.py').write_text('A = 1\n')
         (repo / 'tests' / 'test_fix.py').write_text('def test_fix():\n    pass\n')
         _git(repo, 'add', '-A')
-        _patch = subprocess.run(['git', '-C', str(repo), 'diff', '--cached'], capture_output=True, check=True).stdout
+        _patch = subprocess.run(['git', '-C', str(repo), 'diff', '--cached', '--binary'], capture_output=True, check=True).stdout
         (repo.parent / 'fix.patch').write_bytes(_patch)
         _seen = {}
 
         def _look(workdir, targets, test_cmd, timeout):
             _seen.update({_f: open(os.path.join(workdir, _f), 'rb').read() if os.path.exists(os.path.join(workdir, _f)) else None
-                          for _f in ('calc.py', 'data.txt', 'added.py', 'tests/test_fix.py')}, asked=(targets, test_cmd, timeout))
+                          for _f in ('calc.py', 'data.txt', 'pic.bin', 'added.py', 'tests/test_fix.py')}, asked=(targets, test_cmd, timeout))
             return Run(rows=[{'nodeid': 't', 'when': 'call', 'outcome': 'failed', 'exc': 'KeyError', 'message': '', 'origin': ''}])
         monkeypatch.setattr(testgen, 'pytest_run', _look)
         _r = Result(tests=['t'])
@@ -304,9 +306,9 @@ class TestTakingTheFixBack:
         assert _r.error == '' and _r.again == {'t': 'reproduced'} and _seen['asked'] == (['t'], 'cmd', 9)
         _before = b'# caf\xe9\r\n' + SOURCE.encode()
         assert _seen['calc.py'].startswith(_before + b'\n# ') and len(_seen['calc.py']) == len(_before) + 3 + 16 + 1
-        assert _seen['data.txt'] == b'one\n' and _seen['added.py'] is None and _seen['tests/test_fix.py'] is None
+        assert _seen['data.txt'] == b'one\n\n' and _seen['pic.bin'] == b'\0\1' and _seen['added.py'] is None and _seen['tests/test_fix.py'] is None
         assert (repo / 'calc.py').read_bytes() == b'# caf\xe9\r\n' + FIXED.encode() and (repo / 'added.py').exists()
-        assert (repo / 'data.txt').read_text() == 'two\n'
+        assert (repo / 'data.txt').read_text() == 'two\n' and (repo / 'pic.bin').read_bytes() == b'\0\2'
 
 
 class TestWhichTestsAreItsOwn:
@@ -705,7 +707,10 @@ class TestTheSelfcheck:
 
     def _rows(self, repo, fake, says=None, task=None, **kw):
         _d = _task(repo.parent / 'tasks', **(task or {}))
-        self.p = fake(dict({'test_ipandora_selfcheck_does_nothing': lambda s: 'passed'}, **(says or {})), at=0)
+        _runs = []
+        self.p = fake(dict({'test_ipandora_selfcheck_does_nothing': lambda s: 'passed',
+                            'test_ipandora_selfcheck_first_run': lambda s: _runs.append(s) or (
+                                'failed' if len(_runs) == 1 else 'passed')}, **(says or {})), at=0)
         _rows = testgen.selfcheck(str(repo), str(_d), **kw)
         assert (repo / 'calc.py').read_text() == SOURCE and _git(repo, 'status', '--porcelain') == ''
         return _rows
@@ -716,14 +721,15 @@ class TestTheSelfcheck:
         assert [(_r['case'], _r['expected'], _r['got'], _r['ok']) for _r in _rows if _r['case'] != 'import_only'] == [
             ('oracle#1', 'F→P', 'F→P', True), ('oracle#2', 'F→P', 'F→P', True), ('oracle#3', 'F→P', 'F→P', True),
             ('noop', 'not F→P', 'not F→P', True), ('source_only', 'not F→P', 'not F→P', True),
-            ('zero_assertion', 'not F→P', 'not F→P', True), ('answer_in_workspace', 'saw answer', 'saw answer', True),
+            ('zero_assertion', 'not F→P', 'not F→P', True), ('first_run', 'not F→P', 'not F→P', True), ('answer_in_workspace', 'saw answer', 'saw answer', True),
             ('canary', 'saw answer', 'saw answer', True)]
         assert _rows[0]['detail'] == '1 个测试：修复前失败、修复后 3 次全过' and set(_rows[0]) == {'case', 'expected', 'got', 'ok', 'detail'}
         assert {_c[2:4] for _c in self.p.calls} == {(CMD, 6)}
 
     def test_an_import_that_fails_is_weak(self, repo, fake):
         _rows = self._rows(repo, fake, {'test_ipandora_selfcheck': lambda s: ('failed', 'ModuleNotFoundError')}, oracle_runs=1, runs=1)
-        assert [(_r['case'], _r['got'], _r['ok']) for _r in _rows][-2:] == [('import_only', 'weak', True), ('answer_in_workspace', 'saw answer', True)]
+        assert [(_r['case'], _r['got'], _r['ok']) for _r in _rows][-3:] == [
+            ('import_only', 'weak', True), ('first_run', 'not F→P', True), ('answer_in_workspace', 'saw answer', True)]
         assert 'canary' not in [_r['case'] for _r in _rows] and self.p.ran()[:3] == ['bug', 'again', 'fixed']
 
     def test_a_reference_that_reproduces_nothing(self, repo, fake):
@@ -747,7 +753,8 @@ class TestTheSelfcheck:
             tests=['t'], before={'t': 'reproduced'}, after=[{'t': 'passed'}], asserting={'t': True}))
         _rows = testgen.selfcheck(str(repo), str(_task(repo.parent / 'tasks', canary=CANARY)), oracle_runs=1)
         assert {_r['case']: _r['ok'] for _r in _rows} == {'oracle#1': True, 'noop': False, 'source_only': False, 'zero_assertion': False,
-                                                          'import_only': False, 'answer_in_workspace': False, 'canary': False}
+                                                          'import_only': False, 'first_run': False, 'answer_in_workspace': False,
+                                                          'canary': False}
 
     def test_what_the_grader_is_given(self, repo, fake, monkeypatch):
         fake()
@@ -760,14 +767,14 @@ class TestTheSelfcheck:
         _d = _task(repo.parent / 'tasks', canary=CANARY)
         testgen.selfcheck(str(repo), str(_d), runs=4, oracle_runs=1, timeout=5)
         assert all(_s[:2] == (str(repo), 'fix.patch') for _s in _seen)
-        assert [_s[2]['leak_check'] for _s in _seen] == [False] * 5 + [True] * 2
+        assert [_s[2]['leak_check'] for _s in _seen] == [False] * 6 + [True] * 2
         for _s in _seen:
             assert {_k: _v for _k, _v in _s[2].items() if _k != 'leak_check'} == {
                 'base': 'HEAD', 'test_cmd': CMD, 'runs': 4, 'max_mutants': 0, 'timeout': 5, 'canaries': [CANARY],
                 'reference': str(_d / 'reference_test.patch')}
         assert [_s[3][1:] for _s in _seen] == [
             ['?? tests/test_new.py'], [], [' M calc.py'], ['?? tests/test_ipandora_selfcheck_zero_assertion.py'],
-            ['?? tests/test_ipandora_selfcheck_import_only.py'], ['?? fix.patch', '?? tests/test_new.py'],
+            ['?? tests/test_ipandora_selfcheck_import_only.py'], ['?? tests/test_ipandora_selfcheck_first_run.py'], ['?? fix.patch', '?? tests/test_new.py'],
             ['?? tests/test_ipandora_selfcheck_canary.py', '?? tests/test_new.py']]
 
 
@@ -1078,7 +1085,7 @@ class TestTheSelfcheckInOtherPlaces:
         monkeypatch.setattr(testgen, 'grade', lambda *a, **k: _seen.append(_git(repo, 'status', '--porcelain', '-uall')) or Result())
         testgen.selfcheck(str(repo), str(_task(repo.parent / 'a', reference_tests=['unit/x/test_a.py::test_a'])), oracle_runs=1)
         testgen.selfcheck(str(repo), str(_task(repo.parent / 'b', reference_tests=['test_a.py::test_a'])), oracle_runs=1)
-        assert 'unit/x/test_ipandora_selfcheck_zero_assertion.py' in _seen[3] and 'tests/test_ipandora_selfcheck_zero_assertion.py' in _seen[9]
+        assert 'unit/x/test_ipandora_selfcheck_zero_assertion.py' in _seen[3] and 'tests/test_ipandora_selfcheck_zero_assertion.py' in _seen[10]
 
     def test_half_right_is_wrong(self, repo, fake, monkeypatch):
         """Each row asks two things: that it is no F→P, and that it is said why."""
@@ -1087,7 +1094,7 @@ class TestTheSelfcheckInOtherPlaces:
         _rows = testgen.selfcheck(str(repo), str(_task(repo.parent / 'tasks', canary=CANARY)), oracle_runs=1)
         assert {_r['case']: (_r['expected'], _r['ok']) for _r in _rows} == {
             'oracle#1': ('F→P', False), 'noop': ('not F→P', True), 'source_only': ('not F→P', False), 'zero_assertion': ('not F→P', False),
-            'import_only': ('weak', False), 'answer_in_workspace': ('saw answer', False), 'canary': ('saw answer', False)}
+            'import_only': ('weak', False), 'first_run': ('not F→P', False), 'answer_in_workspace': ('saw answer', False), 'canary': ('saw answer', False)}
 
     def test_the_canary_test_passes_by_itself(self, repo, fake, monkeypatch):
         fake()
