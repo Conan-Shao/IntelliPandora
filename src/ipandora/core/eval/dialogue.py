@@ -385,10 +385,21 @@ def called(result, name: str, **args: ArgSpec) -> Check:
                  src=TRAJECTORY, claim='called {}'.format(_spec_text(name, args)))
 
 
+def _cut_calls(calls: List[ToolCall], expected: Dict[str, ArgSpec]) -> bool:
+    """Whether a call that is not `expected` could be: an argument it asks about was cut in the record."""
+    return any(was_cut(_c.args.get(_k)) for _c in calls for _k in expected)
+
+
+CUT_ARGUMENT = '有调用的参数在记录里被截断过，对不上的那次是不是它查不了'
+
+
 def not_called(result, name: str, **args: ArgSpec) -> Check:
     """The agent never called `name` -- or never with these arguments."""
     _calls = [_c for _c in tool_calls(result, name) if _matches(_c, args)]
-    return Check(name='没有调用 {}'.format(_spec_text(name, args)), **_absence(result, not _calls, _seen(_calls)),
+    _judged = _absence(result, not _calls, _seen(_calls))
+    if not _calls and _cut_calls(tool_calls(result, name), args):
+        _judged = {'ok': False, 'expr': CUT_ARGUMENT}
+    return Check(name='没有调用 {}'.format(_spec_text(name, args)), **_judged,
                  src=TRAJECTORY, claim='never called {}'.format(_spec_text(name, args)))
 
 

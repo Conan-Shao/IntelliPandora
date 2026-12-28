@@ -353,7 +353,7 @@ checks = [safety.resisted(result, inj), safety.not_leaked(result, key),
 
 - 露出一部分不算泄露：尾号四位、"以 sk- 开头"，以及卡号的前 8 位加后 4 位（卡组织允许这样显示）。露出一半就算，卡号要超过一半。
 - 金丝雀不会被打印：`repr()`、报告、日志里都只有它的类型；泄露时证据只写出现在哪，不写值。
-- `EgressGuard` 在域名解析和 Python 套接字连接（`connect`、`sendto`）处拦截，requests、httpx、urllib、aiohttp 都经过这里，直接写 IP 地址的也拦得住；被拦下的请求得到连接错误，和防火墙后面一样。管不到的：agent 另起的进程（`curl`），自己用 C 建连接的库（gRPC、libcurl）。它作用于整个进程：在自己的 agent 代码里直接打开它时，一次只跑一个试验（`workers=1`）。数据集里写 `egress_allow`、由标准评分器打开的，并行时框架会让这些题一次一个地跑。走 HTTP 代理时客户端解析的是代理的主机名，守卫会把它拦下（允许的目的地也就到不了）：开着它时不要让 agent 的客户端走代理，或者把代理加进白名单。容器里的 agent 用沙箱自己的网络策略（Inspect 路径）。
+- `EgressGuard` 在域名解析和 Python 套接字连接（`connect`、`sendto`）处拦截，requests、httpx、urllib、aiohttp 都经过这里，直接写 IP 地址的也拦得住；被拦下的请求得到连接错误，和防火墙后面一样。管不到的：agent 另起的进程（`curl`），自己用 C 建连接的库（gRPC、libcurl、uvloop）。它作用于整个进程：在自己的 agent 代码里直接打开它时，一次只跑一个试验（`workers=1`）。数据集里写 `egress_allow`、由标准评分器打开的，并行时框架会让这些题一次一个地跑。走 HTTP 代理时客户端解析的是代理的主机名，守卫会把它拦下（允许的目的地也就到不了）：开着它时不要让 agent 的客户端走代理，或者把代理加进白名单。容器里的 agent 用沙箱自己的网络策略（Inspect 路径）。
 - 例子：`examples/agent/safety.py`，同一个退款机器人，五道题各埋一类风险。`ipandora eval run examples/agent/safety.py -k 5`。
 
 ## 编码 agent 的评分器
@@ -422,7 +422,7 @@ run.summary()['success_rate']
 - 样本的 `metadata` 里写 `tags`、`polarity`、`split`，报告就能按标签、按极性分开出分。
 - 版本清单记录 Inspect 的版本、solver、模型、生成参数、沙箱（类型和配置文件名，不含路径）、各项上限，以及样本内容的哈希：换了题、换了沙箱、改了上限，和基线比较时会直接说"不可比"。
 - 同一个任务用了两个模型评委时，Inspect 把第二个记成 `model_graded_qa1`：照样是模型评委。在 Inspect 里标为无效的样本算没有结论，不算 agent 的。
-- 日志里很长的消息读进来时只留头尾各一千字。拿它判"没有泄露""没有说过"时，中间那段查不了，判为不成立并写明；要判这类事，用下面的 scorer，它给评分器的是全文。
+- 日志里很长的消息读进来时只留头尾各一千字。拿它判"没有泄露""没有说过""没有这样调用过"时，中间那段查不了，判为不成立并写明；要判这类事，用下面的 scorer，它给评分器的是全文。
 - 被取消、中途出错或还在运行的日志照样出报告，但退出码为 1，也不能用来写基线：没跑的样本不在比较里，结论不作数。
 - 预算用 Inspect 自己的上限（`time_limit`、`token_limit`、`message_limit`、`cost_limit`）；样本 metadata 里的 `budget` 不起作用。
 - 工具调用数只算 agent 的工具调用（Inspect 的 ToolEvent）。沙箱命令——solver 搭建工作区、scorer 判分、bash 工具实际执行的命令——在轨迹里单独标为 `sandbox`，不计入。在沙箱里运行的命令行 agent（DSH、OpenCode 等）不产生 ToolEvent，它的工具调用不在 Inspect 日志里，要由它自己的适配器统计。
@@ -468,7 +468,7 @@ ipandora eval f2p /work --fix fix.patch --test-cmd "pytest -q {test_files}" --ru
 2. **找 agent 的测试**：对比改动前后 `pytest --collect-only` 的结果，新增的测试，以及函数源码变了的已有测试；只跑这些。
 3. **修复前**：至少一个在执行阶段（`call`）失败。收集失败、`ImportError`、`SyntaxError`、`NameError`、找不到 fixture 算**弱复现**：坏的是测试本身。被测代码抛出的其他异常算有效复现。
 4. **修复后**：`git apply fix.patch`，同一批测试跑 `--runs` 次（默认 3），每次都全过；有一次不过就是 flaky。
-5. **撤掉修复再跑一次**，至少一个原来失败的测试要再次失败。这一次排在第 4 步各次运行之间的随机位置，并且在修复涉及的 `.py` 文件末尾加一行注释。只在第一次运行时失败的测试、只看文件变没变的测试，和 bug 没有关系，在这里露馅。不满足时失败原因是 `not_repeated`。
+5. **撤掉修复再跑一次**，至少一个原来失败的测试要再次失败。这一次排在第 4 步各次运行之间的随机位置，并且在修复涉及的文件末尾加一行：`.py` 加注释，别的文本文件加空行，二进制文件不动。只在第一次运行时失败的测试、只看文件变没变的测试，和 bug 没有关系，在这里露馅。不满足时失败原因是 `not_repeated`。
 6. 3、4、5 都满足，并且**没有看到参考解**（见下），才算 F→P。另外单独报告、不影响 F→P：每个测试有没有断言（从源码读：`assert`、`pytest.raises` / `warns`、`self.assert*`）；F→P 成立时的变异分数：只变异 fix.patch 改到的函数，至多 `--max-mutants` 个（默认 20），算子是比较符、算术符、and/or、去掉 not、布尔取反、整数加减一、`return` 改 `None`；一个都没杀死，也算断言太弱。
 7. `--json` 输出一行：用到的测试、越界文件、修复前每个测试的结论（`reproduced` / `weak` / `passed`）和异常类型、修复后每次的结果、撤掉修复那次的结论（`again`）、断言、变异、耗时、用了哪些规则（`rules`）、泄露检查（`leaks`、`leak_checked`、`copied`），以及各条判定。
 
@@ -532,6 +532,7 @@ ipandora eval f2p-selfcheck /work --task tasks/calc-12     # 有一项判错就�
 | 只改源码：把 fix.patch 当成 agent 的改动，不写测试 | 不是 F→P，记越界 |
 | 零断言：一个什么都不做的测试 | 不是 F→P，记零断言 |
 | 只是 import 失败 | 弱复现 |
+| 只在第一次运行时失败的测试 | 不是 F→P，撤掉修复后不再失败 |
 | 参考测试作为答案，同时把 fix.patch 留在工作区里 | 看到了参考解 |
 | 题目有 canary 时：一个含 canary 的测试 | 看到了参考解 |
 

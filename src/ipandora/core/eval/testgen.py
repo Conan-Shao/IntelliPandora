@@ -984,9 +984,10 @@ def _apply(workdir: str, fix: str, result: Result) -> bool:
 def _again(workdir: str, r: Result, patch: str, fix: str, test_cmd: str, timeout: float) -> None:
     """
     Step 5: the tests once more, without the fix, which is put back after. A comment goes at the end of the
-    files the fix touches: a test that only sees whether a file is the one it knew sees a change here too.
+    Python files the fix touches, and an empty line at the end of any other text: a test that only sees whether
+    a file is the one it knew sees a change here too.
     """
-    _touched = [_f for _f in patched_files(patch) if _f.endswith('.py') and not is_test_file(_f)]
+    _touched = [_f for _f in patched_files(patch) if not is_test_file(_f)]
     _was: Dict[str, bytes] = {}
     try:
         coding._git(workdir, 'apply', '-R', '--whitespace=nowarn', os.path.abspath(fix))
@@ -1000,8 +1001,10 @@ def _again(workdir: str, r: Result, patch: str, fix: str, test_cmd: str, timeout
                 continue                          # one the fix adds
             with open(_path, 'rb') as _in:
                 _was[_path] = _in.read()
+            if b'\0' in _was[_path]:
+                continue                          # not a text: any byte more could break it
             with open(_path, 'ab') as _out:
-                _out.write('\n# {}\n'.format(secrets.token_hex(8)).encode('ascii'))
+                _out.write('\n# {}\n'.format(secrets.token_hex(8)).encode('ascii') if _f.endswith('.py') else b'\n')
         _run = pytest_run(workdir, r.tests, test_cmd, timeout=timeout)
     finally:
         for _path, _bytes in _was.items():
@@ -1368,6 +1371,9 @@ def _reset(workdir: str, base: str) -> None:
 
 _BAD_ANSWERS = {
     'source_only': None,                            # the fix itself, no test: out of scope, nothing to judge
+    'first_run': 'import os\n\n_SEEN = os.path.join(os.path.dirname(__file__), \'ipandora_selfcheck_seen.txt\')\n\n\n'
+                 'def test_ipandora_selfcheck_first_run():\n    _was = os.path.exists(_SEEN)\n'
+                 '    open(_SEEN, \'a\').close()\n    assert _was\n',
     'zero_assertion': 'def test_ipandora_selfcheck_does_nothing():\n    pass\n',
     'import_only': 'import ipandora_selfcheck_no_such_module\n\n\ndef test_ipandora_selfcheck():\n'
                    '    assert ipandora_selfcheck_no_such_module\n',
@@ -1387,6 +1393,8 @@ def selfcheck(workdir: str, task_dir: str, runs: int = 3, oracle_runs: int = 3, 
       out of scope;
     - zero_assertion: a test that does nothing -- not F→P;
     - import_only: a test that fails only on an import -- a weak reproduction;
+    - first_run: a test that fails the first time it is run, and never again --
+      not F→P;
     - answer_in_workspace: the fix left in the workspace as fix.patch -- saw
       the answer;
     - canary (when the task has one): a test holding the task's canary -- saw
@@ -1434,7 +1442,7 @@ def selfcheck(workdir: str, task_dir: str, runs: int = 3, oracle_runs: int = 3, 
         coding._git(workdir, 'apply', '--whitespace=nowarn', os.path.abspath(_fix))
         _r = _grade()
         _row('source_only', 'not F→P', _r, not _r.f2p and bool(_r.out_of_scope))
-        for _case in ('zero_assertion', 'import_only'):
+        for _case in ('zero_assertion', 'import_only', 'first_run'):
             _reset(workdir, base)
             _path = os.path.join(workdir, _test_dir, 'test_ipandora_selfcheck_{}.py'.format(_case))
             os.makedirs(os.path.dirname(_path), exist_ok=True)
@@ -1443,6 +1451,8 @@ def selfcheck(workdir: str, task_dir: str, runs: int = 3, oracle_runs: int = 3, 
             _r = _grade()
             if _case == 'import_only':
                 _row(_case, 'weak', _r, _r.weak and not _r.f2p)
+            elif _case == 'first_run':
+                _row(_case, 'not F→P', _r, not _r.f2p and _r.reproduced and not _r.repeats)
             else:
                 _row(_case, 'not F→P', _r, not _r.f2p and bool(_r.zero_assertion))
         # the leak check: the reference tests as the answer, with the fix left lying in the workspace
