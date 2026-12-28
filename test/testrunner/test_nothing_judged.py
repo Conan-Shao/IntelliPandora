@@ -14,13 +14,13 @@ import sys
 
 import pytest
 
-from ipandora.core.report import build
+from ipandora.core.report import build, to_html
 from ipandora.core.report.junit import to_junit
 from ipandora.core.report.model import ReportCase, ReportData, Status
 from ipandora.core.runner import inventory, run
 from ipandora.core.runner.result import CaseResult
 
-HEAD = 'import pytest\nfrom ipandora.core.assertion import assert_all, gap, require, that\n\n\n'
+HEAD = 'import pytest\nfrom ipandora.core.assertion import assert_all, gap, passed, require, that\n\n\n'
 GOOD = 'def test_good():\n    assert_all(that(1) == 1)\n\n\n'
 GAPS = 'def test_gaps():\n    assert_all(gap("the row in the database"))\n\n\n'
 MIXED = 'def test_mixed():\n    assert_all(that(1) == 1, gap("the row"))\n\n\n'
@@ -60,6 +60,46 @@ class TestTheReport:
         _summary = _result.summary()
         assert _summary['totals']['gap'] == 1 and _summary['gap_only'] == [_result.cases[0].nodeid]
         assert "type=\"gap\"" in to_junit(_report)
+
+    @pytest.mark.parametrize('body,judged', [
+        ('assert g()', False), ('assert g(), "why"', False), ('assert g().ok', False), ('c = g()\n    assert c', False),
+        ('assert g(\n        a=1)', False), ('assert (yes := g())', False), ('assert [g()][0]', False),
+        ('assert all([g(), g()])', False), ('assert all(c.ok for c in [g(), g()])', False), ('assert any([g()])', False),
+        ('assert_all(g())', False), ('assert helper()', False),
+        # something was judged beside it
+        ('assert g() and that(1) == 1', True), ('assert g() and 1 + 1 == 2', True), ('assert all([g(), 1 + 1 == 2])', True),
+        ('assert all([passed("a"), g()])', True), ('assert all([g(), passed("a")])', True), ('assert any([1 > 2, g()])', True),
+        ('assert all([g(), that(1) == 1])', True), ('assert that(1) == 1', True), ('assert g()\n    assert 1 + 1 == 2', True),
+        # a gap on the way to a value of its own
+        ('assert yes()', True), ('if g():\n        pass\n    assert len([1])', True)])
+    def test_a_gap_asserted_plainly_is_a_gap_too(self, tmp_path, body, judged):
+        """`assert perf.no_regression(s)` with no baseline is true: it was noted as an assert that held, a pass (CR94)."""
+        _source = ('def g(a=0):\n    return gap("no baseline")\n\n\ndef helper():\n    return g()\n\n\n'
+                   'def yes():\n    if g():\n        return True\n\n\ndef test_x():\n    ' + body + '\n')
+        _case = ran(tmp_path, _source).cases[0]
+        assert _case.outcome == 'passed' and _case.gap_only is not judged, _case.checks
+        assert {_c['name'] for _c in _case.checks if _c['kind'] == 'gap'} <= {'no baseline'}
+        assert any(_c['src'] == 'assert' for _c in _case.checks) is judged
+
+    def test_each_gap_of_an_assert_is_noted(self, tmp_path):
+        _case = ran(tmp_path, 'def test_x():\n    assert all([gap("a"), gap("b")])\n').cases[0]
+        assert [_c['name'] for _c in _case.checks] == ['a', 'b']
+
+    def test_a_gap_looked_at_on_the_same_line_of_another_file(self, tmp_path):
+        """It is told from the assert's own by the file as well as by the line."""
+        (tmp_path / 'helper_of_nothing_judged.py').write_text(
+            'from ipandora.core.assertion import gap\n\n\ndef yes():\n    return True if gap("a") else False\n')
+        _file = tmp_path / 'test_s.py'
+        _file.write_text('from helper_of_nothing_judged import yes\n\n\ndef test_x():\n    assert yes()\n')
+        (tmp_path / 'conftest.py').write_text('import sys\nsys.path.insert(0, {!r})\n'.format(str(tmp_path)))
+        _case = run(str(_file), persist=False, quiet=True, baseline='').cases[0]
+        assert _case.outcome == 'passed' and [_c['claim'] for _c in _case.checks] == ['assert yes()'], _case.message
+
+    def test_it_is_listed_with_what_needs_a_look(self, tmp_path):
+        _report = build(ran(tmp_path, GOOD, GAPS))
+        assert [(_g['key'], [_c.status for _c in _g['cases']]) for _g in _report.attention] == [('untrusted', [Status.GAP])]
+        _html = to_html(_report)
+        assert '未覆盖：通过了，只有缺口，什么都没判' in _html and '下一步：看下面每处缺口写的原因' in _html
 
     def test_beside_others_it_is_out_of_the_pass_rate(self, tmp_path):
         _report = build(ran(tmp_path, GOOD, MIXED, GAPS))

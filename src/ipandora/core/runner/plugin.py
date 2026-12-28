@@ -474,6 +474,10 @@ def pytest_assertion_pass(item, lineno, orig, expl):
     """
     if _constant(orig):
         return
+    _gaps = made.gaps_asserted(orig, lineno, sys._getframe(1))
+    if _gaps:
+        recorder.add_checks(_gaps)
+        return
     _expr = (expl or '').splitlines()[0] if expl else orig
     _record_judgement('assert {}'.format(orig), ok=True, expr=_expr)
 

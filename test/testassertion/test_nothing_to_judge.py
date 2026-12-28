@@ -128,6 +128,7 @@ class TestResponses:
         ({'openapi': '3.0.0', 'paths': {}}, {'a': 1}, 'its keys: openapi, paths'),
         ({'schema': {'type': 'array'}}, {'a': 1}, 'no keyword'),
         ({'properties': {}, 'required': []}, {'a': 1}, 'no keyword'),
+        ({'items': True}, [1], 'no keyword'), ({'additionalProperties': True}, {'a': 1}, 'no keyword'),
         ({'properties': {'a': {'type': 'integer'}}, 'required': ['a']}, [1], 'about an object'),
         ({'required': ['a']}, None, 'about an object'),
         ({'items': {'type': 'integer'}}, {'a': 1}, 'about an array'),
@@ -142,6 +143,8 @@ class TestResponses:
         ({'type': 'object'}, {}), ({'required': ['a']}, {'a': 1}), ({'items': {'type': 'integer'}}, []),
         ({'type': 'object', 'properties': {}}, {}), ({'enum': [None]}, None), ({'const': []}, []),
         ({'$ref': '#/$defs/a', '$defs': {'a': {'type': 'integer'}}}, 1), ({'anyOf': [{'type': 'null'}]}, None),
+        # these ask for something though they look empty (CR94)
+        ({'contains': {}}, [1]), ({'if': {}, 'then': {'required': ['a']}}, {'a': 1}), ({'uniqueItems': True}, [1]),
         ({'minimum': 1, 'pattern': 'a'}, 'a'), ({'maxLength': 1}, 'a')])
     def test_one_that_does_is_a_judgement(self, schema, body):
         assert schema_conforms(Response(body), schema).ok
@@ -171,6 +174,8 @@ class TestCommandsAndServers:
         ({'type': 'object', 'properties': {'id': {}}}, {'order_id': 'A1'}, False),  # renamed: accepted, and ignored
         ({'type': 'object', 'properties': {'id': {}}}, {'id': 'A1'}, True),
         ({'type': 'object', 'properties': {'id': {}}}, {}, True),                   # it may be called without
+        ({'type': 'object', 'required': ['order_id']}, {'order_id': 'A1'}, True),   # named, if only there (CR94)
+        ({'type': 'object', 'propertyNames': {'pattern': '^o'}}, {'order_id': 'A1'}, True),
         ({'type': 'object', 'additionalProperties': {'type': 'string'}}, {'order_id': 'A1'}, True),
         ({'$ref': '#/$defs/a', '$defs': {'a': {'type': 'object'}}}, {'order_id': 'A1'}, True)])
     def test_arguments_the_schema_says_nothing_of(self, schema, arguments, ok):

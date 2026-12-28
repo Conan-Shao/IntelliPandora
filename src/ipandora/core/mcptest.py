@@ -740,7 +740,7 @@ def offers(listing: Any, *names: str) -> List[Check]:
 
 
 _OPEN = ('additionalProperties', 'patternProperties', 'unevaluatedProperties', '$ref', '$dynamicRef', 'allOf', 'anyOf',
-         'oneOf', 'if', 'dependentSchemas')
+         'oneOf', 'if', 'dependentSchemas', 'propertyNames')
 
 
 def _undescribed(schema: Dict[str, Any], arguments: Dict[str, Any]) -> List[str]:
@@ -751,7 +751,8 @@ def _undescribed(schema: Dict[str, Any], arguments: Dict[str, Any]) -> List[str]
     """
     if any(_k in schema for _k in _OPEN) or not isinstance(arguments, dict):
         return []
-    return sorted(str(_a) for _a in arguments if _a not in (schema.get('properties') or {}))
+    _named = set(schema.get('properties') or ()) | set(schema.get('required') or ())
+    return sorted(str(_a) for _a in arguments if _a not in _named)
 
 
 def accepts(listing: Any, tool: str, arguments: Dict[str, Any], name: str = None) -> Check:

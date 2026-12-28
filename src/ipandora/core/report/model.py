@@ -482,7 +482,7 @@ class ReportData:
                                 'cases': _by[_key]})
         _weak = self.weakened_by_case
         _untrusted = [_c for _c in self.cases
-                      if _c.status == Status.UNVERIFIED
+                      if _c.status in (Status.UNVERIFIED, Status.GAP)
                       or (_c.status == Status.PASS and (_c.flaky or _c.nodeid in _weak or _c.unasserted_failed))]
         if _untrusted:
             _groups.append({'key': 'untrusted', 'label': '通过但不可信',

@@ -182,3 +182,8 @@ def test_nothing_compared_and_nothing_decided_fail_the_gate(tmp_path, monkeypatc
     assert conclude(_good) == 0
     assert conclude(run(_d, _down)) == 1
     assert '门禁不通过  没有一次试验得出结论' in capsys.readouterr().out
+    # nor does it become the baseline: everything after would have nothing in common with it (CR94)
+    _path = tmp_path / 'b.json'
+    assert conclude(run(_d, _down), update_baseline=True, baseline=str(_path), no_baseline=False) == 1
+    assert not _path.exists() and '评测基线没有更新' in capsys.readouterr().out
+    assert conclude(_good, update_baseline=True, baseline=str(_path), no_baseline=False) == 0 and _path.exists()

@@ -186,6 +186,13 @@ _APPLIES = (
 """Each keyword of JSON Schema that is about one type, and says nothing of a value of another."""
 
 
+_ASK_NOTHING = ('properties', 'patternProperties', 'additionalProperties', 'unevaluatedProperties', 'required',
+                'propertyNames', 'dependencies', 'dependentRequired', 'dependentSchemas', 'items', 'prefixItems',
+                'additionalItems', 'unevaluatedItems')
+"""Keywords that ask for nothing when empty, or `true`: `properties: {}`, `required: []`, `items: true`.
+Not `contains: {}`, which asks for one item, nor `if: {}`, whose `then` always applies."""
+
+
 def constrains_nothing(schema: Any, value: Any) -> str:
     """
     Why `schema` would accept `value` whatever it was, or '' when it does judge it.
@@ -201,8 +208,7 @@ def constrains_nothing(schema: Any, value: Any) -> str:
     if not isinstance(schema, dict):
         return ''
     _known = set(jsonschema.validators.validator_for(schema).VALIDATORS)
-    # `properties: {}` and `required: []` ask for nothing
-    _keywords = [_k for _k, _v in schema.items() if _k in _known and (_v not in ({}, []) or _k in ('enum', 'const'))]
+    _keywords = [_k for _k, _v in schema.items() if _k in _known and not (_k in _ASK_NOTHING and _v in ({}, [], True))]
     if not _keywords:
         return 'the schema has no keyword that asks for anything{}: it accepts any body'.format(
             ' (its keys: {})'.format(', '.join(sorted(map(str, schema))[:5])) if schema else '')
