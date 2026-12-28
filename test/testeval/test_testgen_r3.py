@@ -88,7 +88,8 @@ class TestTheVerdict:
 
     @pytest.mark.parametrize('mutation, ok', [({'score': 0.5, 'killed': 1, 'tested': 2, 'min_score': 0.5}, True),
                                               ({'score': 0.4, 'killed': 2, 'tested': 5, 'min_score': 0.5}, False),
-                                              ({'score': 0.0, 'killed': 0, 'tested': 3}, True)])
+                                              ({'score': 0.0, 'killed': 0, 'tested': 3}, False),     # whatever they do, it passes
+                                              ({'score': 0.1, 'killed': 1, 'tested': 10}, True)])
     def test_the_mutation_check(self, mutation, ok):
         _c = Result(**dict(GOOD, mutation=mutation)).checks()[-1]
         assert fields(_c) == (ok, '杀死修复处的变异', '{killed}/{tested} 个变异被杀死'.format(**mutation), 'testgen',

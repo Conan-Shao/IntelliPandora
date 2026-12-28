@@ -489,8 +489,12 @@ def test_every_suite_names_modules_and_tests_that_exist():
                                          fh.read(), re.MULTILINE), _t
                     continue
                 # a directory is all the tests in it (--suite assertion: test/testassertion); a file left out exists too
-                _path = os.path.join(mutation.REPO, _t[len('--ignore='):] if _t.startswith('--ignore=') else _t)
+                _file, _, _name = (_t[len('--ignore='):] if _t.startswith('--ignore=') else _t).partition('::')
+                _path = os.path.join(mutation.REPO, _file)
                 assert os.path.isfile(_path) or os.path.isdir(_path), _t
+                if _name:                      # one class of a file, or one test
+                    with open(_path, encoding='utf-8') as fh:
+                        assert re.search(r'^(class|def) {}\b'.format(re.escape(_name)), fh.read(), re.MULTILINE), _t
 
 
 def test_modules_of_a_suite_have_work_directories_of_their_own():

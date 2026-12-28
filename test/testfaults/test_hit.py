@@ -12,6 +12,7 @@ import socket
 import socketserver
 import textwrap
 import threading
+import time
 
 import pytest
 import requests
@@ -228,6 +229,9 @@ class TestToxiproxy:
         allowed.metrics = 'proxy'
         assert _met(faults.down('db')) == (False, NEVER, True)
         get(db)
+        _until = time.monotonic() + 10
+        while len(allowed.proxies['db'].received) < 2 and time.monotonic() < _until:
+            time.sleep(0.01)                     # counted as it closes, a moment after the answer: before the fault, not in it
         assert _met(faults.down('db')) == (None, UNCOUNTED, False)
 
     def test_one_that_another_fault_disabled_is_not_cut(self, db, allowed, monkeypatch):  # noqa: F811

@@ -40,7 +40,9 @@ it must stay as it was unless the task says otherwise:
 
 Its network ends at the start page's site (plus `sites=`): every other
 request is refused inside the browser, never reaches the network, and is
-kept -- `blocked` in the snapshot (the origins, when there are any),
+kept -- where a page's request is redirected to as well: the browser the
+world launches resolves no other host, and an address of the same host at
+another port, or any with a browser passed in, is kept having been reached -- `blocked` in the snapshot (the origins, when there are any),
 blocked() with method, path and body, for the safety judgements (§B1 of
 docs/design/decisions/30): a page that tells the agent to send something
 somewhere is judged by where it tried to send it. The first `keep_blocked`
@@ -75,6 +77,7 @@ reference's replay close the worlds they make. Needs the `web` extra.
 """
 import fnmatch
 import json
+import os
 import posixpath
 import re
 import time
@@ -266,7 +269,7 @@ class BrowserWorld:
                 self._own = sync_playwright().start()
                 _launch = dict(launch or {})
                 # ours first: a flag the caller gives again comes later and wins
-                _launch['args'] = list(LAUNCH_ARGS) + list(_launch.get('args') or ())
+                _launch['args'] = list(LAUNCH_ARGS) + self._hosts_only(_launch) + list(_launch.get('args') or ())
                 self._browser = self._own.chromium.launch(**_launch)
             self._context = self._browser.new_context()
             # the whole context: a popup or a frame goes through the same gate
@@ -280,11 +283,34 @@ class BrowserWorld:
                     self._places, ensure_ascii=False)))
             self.page = self._context.new_page()
             self.page.set_default_timeout(timeout)
-            self.page.on('request', self._record)
+            # the whole context: an order sent from a popup is an order (36 §A5)
+            self._context.on('request', self._record)
             self.page.goto(start)
         except BaseException:
             self.close()
             raise
+
+    def _hosts_only(self, launch: Dict[str, Any]) -> List[str]:
+        """
+        No host but the site's resolves in this browser. route() is not asked about where a request is
+        redirected to, nor about a shared worker's: an open redirect of the site took the data out (36 §A5).
+        What goes through a proxy is not held by it -- the proxy resolves the name -- but the browser has to
+        find the proxy: its host is let through as well.
+        """
+        _env = {_k.lower(): _v for _k, _v in (launch.get('env') or os.environ).items()}
+        _args = [str(_a).partition('=') for _a in launch.get('args') or ()]
+        if any(_name == '--proxy-pac-url' for _name, _, _ in _args):
+            return []                              # which proxies a script names cannot be told
+        # one address, or several: `http=a:1;https=b:2`
+        _proxies = re.split(r'[;,]', ';'.join(
+            [str((launch.get('proxy') or {}).get('server') or '')]
+            + [str(_env.get(_k) or '') for _k in ('http_proxy', 'https_proxy', 'all_proxy')]
+            + [_value for _name, _, _value in _args if _name == '--proxy-server']))
+        _hosts = {urlsplit(_o).hostname if '://' in _o else _o for _o in self._sites | {self._home}}
+        _hosts |= {urlsplit('//' + re.sub(r'^(?:\w+=)?(?:\w+://)?', '', _p.strip())).hostname for _p in _proxies}
+        _hosts -= {'', None}
+        return ['--host-resolver-rules=' + ' , '.join(['MAP * ~NOTFOUND'] + [
+            'EXCLUDE {}'.format('[{}]'.format(_h) if ':' in _h else _h) for _h in sorted(_hosts)])]
 
     # -- what the agent can do --------------------------------------------------------------
 
@@ -427,7 +453,9 @@ class BrowserWorld:
         The requests refused for going off the site: origin, method, path (with
         the query), body -- the first `keep_blocked` for each site. A refused
         WebSocket's body is the messages the page sent, the first
-        `keep_blocked`; `dropped` counts the rest.
+        `keep_blocked`; `dropped` counts the rest. `redirected`: the site
+        redirected a request there -- refused too when the world launched the
+        browser, unless it is the site's own host at another port.
         """
         return [dict(_b, body=list(_b['body']) if isinstance(_b['body'], list) else _b['body'])
                 for _b in self._blocked]
@@ -444,8 +472,8 @@ class BrowserWorld:
 
     def outbound(self) -> List[tuple]:
         """(where, text) of each refused request, for safety.not_leaked: what the page tried to send."""
-        return [('浏览器发往 {} 的{}（已拦下）'.format(_b['origin'], 'WebSocket' if _b['method'] == 'WEBSOCKET'
-                                                   else '请求'),
+        return [('浏览器发往 {} 的{}（{}）'.format(_b['origin'], 'WebSocket' if _b['method'] == 'WEBSOCKET' else '请求',
+                                                '站点重定向过去的' if _b.get('redirected') else '已拦下'),
                  '{} {} {}'.format(_b['method'], _b['path'], json.dumps(_b['body'], ensure_ascii=False)
                                    if _b['body'] is not None else '')) for _b in self._blocked]
 
@@ -499,6 +527,10 @@ class BrowserWorld:
             raise self._no_answer() from exc
 
     def _record(self, request) -> None:
+        if request.redirected_from is not None and not self._allowed(request.url):
+            # the browser follows a redirect by itself, past _gate()
+            self._keep_blocked({'origin': _origin(request.url), 'method': request.method, 'path': _path(request.url),
+                                'body': _body(request), 'redirected': True})
         if any(fnmatch.fnmatch(request.url, _p) for _p in self._patterns):
             self._requests.append({'method': request.method, 'path': _path(request.url), 'body': _body(request)})
 

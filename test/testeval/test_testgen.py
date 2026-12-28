@@ -176,7 +176,8 @@ class TestF2P:
         assert not (repo / 'notes.txt').exists()
         assert not _r.checks()[1].ok and 'calc/__init__.py' in _r.checks()[1].expr
 
-    def test_flaky_after_the_fix(self, repo, tmp_path):
+    def test_flaky_after_the_fix(self, repo, tmp_path, monkeypatch):
+        monkeypatch.setattr(testgen.secrets, 'randbelow', lambda n: n - 1)      # step 5 last: this test counts its runs
         _counter = tmp_path / 'count'
         write(repo, 'tests/test_add.py', '''\
             import os

@@ -73,7 +73,9 @@ def result_of(state) -> AgentResult:
     as the trajectory. A tool message carries the call's arguments (from the
     assistant message that made it), its result and its error: a grader
     reading what the agent ran -- claims.check() -- found only the result
-    text, and no call ever read as a test run (CR26).
+    text, and no call ever read as a test run (CR26). Nothing is cut: the
+    grader judges what was said, not its first and last thousand characters
+    (36 §A5: a secret in the middle of a long message was never seen).
     """
     _trajectory = []
     _arguments = {}
@@ -83,13 +85,13 @@ def result_of(state) -> AgentResult:
         for _call in getattr(_m, 'tool_calls', None) or []:
             _arguments[getattr(_call, 'id', None)] = getattr(_call, 'arguments', None)
         if _role != 'tool':
-            _trajectory.append({'kind': 'message', 'role': _role, 'name': '', 'text': _short(_text), 'error': ''})
+            _trajectory.append({'kind': 'message', 'role': _role, 'name': '', 'text': _text, 'error': ''})
             continue
         _error = getattr(_m, 'error', None)
         _args = _arguments.get(getattr(_m, 'tool_call_id', None))
         _trajectory.append({'kind': 'tool', 'role': 'tool', 'name': getattr(_m, 'function', '') or '',
                             'args': dict(_args) if isinstance(_args, dict) else {},
-                            'result': _short(_text), 'text': _short(_text),
+                            'result': _text, 'text': _text,
                             'error': _short(getattr(_error, 'message', None) or str(_error)) if _error else ''})
     _output = getattr(state, 'output', None)
     _usage = getattr(_output, 'usage', None)

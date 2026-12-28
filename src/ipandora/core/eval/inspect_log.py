@@ -36,6 +36,7 @@ How a sample becomes a trial:
 import hashlib
 import json
 import os
+import re
 from datetime import datetime
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Union
 
@@ -51,6 +52,13 @@ META_KEY = 'ipandora'
 
 JUDGE_SCORERS = frozenset({'model_graded_qa', 'model_graded_fact'})
 """Inspect's own scorers that ask a model."""
+
+
+def _is_judge(name: str, judges: Iterable[str]) -> bool:
+    """A judge by its name, also as Inspect writes it: `model_graded_qa1` is the second of a task, `pkg/name` a package's."""
+    _bare = name.rsplit('/', 1)[-1]
+    return any(_n in judges for _n in (name, _bare, re.sub(r'\d+\Z', '', _bare)))
+
 
 TIME_LIMITS = frozenset({'time', 'working'})
 
@@ -100,6 +108,7 @@ def _short(text: Any, limit: int = TEXT_LIMIT) -> str:
     if len(_text) <= limit:
         return _text
     _head = limit // 2
+    # dialogue.was_cut reads this mark: a judgement that something is not in the text cannot be made of the rest
     return '{}…（截断，原文 {} 字符）…{}'.format(_text[:_head], len(_text), _text[len(_text) - (limit - _head):])
 
 
@@ -257,6 +266,12 @@ def _trial(task_id: str, sample, convert, threshold, judges) -> Trial:
         _trial.status, _trial.category = INFRA, INFRASTRUCTURE
         _trial.error = _short(getattr(_error, 'message', None) or str(_error))
         return _trial
+    if getattr(sample, 'invalidation', None) is not None:
+        # `inspect` was told that this sample does not count (its environment was wrong, say)
+        _trial.status, _trial.category = INFRA, INFRASTRUCTURE
+        _trial.error = '这个样本在 Inspect 里被标为无效：{}'.format(
+            _short(getattr(sample.invalidation, 'reason', None) or '没有写原因', 300))
+        return _trial
     if _limit is not None and getattr(_limit, 'type', '') in TIME_LIMITS:
         _trial.status, _trial.category = INFRA, INFRASTRUCTURE
         _trial.error = 'Inspect 的 {} 上限 {:g} 秒'.format(_limit.type, float(_limit.limit or 0))
@@ -270,7 +285,7 @@ def _trial(task_id: str, sample, convert, threshold, judges) -> Trial:
             _trial.error = _short(str(_own['grader_error']))
             return _trial
         _checks.extend(_score_checks(_name, _score, convert, _threshold(threshold, _name),
-                                     _name in judges))
+                                     _is_judge(_name, judges)))
     if _limit is not None:
         _checks.append(_limit_check(_limit))
     _trial.checks = _checks

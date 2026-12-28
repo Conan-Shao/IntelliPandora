@@ -30,9 +30,11 @@ block of JSON (what a tool with no output schema returns for a dict) -- and
 a tool that
 reported an error (`isError`), or a call the server refused as a protocol
 error (a tool it does not have, arguments that do not fit), is the tool's
-answer, {'ok': False, 'error': ...}: the agent's mistake, never raised. A
-server that does not answer in time, or goes away in the middle of a call,
-is raised as mcptest raises it: the world broke, not the agent.
+answer, {'ok': False, 'error': ...}: the agent's mistake, never raised. So is a
+call that is not answered in time by a server that answers when asked again:
+the agent asked for something that does not end. A server that answers
+nothing any more, or goes away in the middle of a call, is raised as mcptest
+raises it: the world broke, not the agent.
 
 Needs the `mcp` extra.
 """
@@ -111,8 +113,15 @@ class McpWorld:
         """
         try:
             return _answer(self.session.call_tool(name, args))
-        except (mcptest.McpTimeoutError, mcptest.McpServerGoneError):
+        except mcptest.McpServerGoneError:
             raise                                      # the world broke, not the agent
+        except mcptest.McpTimeoutError as exc:
+            # which of the two: an agent about to fail could ask for what never ends, and be no failure (36 §A5)
+            try:
+                self.session.list_tools()
+            except mcptest.MCPError:
+                raise exc from None
+            return {'ok': False, 'error': 'the tool did not answer in time ({})'.format(getattr(exc, 'message', '') or exc)}
         except mcptest.MCPError as exc:
             # the server refused the call -- a tool it does not have, arguments that do not fit:
             # its answer to the agent

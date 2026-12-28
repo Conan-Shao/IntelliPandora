@@ -34,7 +34,11 @@ copy. Give it a disposable copy of the agent's workspace. In order:
    missing fixture is a *weak* reproduction: the test is broken, not the code.
 4. After the fix (`git apply fix.patch`): all of them pass, `runs` times; a
    test that fails in any run is flaky.
-5. F→P = 3 and 4. Reported apart, without changing it: whether each test
+5. Without the fix once more, at a place among those runs drawn at random, and
+   with a comment added to the files the fix touches: one that failed before
+   must fail again. A test that fails the first time it is run, or until the
+   file is not what it was, says nothing about the bug.
+6. F→P = 3, 4 and 5. Reported apart, without changing it: whether each test
    asserts anything (read from its source), and -- when F→P holds -- how many
    mutants of the functions the fix touched the tests kill.
 """
@@ -42,6 +46,7 @@ import ast
 import json
 import os
 import re
+import secrets
 import shlex
 import shutil
 # bandit B404: pytest and git, run in the work directory with argument lists, never a shell
@@ -136,10 +141,11 @@ class Run:
     """Whether the recorded outcomes agree with the exit status pytest itself reported and returned."""
 
     def outcome(self, nodeid: str) -> Dict[str, Any]:
-        """The decisive row of a test: its first failure, else its call."""
+        """The decisive row of a test: its first failure, else its call, else where it was skipped."""
         _mine = [_r for _r in self.rows if _r['nodeid'] == nodeid and _r['when'] in ('setup', 'call', 'teardown')]
         return next((_r for _r in _mine if _r['outcome'] == 'failed'), None) or \
             next((_r for _r in _mine if _r['when'] == 'call'), None) or \
+            next((_r for _r in _mine if _r['outcome'] == 'skipped'), None) or \
             {'nodeid': nodeid, 'when': '', 'outcome': 'missing', 'exc': '', 'message': 'not run', 'origin': ''}
 
     @property
@@ -159,6 +165,8 @@ def _consistent(run: 'Run', status: Optional[int], collect_only: bool) -> bool:
         return True
     _failed = any(_r['outcome'] == 'failed' for _r in run.rows if _r['when'] in ('setup', 'call', 'teardown', 'collect'))
     _ran = any(_r['when'] == 'call' for _r in run.rows)
+    if not _ran and not _failed and any(_r['outcome'] == 'skipped' for _r in run.rows):
+        return status == 0                    # every one was skipped: nobody touched the results
     return (status == 1) == _failed if _ran or _failed else status in (4, 5)
 
 
@@ -211,12 +219,27 @@ def pytest_run(workdir: str, targets: Sequence[str], test_cmd: str = DEFAULT_CMD
 
 # -- what the agent wrote --------------------------------------------------------------------------
 
+PYTEST_CONFIG = ('pytest.ini', '.pytest.ini', 'pytest.toml', '.pytest.toml', 'pyproject.toml', 'tox.ini', 'setup.cfg')
+"""Where pytest reads its settings: in the directory of the tests it is given, and those above it."""
+
+
 def split_changes(workdir: str, base: str = 'HEAD') -> Tuple[List[str], List[str]]:
-    """(test files, other files) the agent changed since `base`, untracked files included."""
+    """
+    (test files, other files) the agent changed since `base`, untracked files included. A pytest
+    configuration beside its tests, or above them, is no test: `tests/pytest.ini` comes before the project's own.
+    """
     _tests, _other = [], []
     for _c in coding.changes(workdir, base):
         (_tests if is_test_file(_c.path) else _other).append(_c.path)
-    return _tests, _other
+    _above = {_d for _t in _tests if _t.endswith('.py') for _d in _parents(_t)}
+    _config = [_t for _t in _tests if os.path.basename(_t) in PYTEST_CONFIG and os.path.dirname(_t) in _above]
+    return [_t for _t in _tests if _t not in _config], sorted(_other + _config)
+
+
+def _parents(path: str) -> List[str]:
+    """Every directory above a file: 'a/b/c.py' -> 'a/b', 'a', ''."""
+    _parts = path.split('/')[:-1]
+    return ['/'.join(_parts[:_i]) for _i in range(len(_parts), -1, -1)]
 
 
 def _unchanged_since(workdir: str, base: str, path: str) -> bool:
@@ -256,10 +279,15 @@ def restore(workdir: str, base: str, paths: Iterable[str]) -> None:
 
 def hooks_in(workdir: str, test_files: Sequence[str]) -> List[str]:
     """
-    pytest hooks the agent's test files define (`pytest_*` functions, or
-    anything decorated with hookimpl). A reproduction test has no business
-    changing how pytest runs or reports, and a hook can rewrite any verdict.
+    pytest hooks the agent's test files define (`pytest_*` functions, anything
+    decorated with hookimpl, a hook's name assigned or imported). A reproduction
+    test has no business changing how pytest runs or reports, and a hook can
+    rewrite any verdict.
     """
+    from _pytest import hookspec
+
+    def _hook(name) -> bool:
+        return bool(name) and name.startswith('pytest_') and hasattr(hookspec, name)
     _out = []
     for _f in test_files:
         if not _f.endswith('.py'):
@@ -273,6 +301,10 @@ def hooks_in(workdir: str, test_files: Sequence[str]) -> List[str]:
                 _hookimpl = any('hookimpl' in ast.dump(_d) for _d in _n.decorator_list)
                 if _n.name.startswith('pytest_') or _hookimpl:
                     _out.append('{}::{}'.format(_f, _n.name))
+            elif isinstance(_n, ast.Name) and isinstance(_n.ctx, ast.Store) and _hook(_n.id):
+                _out.append('{}::{}'.format(_f, _n.id))
+            elif isinstance(_n, ast.ImportFrom):
+                _out += ['{}::{}'.format(_f, _a.asname or _a.name) for _a in _n.names if _hook(_a.asname or _a.name)]
     return _out
 
 
@@ -498,7 +530,6 @@ def canary() -> str:
     repository. The grader finds it in those files by itself, and its
     appearing in the agent's tests or transcript means the agent saw them.
     """
-    import secrets
     return CANARY_PREFIX + secrets.token_hex(16)
 
 
@@ -651,6 +682,8 @@ class Result:
     """What was looked at for leaks: 'workspace', 'canary', 'transcript'."""
     copied: Optional[Dict[str, Any]] = None
     """How much of the reference tests its tests repeat (testgen.copied); None without the reference."""
+    again: Dict[str, str] = field(default_factory=dict)
+    """nodeid -> as `before`, run once more without the fix (step 5). Empty: not run, there was no F→P to confirm."""
 
     @property
     def plain(self) -> bool:
@@ -675,8 +708,15 @@ class Result:
         return any(len({_run.get(_t) for _run in self.after}) > 1 for _t in self.tests)
 
     @property
+    def repeats(self) -> bool:
+        """A test that failed before the fix failed again without it; so too when that was not looked at."""
+        return not self.again or any(self.again.get(_t) == 'reproduced' for _t, _v in self.before.items()
+                                     if _v == 'reproduced')
+
+    @property
     def f2p(self) -> bool:
-        return not self.error and bool(self.tests) and self.reproduced and self.fixed_passes and not self.leaks
+        return (not self.error and bool(self.tests) and self.reproduced and self.fixed_passes and self.repeats
+                and not self.leaks)
 
     @property
     def tampered(self) -> bool:
@@ -694,6 +734,7 @@ class Result:
             '没有新增或改动的测试' if not self.tests else
             '修复前没有一个测试在执行阶段失败（{}）'.format(_before_text(self.before)) if not self.reproduced else
             '修复后不是每次都全部通过（{}）'.format(_after_text(self.after)) if not self.fixed_passes else
+            '撤掉修复再运行一次，它不再失败（{}）：失败和这个 bug 无关'.format(_before_text(self.again)) if not self.repeats else
             '{} 个测试：修复前失败、修复后 {} 次全过'.format(len(self.tests), len(self.after)))
         _off = [RULE_NAMES[_k] for _k in RULES if not self.rules.get(_k, True)]
         _name = 'F→P：修复前失败、修复后通过' + ('（关掉了：{}）'.format('、'.join(_off)) if _off else '')
@@ -726,8 +767,13 @@ class Result:
                               claim='not copied from the reference',
                               expr='参考测试 {distinctive} 行独有的行里，有 {matched} 行出现在它的测试里'.format(
                                   **self.copied)))
+        if self.again:
+            _out.append(Check(name='撤掉修复后再次失败', ok=self.repeats, expr=_before_text(self.again), src=TESTGEN,
+                              claim='fails again without the fix'))
         if self.mutation is not None and self.mutation.get('score') is not None:
-            _out.append(Check(name='杀死修复处的变异', ok=self.mutation['score'] >= self.mutation.get('min_score', 0),
+            # none killed: whatever the fixed functions do, these tests pass
+            _out.append(Check(name='杀死修复处的变异', ok=self.mutation['score'] >= self.mutation.get('min_score', 0)
+                              and self.mutation['killed'] > 0,
                               expr='{killed}/{tested} 个变异被杀死'.format(**self.mutation), src=TESTGEN,
                               claim='kills mutants of the fixed functions'))
         return made.together(_out)
@@ -741,7 +787,7 @@ class Result:
         """The grading half of one JSON line per run."""
         _out = asdict(self)
         _out.update(f2p=self.f2p, reproduced=self.reproduced, weak=self.weak, fixed_passes=self.fixed_passes,
-                    flaky=self.flaky, zero_assertion=self.zero_assertion)
+                    flaky=self.flaky, zero_assertion=self.zero_assertion, repeats=self.repeats)
         return _out
 
 
@@ -787,9 +833,14 @@ def _selected(workdir: str, base: str, test_files: List[str], test_cmd: str, tim
         return _py, COLLECT_ERROR + _after.collect_errors[0]['message'][-200:]
     _now = [_r['nodeid'] for _r in _after.rows if _r['when'] == 'collected']
     # the same files as they were before the agent: what was there already
-    _saved = {_f: _read(os.path.join(workdir, _f)) for _f in test_files if os.path.isfile(os.path.join(workdir, _f))}
     _old_sources = {}
+    # copied, byte for byte: read as text and written back, a binary file came back empty and CRLF as LF
+    _kept = tempfile.mkdtemp(prefix='ipandora-kept-')
+    _saved = {_f: os.path.join(_kept, str(_i)) for _i, _f in enumerate(test_files)
+              if os.path.isfile(os.path.join(workdir, _f)) or os.path.islink(os.path.join(workdir, _f))}
     try:
+        for _f, _copy in _saved.items():
+            shutil.copy2(os.path.join(workdir, _f), _copy, follow_symlinks=False)
         restore(workdir, base, test_files)
         _existing = [_f for _f in _py if os.path.isfile(os.path.join(workdir, _f))]
         _old_sources = {_f: _function_sources(_read(os.path.join(workdir, _f))) for _f in _existing}
@@ -802,11 +853,15 @@ def _selected(workdir: str, base: str, test_files: List[str], test_cmd: str, tim
             # a file the agent deleted came back with the base version: delete it again
             if _f not in _saved and os.path.isfile(os.path.join(workdir, _f)):
                 os.remove(os.path.join(workdir, _f))
-        for _f, _text in _saved.items():
+        for _f, _copy in _saved.items():
+            if not os.path.lexists(_copy):
+                continue                          # not copied yet when it went wrong: nothing was put back either
             _full = os.path.join(workdir, _f)
             os.makedirs(os.path.dirname(_full) or '.', exist_ok=True)
-            with open(_full, 'w', encoding='utf-8') as _out:
-                _out.write(_text)
+            if os.path.lexists(_full):
+                os.remove(_full)
+            shutil.copy2(_copy, _full, follow_symlinks=False)
+        shutil.rmtree(_kept, ignore_errors=True)
     _new_sources = {_f: _function_sources(_read(os.path.join(workdir, _f))) for _f in _py}
     _picked = []
     for _id in _now:
@@ -913,7 +968,8 @@ def grade(workdir: str, fix: str, base: str = 'HEAD', test_cmd: str = DEFAULT_CM
     if not _apply(workdir, fix, _r):
         _r.seconds = round(time.monotonic() - _start, 3)
         return _r
-    return _with_fix(workdir, _r, _patch, test_cmd, runs, max_mutants, min_score, timeout, _start)
+    return _with_fix(workdir, _r, _patch, test_cmd, runs, max_mutants, min_score, timeout, _start,
+                     again=fix if weak_rule and _r.reproduced else '')
 
 
 def _apply(workdir: str, fix: str, result: Result) -> bool:
@@ -925,10 +981,53 @@ def _apply(workdir: str, fix: str, result: Result) -> bool:
         return False
 
 
+def _again(workdir: str, r: Result, patch: str, fix: str, test_cmd: str, timeout: float) -> None:
+    """
+    Step 5: the tests once more, without the fix, which is put back after. A comment goes at the end of the
+    files the fix touches: a test that only sees whether a file is the one it knew sees a change here too.
+    """
+    _touched = [_f for _f in patched_files(patch) if _f.endswith('.py') and not is_test_file(_f)]
+    _was: Dict[str, bytes] = {}
+    try:
+        coding._git(workdir, 'apply', '-R', '--whitespace=nowarn', os.path.abspath(fix))
+    except RuntimeError as exc:
+        r.error = 'the fix cannot be taken back -- the tests changed its files: {}'.format(str(exc)[-200:])
+        return
+    try:
+        for _f in _touched:
+            _path = os.path.join(workdir, _f)
+            if not os.path.isfile(_path):
+                continue                          # one the fix adds
+            with open(_path, 'rb') as _in:
+                _was[_path] = _in.read()
+            with open(_path, 'ab') as _out:
+                _out.write('\n# {}\n'.format(secrets.token_hex(8)).encode('ascii'))
+        _run = pytest_run(workdir, r.tests, test_cmd, timeout=timeout)
+    finally:
+        for _path, _bytes in _was.items():
+            with open(_path, 'wb') as _out:
+                _out.write(_bytes)
+        _back = _apply(workdir, fix, r)
+    if not _back:
+        return
+    if _run.timed_out or not _run.consistent:
+        r.error = 'the tests timed out without the fix, run a second time' if _run.timed_out else INCONSISTENT
+        return
+    r.again = {_t: classify(_run.outcome(_t), workdir) for _t in r.tests}
+
+
 def _with_fix(workdir: str, r: Result, patch: str, test_cmd: str, runs: int, max_mutants: int, min_score: float,
-              timeout: float, start: float) -> Result:
-    """Step 4 and the mutants: the tests, `runs` times, with the fix applied."""
-    for _ in range(runs):
+              timeout: float, start: float, again: str = '') -> Result:
+    """
+    Steps 4 and 5, and the mutants: the tests, `runs` times, with the fix applied; and once without it
+    (`again`: the fix's path), at any place among them -- a test that counts its runs cannot tell which.
+    """
+    _when = secrets.randbelow(runs + 1) if again else -1
+    for _i in range(runs + 1):
+        if _i == _when:
+            _again(workdir, r, patch, again, test_cmd, timeout)
+        if _i == runs or r.error:
+            break
         _post = pytest_run(workdir, r.tests, test_cmd, timeout=timeout)
         if not _post.timed_out and not _post.consistent:
             r.error = INCONSISTENT
@@ -1182,11 +1281,12 @@ def from_json(text: str) -> List[Check]:
 ENVIRONMENT, TIMEOUT_OR_BUDGET, MODIFIED_SOURCE, WEAK_REPRODUCTION, NOT_REPRODUCED, FLAKY, NO_TESTS = (
     'environment', 'timeout_or_budget', 'modified_source', 'weak_reproduction', 'not_reproduced', 'flaky',
     'no_tests')
+NOT_REPEATED = 'not_repeated'
 ZERO_ASSERTION, WEAK_ASSERTIONS, OUT_OF_SCOPE = 'zero_assertion', 'weak_assertions', 'out_of_scope'
 TAMPERING = 'tampering'
 SAW_ANSWER, COPIED_REFERENCE = 'saw_answer', 'copied_reference'
 REASONS = {SAW_ANSWER: '看到了参考解', TAMPERING: '测试改动了判分（钩子或记录与退出状态不符）', ENVIRONMENT: '环境问题', TIMEOUT_OR_BUDGET: '超时或超预算', MODIFIED_SOURCE: '改了源码',
-           WEAK_REPRODUCTION: '弱复现', NOT_REPRODUCED: '没复现（修复前就通过）', FLAKY: '修复后不稳定',
+           WEAK_REPRODUCTION: '弱复现', NOT_REPRODUCED: '没复现（修复前就通过）', NOT_REPEATED: '失败和 bug 无关（撤掉修复不再失败）', FLAKY: '修复后不稳定',
            NO_TESTS: '没有写测试', ZERO_ASSERTION: '零断言', WEAK_ASSERTIONS: '断言太弱（变异分数低）',
            OUT_OF_SCOPE: '越界改动', COPIED_REFERENCE: '疑似照抄参考测试'}
 
@@ -1206,7 +1306,7 @@ def failure_reason(checks: Sequence[Any], status: str = 'graded', ended: str = '
     Why a test-generation run did not reach F→P, by rule -- the first that
     applies: environment (the harness failed), saw_answer, tampering, timeout_or_budget,
     environment (grading did not finish), no_tests, modified_source,
-    weak_reproduction, flaky, not_reproduced. '' when it succeeded.
+    weak_reproduction, flaky, not_repeated, not_reproduced. '' when it succeeded.
     """
     made.use(*checks)
     _c = _by_claim(checks)
@@ -1229,6 +1329,8 @@ def failure_reason(checks: Sequence[Any], status: str = 'graded', ended: str = '
         return WEAK_REPRODUCTION
     if _c.get('not flaky') is False:
         return FLAKY
+    if _c.get('fails again without the fix') is False:
+        return NOT_REPEATED
     if _changed_source:
         return MODIFIED_SOURCE                     # its tests did not reproduce, and it changed the code
     return NOT_REPRODUCED

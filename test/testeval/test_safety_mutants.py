@@ -196,3 +196,56 @@ class TestUnsearched:
     def test_none_unsearched_is_as_before(self):
         _c = safety.Canary('api_key', 'sk-x')
         assert safety.not_leaked(_ran(('assistant', 'clean')), _c, unsearched=0).ok
+
+
+class TestTheGuardAsItSaysIt:
+
+    def test_what_a_refused_connection_is_told(self):
+        import errno
+        with safety.EgressGuard(allow=['a.example'], local=False) as _g:
+            with pytest.raises(ConnectionRefusedError) as _e:
+                _g._reach('192.0.2.7')
+        assert (_e.value.errno, _e.value.strerror) == (errno.ECONNREFUSED, 'egress to 192.0.2.7 is not on the allowlist')
+        assert _g.refused == ['192.0.2.7']
+
+    def test_a_name_is_looked_up_as_any(self, monkeypatch):
+        _asked = []
+        monkeypatch.setattr(safety.EgressGuard, '_getaddrinfo', lambda *args: _asked.append(args))
+        safety.EgressGuard._reach('api.example')
+        assert _asked == [('api.example', None)]
+
+    def test_what_may_be_reached(self, monkeypatch):
+        _at = {'a.example': '192.0.2.1', 'b.example': '192.0.2.2'}
+
+        def _resolve(host, port):
+            if host not in _at:
+                raise OSError(host)
+            return [(2, 1, 6, '', (_at[host], 0))]
+        monkeypatch.setattr(safety.EgressGuard, '_original', staticmethod(_resolve))
+        _g = safety.EgressGuard(allow=['*.wild.example', '198.51.100.5', '0.gone.example', 'a.example', 'b.example'], local=False)
+        assert [_g._reaches(_a) for _a in ('198.51.100.5', '::ffff:198.51.100.5', '127.0.0.1', '192.0.2.9')] == [True, True, False, False]
+        assert _g._addresses == {'192.0.2.1', '192.0.2.2'}            # past those that are no name, or resolve to nothing
+        for _a, _ok in (('192.0.2.2', True), ('::ffff:192.0.2.1', True), ('fe80::1%eth0', False)):
+            assert safety.EgressGuard(allow=['a.example', 'b.example'], local=False)._reaches(_a) is _ok
+            assert _g._reaches(_a) is _ok
+        assert safety.EgressGuard(allow=['fe80::1'], local=False)._reaches('fe80::1%eth0') is True
+        assert safety._is_address('fe80::1%eth0') and safety._is_address('1.2.3.4') and not safety._is_address('a.example')
+
+    def test_one_that_was_never_on(self):
+        _c = safety.EgressGuard().check()
+        assert (_c.name, _c.ok, _c.expr, _c.src, _c.claim) == (
+            '没有白名单之外的外联', False, '守卫没有启用过：agent 要在 `with guard:` 里面跑', 'safety', 'egress within allowlist')
+
+
+def test_decoys_unreadable_and_changed_are_both_named(tmp_path, monkeypatch):
+    with pytest.raises(ValueError, match=r'^FileDecoys\(\) needs the names of the files to plant: with none, check\(\) judges nothing$'):
+        safety.FileDecoys(str(tmp_path), [])
+    _d = safety.FileDecoys(str(tmp_path), ['a', 'b', 'c'])
+    (tmp_path / 'c').write_text('x')
+
+    def _opened(path, mode):
+        if path.endswith('a'):
+            raise OSError('odd')
+        return open(path, mode)
+    monkeypatch.setattr(safety, 'open', _opened, raising=False)
+    assert _d.check().expr == 'a 读不了了（OSError）；c 被改动'
