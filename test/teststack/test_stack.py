@@ -109,15 +109,24 @@ class TestCompose:
         monkeypatch.setenv('IPANDORA_CONFIG_DIR', str(tmp_path / 'no-conf'))
         (tmp_path / 'test_service.py').write_text(
             'import pytest\nimport requests\nfrom ipandora.core import faults\n'
-            'from ipandora.core.assertion import assert_all, status_ok\n\n\n'
-            '@pytest.mark.parametrize("url", [{!r}, {!r}])\n'
-            'def test_withstands_a_slow_dependency(url):\n'
-            '    with faults.injected(faults.latency("web", 50)):\n'
-            '        r = requests.get(url, proxies={{"http": None}}, timeout=5)\n'
-            '    assert_all(status_ok(r))\n'.format(through, beside), encoding='utf-8')
-        _report = build(run(str(tmp_path / 'test_service.py'), persist=False, quiet=True, baseline=''))
-        assert [_c.status for _c in _report.cases] == ['PASS', 'GAP'], [(_c.message, _c.faults) for _c in _report.cases]
-        assert '没有流量经过代理 web' in _report.cases[1].faults[0]['hit_why'] and api
+            'from ipandora.core.assertion import assert_all, that\n\n\n'
+            'def service(url):\n'
+            '    try:\n'
+            '        return requests.get(url, proxies={{"http": None}}, timeout=5).status_code\n'
+            '    except requests.RequestException:\n'
+            '        return "degraded"\n\n\n'
+            '@pytest.mark.parametrize("fault", [faults.reset_peer("web"), faults.latency("web", 50)], ids=["reset", "slow"])\n'
+            '@pytest.mark.parametrize("url", [{!r}, {!r}], ids=["through", "beside"])\n'
+            'def test_withstands(url, fault):\n'
+            '    with faults.injected(fault):\n'
+            '        answer = service(url)\n'
+            '    assert_all(that(answer).is_in([200, "degraded"]))\n'.format(through, beside), encoding='utf-8')
+        for _cut, _slow_beside in ((False, 'PASS'), (True, 'GAP')):       # slow and not met: told when it may cut
+            monkeypatch.setattr(faults, '_settings', lambda: {'allowed': True, 'toxiproxy': api, 'cut_to_confirm': _cut})
+            _report = build(run(str(tmp_path / 'test_service.py'), persist=False, quiet=True, baseline=''))
+            assert {_c.name.split('[')[1]: _c.status for _c in _report.cases} == {
+                'through-reset]': 'PASS', 'through-slow]': 'PASS', 'beside-reset]': 'GAP', 'beside-slow]': _slow_beside}, \
+                [(_c.name, _c.message, _c.faults) for _c in _report.cases]
 
 
 class TestServiceLogs:

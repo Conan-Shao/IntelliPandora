@@ -310,7 +310,11 @@ class History:
                 _which += [_f for _f in _op['faults'] if _f not in _which]
         if not _faulted:
             return ''
-        return '；其中 {} 个操作发生在注入的故障期间（{}）'.format(len(_faulted), '、'.join(_which))
+        from ipandora.core.evidence import recorder
+        _missed = {_f.get('description') for _f in getattr(recorder.current(), 'faults', None) or () if _f.get('hit') is False}
+        _unmet = [str(_f) for _f in _which if _f in _missed]
+        return '；其中 {} 个操作发生在注入的故障期间（{}）{}'.format(
+            len(_faulted), '、'.join(map(str, _which)), '，但没有打中：{}'.format('、'.join(_unmet)) if _unmet else '')
 
     def _unjudged(self, model: str) -> str:
         """

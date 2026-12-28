@@ -16,7 +16,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 class _Proxy:
     def __init__(self, name, listen, upstream):
         self.name, self.upstream, self.enabled, self.toxics = name, upstream, True, []
-        self.received = {}                       # stream -> bytes, as -proxy-metrics counts them
+        self.received = {}                       # stream -> bytes, as -proxy-metrics counts them: of a connection, as it closes
+        self.open = []                           # the sockets of the connections there are
         _host, _port = listen.rsplit(':', 1)
         self.sock = socket.socket()
         self.sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
@@ -40,13 +41,19 @@ class _Proxy:
         if not self.enabled:
             client.close()
             return
-        _reset = self.toxic('reset_peer')
+        _reset, _timeout = self.toxic('reset_peer'), self.toxic('timeout')
+        if _reset or _timeout:
+            client.settimeout(0.2)
+            try:
+                _n = len(client.recv(65536))
+                self.received = {_s: self.received.get(_s, 0) + _n for _s in ('upstream', 'downstream')}
+            except OSError:
+                pass
         if _reset:
             time.sleep(_reset['attributes'].get('timeout', 0) / 1000.0)
             client.setsockopt(socket.SOL_SOCKET, socket.SO_LINGER, struct.pack('ii', 1, 0))
             client.close()                      # RST
             return
-        _timeout = self.toxic('timeout')
         if _timeout:
             _ms = _timeout['attributes'].get('timeout', 0)
             time.sleep(_ms / 1000.0 if _ms else 30)
@@ -58,12 +65,14 @@ class _Proxy:
         self._pipe(_up, client, 'downstream')
 
     def _pipe(self, src, dst, stream):
+        _n = 0
+        self.open += [src, dst]
         try:
             while True:
                 _data = src.recv(65536)
                 if not _data:
                     break
-                self.received[stream] = self.received.get(stream, 0) + len(_data)
+                _n += len(_data)
                 _lat = next((_t for _t in self.toxics if _t['type'] == 'latency'
                              and _t.get('stream', 'downstream') == stream), None)
                 if _lat:
@@ -72,6 +81,7 @@ class _Proxy:
         except OSError:
             pass
         finally:
+            self.received[stream] = self.received.get(stream, 0) + _n
             for _s in (src, dst):
                 try:
                     _s.close()
@@ -149,6 +159,11 @@ class FakeToxiproxy:
                     _p = _fake.proxies[_m.group(1)]
                     if 'enabled' in _body:
                         _p.enabled = bool(_body['enabled'])
+                        for _s in () if _p.enabled else _p.open:
+                            try:
+                                _s.shutdown(socket.SHUT_RDWR)
+                            except OSError:
+                                pass
                     if 'upstream' in _body:
                         _p.upstream = _body['upstream']
                     return self._reply(200, _p.as_dict())

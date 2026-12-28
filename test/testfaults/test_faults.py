@@ -12,6 +12,7 @@ With TOXIPROXY_URL set, the same API tests also run against a real Toxiproxy.
 """
 import os
 import re
+import socket
 import textwrap
 import threading
 import time
@@ -269,7 +270,6 @@ class TestTriage:
 
 
 def _free_port() -> int:
-    import socket
     with socket.socket() as _s:
         # test-pattern ok: handed to the Toxiproxy the fixture starts: its API and its proxy listen on these
         _s.bind(('127.0.0.1', 0))
@@ -326,16 +326,28 @@ def test_against_a_real_toxiproxy(real_toxiproxy, upstream, monkeypatch, tmp_pat
         if not os.environ.get('IPANDORA_REQUIRE_DOCKER'):
             return                                          # not one started here: it may not count
         # hit and not hit, by the counters of the real one (decision 36 §A4)
-        for _fault in (faults.latency('ipandora-selftest', 1), faults.latency('ipandora-selftest', 1, stream='upstream'),
-                       faults.timeout('ipandora-selftest', 50), faults.reset_peer('ipandora-selftest')):
+        # a slowed connection closes nothing: with none ended, it cannot tell (CR95)
+        for _fault, _none in ((faults.latency('ipandora-selftest', 1), None), (faults.timeout('ipandora-selftest'), False),
+                              (faults.timeout('ipandora-selftest', 50), False), (faults.reset_peer('ipandora-selftest'), False),
+                              (faults.reset_peer('ipandora-selftest', stream='upstream'), False)):
             with faults.injected(_fault) as _missed:
                 pass
             with faults.injected(_fault) as _met:
                 try:
-                    get('http://{}/'.format(_p['listen']))
+                    get('http://{}/'.format(_p['listen']), timeout=0.5)
                 except requests.RequestException:
                     pass
-            assert (_missed[0]['hit'], _met[0]['hit']) == (False, True), (_fault.describe(), _missed, _met)
+            assert (_missed[0]['hit'], _met[0]['hit']) == (_none, True), (_fault.describe(), _missed, _met)
+        # a connection open since before: cut by `down`, held and closed by `timeout`, not seen when slowed
+        for _fault, _hit in ((faults.latency('ipandora-selftest', 1), None), (faults.timeout('ipandora-selftest'), True),
+                             (faults.down('ipandora-selftest'), True)):
+            _host, _port = _p['listen'].rsplit(':', 1)
+            with socket.create_connection((_host, int(_port)), timeout=5) as _s:
+                _s.sendall(b'GET / HTTP/1.1\r\n')                     # half a request: the upstream waits for the rest
+                time.sleep(0.1)
+                with faults.injected(_fault) as _records:
+                    pass
+            assert _records[0]['hit'] is _hit, (_fault.describe(), _records)
     finally:
         faults.Toxiproxy().delete_proxy('ipandora-selftest')
 
