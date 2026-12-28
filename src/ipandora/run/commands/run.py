@@ -75,6 +75,7 @@ class Command(CommandBase):
 
         _report = build(_result, title=options.title)
         _report.gate_weakened = bool(options.fail_on_weakened and not options.update_baseline)
+        _report.gate_unverified = bool(options.fail_on_unverified)
         # The local archive is where earlier runs live; with --no-archive the
         # report dir is not one, so the default archive is searched instead.
         from ipandora.core.report import compare
@@ -126,6 +127,9 @@ class Command(CommandBase):
         if _weakened:
             print('  FAIL  --fail-on-weakened：{} 处判定比基线弱。确认无误后用 --update-baseline 接受'.format(
                 len(_result.weakened)))
+            print('')
+        if _report.unjudged:
+            print('  FAIL  --fail-on-unverified：{}'.format(_report.unjudged))
             print('')
         # One rule for the exit code, the report's "退出码" line and `ipandora
         # merge`: the verdict. Two implementations had already drifted -- an
@@ -249,6 +253,10 @@ class Command(CommandBase):
                 len(_unverified),
                 '、'.join(_c.name for _c in _unverified[:3])
                 + ('…' if len(_unverified) > 3 else '')))
+        _gap_only = getattr(result, 'gap_only', [])
+        if _gap_only:
+            print('  {} 条只有未覆盖的判定，什么都没判：{}'.format(
+                len(_gap_only), '、'.join(_c.name for _c in _gap_only[:3]) + ('…' if len(_gap_only) > 3 else '')))
 
         _left = sorted(((_c, _m) for _c in report.cases for _m in _c.unasserted), key=lambda _p: bool(_p[1].get('ok')))
         if _left:
@@ -362,6 +370,11 @@ class Command(CommandBase):
                  '-- removed, loosened, changed, newly skipped or excluded, or '
                  'a case that passes without judging anything. The gate for '
                  'suites that agents edit')
+        self.parser.add_argument(
+            '--fail-on-unverified', action='store_true',
+            help='exit non-zero when a case passed without judging anything -- no '
+                 'judgement at all, or nothing but gaps -- and when the run '
+                 'reached no conclusion: every case skipped, say. Off by default')
         self.parser.add_argument(
             '-w', '--workers', default=None, metavar='N|auto',
             help='run in parallel with N worker processes (pytest-xdist), or '

@@ -90,6 +90,7 @@ python scripts/check_runners.py                # 每个 CI 作业只在允许的
 python scripts/check_docs.py                   # 文档链接有效，参考文档与代码一致
 python scripts/check_packaging.py              # 必需的数据文件进了 wheel
 python scripts/check_test_patterns.py          # 测试里没有按固定名字杀进程、没有关掉再用的空闲端口
+python scripts/check_judgements.py             # 每个判定函数都有"没有东西可判"的测试
 python scripts/mutation.py core/report/junit.py --tests test/testreport/test_junit.py   # 变异测试
 python scripts/mutation.py --suite eval --min-score 90   # 改了 core/eval 的判分和统计：十个模块，约两小时
 python scripts/mutation.py --suite runner --min-score 90 # 改了判定清单、运行结果、比较、合并、脱敏、失败归因：六个模块，约两个多小时

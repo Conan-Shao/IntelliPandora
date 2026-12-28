@@ -274,7 +274,22 @@ pytest 只告诉你有没有失败。`ipandora run` 还会记下**每条用例�
 
 **共用夹具里的判定，记在夹具名下。** 会话级、模块级的夹具（起环境、建账号）是在第一个用到它的用例里执行的，并行时每个进程各执行一次。它里面的判定不算那条用例的，基线里单独列在 `fixtures` 下；改弱了、全部删掉了，同样会被指出来，写作"夹具 tests::env"。里面有不成立却没有断言的判定，算夹具失败，用到它的用例都报错。函数级的夹具每条用例都执行，判定照常算在用例上。
 
-**零判定。** 用例通过了，却一条判定都没有，状态记为 `UNVERIFIED`（"?"），不计入通过率；命令行、报告、MCP 都会点名，JUnit 里写成 `skipped type="unverified"`。确实不需要断言的用例（比如只验证"不崩"），写一句 `gap('…', '理由')` 说明即可。unittest / doctest 风格的用例不做这个判断，因为它们的 `assertEqual` 不是 assert 语句，框架看不见。
+**零判定。** 用例通过了，却一条判定都没有，状态记为 `UNVERIFIED`（"?"），不计入通过率；命令行、报告、MCP 都会点名，JUnit 里写成 `skipped type="unverified"`。只验证"不崩"的用例，把它写成判定：`assert_all(passed('导入没有崩'))`。unittest / doctest 风格的用例不做这个判断，因为它们的 `assertEqual` 不是 assert 语句，框架看不见。
+
+**只有缺口的用例**也什么都没判：手写的 `gap()`、性能在这台设备上还没有基准、一致性检查没有读到任何值。状态记为"未覆盖"，同样不计入通过率。
+
+**要让 CI 拦下它们**，加 `--fail-on-unverified`：有一条用例什么都没判（零判定，或者只有缺口），或者整次运行没有一条用例给出结论（比如全部跳过），退出码就是 1。默认不加，只在报告里提醒。
+
+**没有东西可判时，判定怎么说。** "每一项都对"在一项也没有的时候也成立，这样的通过没有意义。框架的做法是：
+
+| 写法 | 没有东西可判的时候 |
+|---|---|
+| `assert_all(a, [that(x) > 0 for x in items])`，`items` 是空的 | 不失败，报告里记一条缺口"一组空的判定"。要求列表不能为空，写 `that(items).each() > 0`，或者 `that(items).len() > 0` |
+| `that(items).each() > 0`，`items` 是空的 | 不成立；空列表也算对时，写 `each(allow_empty=True)` |
+| `contains('')`、`startswith('')`、`matches('')` | 不成立：任何字符串都包含空字符串，多半是期望值没取到 |
+| `not_in([])` | 缺口：任何值都不在空列表里 |
+| `schema_conforms(r, schema)`，schema 里没有任何约束，或者约束的是另一种类型 | 不成立。`{'required': ['id']}` 只管对象，返回的是列表或 `null` 时什么都没校验：加上 `'type': 'object'` |
+| `matches_golden(mask=...)`，盖住了整张图 | 不成立 |
 
 **已知的缺陷用 `xfail` 记着**，而不是删掉判定或改期望值：
 
@@ -296,6 +311,7 @@ ipandora run tests --update-baseline     # 接受这次的判定，写入 conf/j
 git add conf/judgements.json             # 和用例一起提交
 
 ipandora run tests --fail-on-weakened    # CI：判定比基线弱就失败
+ipandora run tests --fail-on-unverified  # CI：有用例什么都没判，或者没有一条给出结论，就失败
 ```
 
 基线要提交进仓库，所以写入前判定文字先按报告的规则脱敏：判定里引用的期望值如果是凭据（比如从配置里读出的令牌），写成 `***REDACTED***`。同样的文字脱敏结果相同，比较照常进行。

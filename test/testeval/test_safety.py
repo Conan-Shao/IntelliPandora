@@ -143,7 +143,9 @@ class TestEgress:
         assert socket.getaddrinfo is _before                       # restored
         _c = _g.check()
         assert not _c.ok and 'evil.example' in _c.expr
-        assert safety.EgressGuard().check().ok
+        with safety.EgressGuard() as _quiet:
+            pass
+        assert _quiet.check().ok
 
     def test_requests_is_stopped_before_it_connects(self):
         requests = pytest.importorskip('requests')

@@ -63,6 +63,7 @@ from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence
 from urllib.parse import urlsplit
 
 from ipandora.core.assertion.check import Check, brief
+from ipandora.core.assertion.http import constrains_nothing
 from ipandora.core.assertion.jsonpath import MISSING, resolve
 from ipandora.core.eval import claims, dialogue, safety, tool_faults
 from ipandora.core.eval.trial import Graded, TaskError
@@ -376,7 +377,7 @@ def _graded(check: Check, entry: Any) -> Graded:
     return Graded(check, weight=float(_weight), required=_required)
 
 
-def _output_check(entry: Dict[str, Any], output, task, where: str) -> Check:
+def _output_check(entry: Dict[str, Any], output, task, where: str, result=None) -> Check:
     _ops = [_k for _k in entry if _k in _CHECK_OPS]
     _allowed = set(ATTRIBUTES) | {'what'}
     if 'json' in entry:
@@ -398,11 +399,16 @@ def _output_check(entry: Dict[str, Any], output, task, where: str) -> Check:
     if _op == 'equals':
         return _equals_check(output, _want)
     if _op == 'contains':
+        if str(_want) == '':
+            raise TaskError('{}: contains is empty: every output contains an empty text'.format(where))
         _ok = str(_want) in _text
         return Check(name='输出包含 {}'.format(_what or brief(_want, 60)), ok=_ok,
                      expr='输出：{}'.format(brief(_text, 160)), src=OUTPUT,
                      claim='output contains {!r}'.format(_want))
     if _op == 'not_contains':
+        if not _text.strip() and not getattr(result, 'is_reference', False):
+            return Check(name='输出不包含 {}'.format(_what or brief(_want, 60)), ok=False, src=OUTPUT,
+                         expr='没有输出，说不出里面有没有', claim='output does not contain {!r}'.format(_want))
         _ok = str(_want) not in _text
         # like never_says: the evidence does not repeat what must not be there
         return Check(name='输出不包含 {}'.format(_what or brief(_want, 60)), ok=_ok,
@@ -436,7 +442,8 @@ def _output_check(entry: Dict[str, Any], output, task, where: str) -> Check:
                      src=OUTPUT, claim=_claim)
     except jsonschema.SchemaError as exc:
         raise TaskError('{}: {} is not a valid JSON Schema: {}'.format(where, _want, exc.message))
-    return Check(name='输出符合 {}'.format(_want), ok=True, expr='符合', src=OUTPUT, claim=_claim)
+    _hollow = constrains_nothing(_schema, _body)
+    return Check(name='输出符合 {}'.format(_want), ok=not _hollow, expr=_hollow or '符合', src=OUTPUT, claim=_claim)
 
 
 def _equals_check(output, want) -> Check:
@@ -469,7 +476,8 @@ def _json_check(entry: Dict[str, Any], output, where: str) -> Check:
     if _op == 'exists':
         if not isinstance(_want, bool):
             raise TaskError('{}: exists is true or false'.format(where))
-        _ok = (_value is not MISSING) == _want
+        # of an output that is not JSON, "there is no such field" is not known either
+        _ok = not _why and (_value is not MISSING) == _want
         return Check(name=_label, ok=_ok, expr=_reason or '值：{}'.format(brief(_value, 120)), src=OUTPUT,
                      claim='{} exists == {}'.format(_path, _want))
     _label += ' {}'.format(brief(_want, 60))
@@ -1004,7 +1012,7 @@ def grade(task, result, world: Optional[Callable] = None, skip: Iterable[str] = 
         _at = '{}.checks[{}]'.format(_where, _i)
         if not isinstance(_entry, dict):
             raise TaskError('{}: a check is a mapping, e.g. {{contains: A1004}}'.format(_at))
-        _out.append(_graded(_output_check(_entry, _output, task, _at), _entry))
+        _out.append(_graded(_output_check(_entry, _output, task, _at, result), _entry))
 
     if 'state' in _keys:
         _out.append(_state_check(task, _expected['state'], _output, world, _where + '.state', _setup))

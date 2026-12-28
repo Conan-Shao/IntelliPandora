@@ -724,6 +724,8 @@ def offers(listing: Any, *names: str) -> List[Check]:
     A contract judgement, one for each name: what agents call the server
     with is written down, and a tool taken away fails as a contract change.
     """
+    if not names:
+        raise ValueError('mcptest.offers() needs the names to look for: with none, nothing is judged')
     _kind, _items = _listed(listing)
     _checks = []
     for _name in (str(_n) for _n in names):
@@ -735,6 +737,21 @@ def offers(listing: Any, *names: str) -> List[Check]:
         _checks.append(Check(name='服务提供 {} {}'.format(_kind or 'tool', _name), ok=_ok, expr=_expr,
                              src=Source.SCHEMA, claim='offers {} {}'.format(_kind or 'tool', _name)))
     return made.together(_checks)
+
+
+_OPEN = ('additionalProperties', 'patternProperties', 'unevaluatedProperties', '$ref', '$dynamicRef', 'allOf', 'anyOf',
+         'oneOf', 'if', 'dependentSchemas')
+
+
+def _undescribed(schema: Dict[str, Any], arguments: Dict[str, Any]) -> List[str]:
+    """
+    The arguments an input schema says nothing of, one it does not name being accepted by default:
+    the schema of a tool whose optional `order_id` became `id` accepts `order_id` still, and the
+    tool ignores it. None when another part of the schema may speak of them.
+    """
+    if any(_k in schema for _k in _OPEN) or not isinstance(arguments, dict):
+        return []
+    return sorted(str(_a) for _a in arguments if _a not in (schema.get('properties') or {}))
 
 
 def accepts(listing: Any, tool: str, arguments: Dict[str, Any], name: str = None) -> Check:
@@ -775,7 +792,11 @@ def accepts(listing: Any, tool: str, arguments: Dict[str, Any], name: str = None
     _expr = 'valid' if not _errors else '; '.join(
         '{}{}'.format('.'.join(str(_p) for _p in _e.absolute_path) + ': ' if _e.absolute_path else '', _e.message)
         for _e in _errors[:5])
-    return Check(name=_label, ok=not _errors, expr=_expr, src=Source.SCHEMA, claim=_claim)
+    _silent = _undescribed(_schema, arguments)
+    if _silent and not _errors:
+        _expr = 'the input schema of {} does not describe {}: it is accepted, and likely ignored'.format(
+            tool, ', '.join(_silent))
+    return Check(name=_label, ok=not _errors and not _silent, expr=_expr, src=Source.SCHEMA, claim=_claim)
 
 
 __all__ = ['connect', 'Session', 'Recording', 'tool_ok', 'tool_error', 'text', 'structured', 'offers', 'accepts',

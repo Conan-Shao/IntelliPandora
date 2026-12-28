@@ -79,7 +79,7 @@ _OUTCOME = {
 _SKIP_NOTE = {
     Status.SKIPPED: '前置条件不满足，本条没有对产品做出任何判断',
     Status.BLOCKED: '上游失败导致本条未被执行（JUnit 无此状态，记为 skipped）',
-    Status.GAP: '声明了应有而缺失的断言（JUnit 无此状态，记为 skipped）',
+    Status.GAP: '通过了但只有未覆盖的判定（gap），什么都没判（JUnit 无此状态，记为 skipped）',
     Status.UNVERIFIED: '通过了但没有任何判定，只说明没有抛异常（JUnit 无此状态，记为 skipped）',
 }
 

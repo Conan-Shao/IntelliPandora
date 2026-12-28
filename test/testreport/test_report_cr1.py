@@ -70,7 +70,7 @@ class TestVerdictAndCaption:
         _options = Namespace(
             selector='x', env='', title=None, report_dir=str(tmp_path), no_archive=True,
             no_report=True, exclude_flaky=False, junit_xml=None, baseline=None,
-            compare_with=None, no_baseline=True, update_baseline=False, fail_on_weakened=False,
+            compare_with=None, no_baseline=True, update_baseline=False, fail_on_weakened=False, fail_on_unverified=False,
             workers=None, timeout=None, no_store=True, no_ai=True, pytest_arg=[], logger=None)
         with pytest.raises(SystemExit) as _exit:
             run_command.Command.__new__(run_command.Command).handle(_options)

@@ -583,6 +583,8 @@ def offers(result: Any, *names: str) -> List[Check]:
       show`).
     """
     _help = '\n'.join(_text(_s) for _s in (seen(result, 'stdout'), seen(result, 'stderr')) if _s is not MISSING)
+    if not names:
+        raise ValueError('cli.offers() needs the options or subcommands to look for: with none, nothing is judged')
     # git writes an option and its negation as one word: `--[no-]all`
     _help = re.sub(r'--\[no-\]([\w-]+)', r'--\1 --no-\1', _help)
     _checks = []

@@ -21,6 +21,7 @@ from ipandora.core.a11y import A11yError, Scan, Violation
 from ipandora.core.assertion import visual
 from ipandora.core.assertion.check import Kind, Source
 from ipandora.core.evidence import recorder
+from test.nothing import nothing_to_judge
 
 RULES = 'axe-core {} wcag2a,wcag2aa'.format(a11y.AXE_VERSION)
 
@@ -97,6 +98,7 @@ class TestNoNewViolations:
         a11y.save_baseline(a11y.baseline_path(), {'pages': {name: {'rules': rules, 'pairs': [list(_p) for _p in pairs]}}})
         return a11y.digest({'rules': rules, 'pairs': [list(_p) for _p in pairs]})
 
+    @nothing_to_judge('ipandora.core.a11y:no_new_violations')
     def test_no_baseline_is_a_gap(self):
         """Nothing to compare with is not "nothing new"."""
         for _given in (None, {'pages': {}}, {'pages': {'/pay': 5}}, {'pages': {'/pay': {'rules': RULES}}},
@@ -297,10 +299,11 @@ class TestScan:
         _s = a11y.scan(page)
         assert _s.notes == notes and _s.no_violations().expr.endswith(''.join('；' + _n for _n in notes))
 
+    @nothing_to_judge('ipandora.core.a11y:Scan.no_violations')
     def test_an_empty_page_is_not_a_page_without_violations(self, page):
         page.answers['run'] = {'empty': True}
         with pytest.raises(A11yError) as _e:
-            a11y.scan(page)
+            a11y.scan(page).no_violations()
         assert str(_e.value) == ('无障碍检查失败：页面是空的：没有文字，也没有图片和控件，没有东西可查。等页面渲染完再扫描')
 
     def test_a_part_of_the_page(self, page):

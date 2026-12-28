@@ -217,7 +217,16 @@ class TestMutation:
     def test_sampling_is_bounded_and_spread(self, project):
         _r = coding.mutation(str(project), ['tests/test_strong.py'], ['src/calc.py'], max_mutants=3)
         assert _r['tested'] == 3 and _r['total'] > 3
-        assert '共 {} 个变异抽了 3 个'.format(_r['total']) in coding.kills_mutants(_r, 0.0).expr
+        assert '共 {} 个变异抽了 3 个'.format(_r['total']) in coding.kills_mutants(_r, 0.1).expr
+
+
+class TestAnEmptyBaseline:
+
+    def test_a_baseline_with_no_judgement_in_it(self, tmp_path):
+        (tmp_path / 'test_a.py').write_text('def test_a():\n    assert 1 == 1\n')
+        (tmp_path / 'judgements.json').write_text('{"version": 1, "cases": {}}')
+        _check = coding.not_weakened(coding.suite(str(tmp_path), ['test_a.py'], baseline='judgements.json'))
+        assert not _check.ok and not _check.is_gap and '一条判定也没有' in _check.expr
 
 
 class TestCommand:

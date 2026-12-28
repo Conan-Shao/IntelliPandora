@@ -46,7 +46,7 @@ import re
 from decimal import Decimal, InvalidOperation
 from typing import Any, Callable, Iterable, List
 
-from ipandora.core.assertion.check import Check, Source, brief
+from ipandora.core.assertion.check import Check, Kind, Source, brief
 from ipandora.core.assertion.jsonpath import MISSING, resolve
 from ipandora.utils.match import aligned, same
 
@@ -88,6 +88,15 @@ def _to_decimal(value) -> Decimal:
     return _d
 
 
+def _said(expected, what: str) -> None:
+    """
+    Every string contains '', starts with it and matches it. The expected text
+    was read from somewhere and came back empty: nothing would be judged.
+    """
+    if isinstance(expected, str) and not expected:
+        raise ValueError('every string {} an empty one: nothing would be judged'.format(what))
+
+
 class Field:
     """
     One value waiting to be judged. Build one with `field()` or `that()`.
@@ -111,13 +120,16 @@ class Field:
 
     # -- the two primitives everything else goes through ------------------
 
-    def _judge(self, claim: str, test: Callable, expected: str, blocked: str = '') -> Check:
+    def _judge(self, claim: str, test: Callable, expected: str, blocked: str = '', hollow: str = '') -> Check:
         """
         Apply `test` to the value. `blocked` is why the *expected* side could
-        not be read (a Field operand that is itself missing).
+        not be read (a Field operand that is itself missing). `hollow` is why
+        any value would pass: holding is then a gap, not a judgement.
         """
         _claim = '{} {}'.format(self._label, claim)
         _ok, _expr = self._verdict(test, expected, blocked)
+        if _ok and hollow:
+            return Check(name=self._name or _claim, ok=True, expr=hollow, src=self._src, kind=Kind.GAP, claim=_claim)
         return Check(name=self._name or _claim, ok=_ok, expr=_expr, src=self._src,
                      claim=_claim)
 
@@ -210,7 +222,9 @@ class Field:
     def not_in(self, options: Iterable) -> Check:
         _options = list(options)
         _claim = 'not in {}'.format(brief(_options, 60))
-        return self._judge(_claim, lambda v: not any(same(v, _o) for _o in _options), _claim)
+        # not a failure: the ids there were before, on a system that had none, are an empty list
+        return self._judge(_claim, lambda v: not any(same(v, _o) for _o in _options), _claim,
+                           hollow='' if _options else 'not in an empty list: any value is, nothing was judged')
 
     def contains(self, item) -> Check:
         """Substring for a string, element for a list, key for an object."""
@@ -220,6 +234,7 @@ class Field:
             if isinstance(value, str):
                 if not isinstance(item, str):
                     raise TypeError('a string can only contain a string')
+                _said(item, 'contains')
                 return item in value
             if isinstance(value, (list, tuple)):
                 return any(same(_e, item) for _e in value)
@@ -234,6 +249,7 @@ class Field:
         def _test(value):
             if not isinstance(value, str):
                 raise TypeError('expected a string, got {}'.format(type(value).__name__))
+            _said(prefix, 'starts with')
             return value.startswith(prefix)
         return self._judge(_claim, _test, _claim)
 
@@ -244,6 +260,7 @@ class Field:
         def _test(value):
             if not isinstance(value, str):
                 raise TypeError('expected a string, got {}'.format(type(value).__name__))
+            _said(pattern, 'matches')
             return re.search(pattern, value) is not None
         return self._judge(_claim, _test, _claim)
 
@@ -337,7 +354,7 @@ class Each(Field):
         self._items = items
         self._allow_empty = allow_empty
 
-    def _judge(self, claim, test, expected, blocked=''):
+    def _judge(self, claim, test, expected, blocked='', hollow=''):
         _claim = '{} {}'.format(self._label, claim)
         _name = self._name or _claim
         if self._reason:
@@ -354,6 +371,8 @@ class Each(Field):
             if not _ok:
                 _failures.append(_expr)
         _total = len(self._items)
+        if not _failures and hollow:
+            return Check(name=_name, ok=True, expr=hollow, src=self._src, kind=Kind.GAP, claim=_claim)
         if not _failures:
             return Check(name=_name, ok=True, claim=_claim,
                          expr='all {} items {}'.format(_total, claim), src=self._src)

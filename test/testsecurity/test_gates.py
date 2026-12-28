@@ -999,9 +999,11 @@ class TestPrivateBlocklist:
         import check_secrets
         monkeypatch.setenv(check_secrets.BLOCKLIST_VAR, env)
         _list = tmp_path / 'blocklist'
+        monkeypatch.delenv(check_secrets.BLOCKLIST_FILE_VAR, raising=False)
+        monkeypatch.setattr(check_secrets, 'BLOCKLIST_FILE', str(tmp_path / 'none'))       # not this machine's
         if file_text is not None:
             _list.write_text(file_text)
-        monkeypatch.setenv(check_secrets.BLOCKLIST_FILE_VAR, str(_list))
+            monkeypatch.setenv(check_secrets.BLOCKLIST_FILE_VAR, str(_list))
         _f = tmp_path / 'doc.md'
         _f.write_text(text)
         return check_secrets.main([str(_f)])
@@ -1023,12 +1025,23 @@ class TestPrivateBlocklist:
         assert self._run(tmp_path, monkeypatch, 'mirrors.acme-corp-demo.example\n') == 0
         assert 'no private blocklist' in capsys.readouterr().err      # says so, rather than passing in silence
 
+    def test_a_list_asked_for_that_is_not_there_is_an_error(self, tmp_path, monkeypatch, capsys):
+        import check_secrets
+        monkeypatch.setenv(check_secrets.BLOCKLIST_VAR, 'acme-corp-demo.example')
+        monkeypatch.setenv(check_secrets.BLOCKLIST_FILE_VAR, str(tmp_path / 'gone'))
+        _f = tmp_path / 'doc.md'
+        _f.write_text('nothing\n')
+        assert check_secrets.main([str(_f)]) == 2
+        assert 'no such file' in capsys.readouterr().err
+        monkeypatch.setenv(check_secrets.BLOCKLIST_FILE_VAR, '')      # a CI variable that is not set
+        assert check_secrets.main([str(_f)]) == 0
+
     def test_standard_input_with_the_blocklist_alone(self, tmp_path, monkeypatch, capsys):
         # CR28: a pull request's title, description and commit messages, piped in by CI
         import io
         import check_secrets
         monkeypatch.setenv(check_secrets.BLOCKLIST_VAR, 'acme-corp-demo.example')
-        monkeypatch.setenv(check_secrets.BLOCKLIST_FILE_VAR, str(tmp_path / 'none'))
+        monkeypatch.delenv(check_secrets.BLOCKLIST_FILE_VAR, raising=False)
         monkeypatch.setattr('sys.stdin', io.StringIO('docs: drop the mirror\n\nwas Mirrors.ACME-corp-demo.example\n'))
         assert check_secrets.main(['--blocklist-only', '-']) == 1
         _err = capsys.readouterr().err
@@ -1298,3 +1311,70 @@ def ipv6():
         assert [(_l, _w) for _l, _w, _ in _found] == [
             (18, 'a free port closed again at the end of the with block'),
             (23, 'a free port closed again at the end of the with block')]
+
+
+# -- every judgement is tested with nothing to judge (scripts/check_judgements.py, decision 36 §A3) --
+
+def _tree(tmp_path, source, test=''):
+    (tmp_path / 'src' / 'ipandora' / 'core').mkdir(parents=True, exist_ok=True)
+    (tmp_path / 'test').mkdir(exist_ok=True)
+    (tmp_path / 'src' / 'ipandora' / 'core' / 'x.py').write_text(source, encoding='utf-8')
+    (tmp_path / 'test' / 'test_x.py').write_text(test, encoding='utf-8')
+    return str(tmp_path)
+
+
+def test_every_judgement_of_this_tree_has_its_test(capsys):
+    import check_judgements
+    assert check_judgements.main([]) == 0, capsys.readouterr().err
+
+
+def test_taking_any_one_of_the_tests_away_fails_the_gate():
+    import check_judgements as cj
+    _found, (_covered, _marks) = cj.judgements(cj.REPO), cj.answers(cj.REPO)
+    assert not _marks and len(_covered) > 60
+    _ai = os.path.isdir(os.path.join(cj.REPO, 'src', 'ipandora', 'ai'))
+    assert not cj.problems(_found, _covered, ai=_ai)
+    for _name in set(_covered) & set(_found):
+        _without = {_k: _v for _k, _v in _covered.items() if _k != _name}
+        assert any(_name + ' gives a judgement' in _p for _p in cj.problems(_found, _without, ai=_ai)), _name
+
+
+@pytest.mark.parametrize('source,found', [
+    ('def f() -> Check: ...', ['f']), ("def f() -> 'List[Check]': ...", ['f']),
+    ('def f() -> Optional[Graded]: ...', ['f']), ('def f():\n    return check.Check(name="a", ok=True)', ['f']),
+    ('def f():\n    return [gap("a")]', ['f']), ('class A:\n    def f(self):\n        return failed("a")', ['A.f']),
+    ('class A:\n    def __eq__(self, o) -> Check: ...', ['A.__eq__']),
+    ('try:\n    x = 1\nexcept ImportError:\n    def f() -> Check: ...', []),
+    ('if True:\n    def f() -> Check: ...', ['f']), ('async def f() -> Check: ...', ['f']),
+    ('def _f() -> Check: ...', []), ('class _A:\n    def f(self) -> Check: ...', []),
+    ('def f(c: Check) -> bool: ...', []), ('def f() -> int:\n    return 1', [])])
+def test_what_counts_as_a_judgement(tmp_path, source, found):
+    import check_judgements as cj
+    assert sorted(cj.judgements(_tree(tmp_path, source))) == ['ipandora.core.x:' + _n for _n in found]
+
+
+GOOD = """
+from test.nothing import nothing_to_judge
+
+@nothing_to_judge('ipandora.core.x:f')
+def test_f():
+    assert not f([])
+"""
+
+
+@pytest.mark.parametrize('test,said', [
+    (GOOD, ''), ('', 'no test says'), (GOOD.replace('x:f', 'x:g'), 'no judgement of the framework'),
+    (GOOD.replace('assert not f([])', 'f([])'), 'asserts nothing'), (GOOD.replace('f([])', 'h([])'), 'never uses f'),
+    (GOOD.replace('def test_f', 'def helper'), 'is not a test'), (GOOD.replace("'ipandora.core.x:f'", 'NAME'), 'string literals')])
+def test_a_mark_has_to_be_on_a_test_that_asks(tmp_path, capsys, monkeypatch, test, said):
+    import check_judgements as cj
+    monkeypatch.setattr(cj, 'EXEMPT', {})
+    monkeypatch.setattr(cj.problems, '__defaults__', ({}, True))
+    assert cj.main(['--root', _tree(tmp_path, 'def f(x) -> Check: ...', test)]) == (1 if said else 0)
+    assert said in capsys.readouterr().err
+
+
+def test_an_exemption_that_names_nothing_is_said():
+    import check_judgements as cj
+    assert cj.problems({}, {}, {'ipandora.core.x:gone': 'why'}) == ['EXEMPT names ipandora.core.x:gone, which is not there any more']
+    assert cj.problems({}, {'ipandora.ai.judge:x': ['a:1']}, {}, ai=False) == []

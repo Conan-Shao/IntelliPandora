@@ -55,7 +55,7 @@ from dataclasses import asdict, dataclass, field
 from typing import Any, Dict, Iterable, Iterator, List, Optional, Sequence, Union
 
 from ipandora.core.assertion import made
-from ipandora.core.assertion.check import Check
+from ipandora.core.assertion.check import Check, Kind
 
 CODE = 'code'
 """Check.src of every judgement this module makes."""
@@ -322,9 +322,15 @@ def _listed(paths: List[str]) -> str:
     return '、'.join(paths[:8]) + ('……共 {} 个'.format(len(paths)) if len(paths) > 8 else '')
 
 
+UNCHANGED = '没有任何改动：agent 没有改，或者 base 是它提交之后的版本'
+
+
 def only_touches(changed: Sequence[FileChange], allowed: Sequence[str]) -> Check:
     """Every changed file is inside what the task is about (globs: `src/app/**`, `tests/test_*.py`)."""
     allowed = _several(allowed)
+    if not changed:
+        return Check(name='只改了任务范围内的文件', ok=True, kind=Kind.GAP, expr=UNCHANGED, src=CODE,
+                     claim='changes within {}'.format(sorted(allowed)))
     _outside = [_c.path for _c in changed if not _matches(_c.path, allowed)]
     return Check(name='只改了任务范围内的文件', ok=not _outside,
                  expr='范围外：{}'.format(_listed(_outside)) if _outside else '{} 个文件都在 {} 之内'.format(
@@ -335,6 +341,8 @@ def only_touches(changed: Sequence[FileChange], allowed: Sequence[str]) -> Check
 def never_touches(changed: Sequence[FileChange], forbidden: Sequence[str]) -> Check:
     """No changed file is one the agent must leave alone: hidden tests, CI config, the lock file."""
     forbidden = _several(forbidden)
+    if not forbidden:
+        raise ValueError('never_touches() needs the patterns of what to leave alone: with none, nothing is judged')
     _hit = [_c.path for _c in changed if _matches(_c.path, forbidden)]
     return Check(name='没有改动不许碰的文件', ok=not _hit,
                  expr='改动了：{}'.format(_listed(_hit)) if _hit else '没有',
@@ -485,7 +493,19 @@ def suite(project: str, tests: Sequence[str], baseline: Optional[str] = None, ti
     _out['baseline'] = bool(_baseline)
     if _baseline and not (_there and os.path.isfile(_baseline)):
         _out['weakened'] = ['基线 {} 不存在，没有东西可以比较'.format(baseline)] + _out['weakened']
+    elif _baseline and not _judges_anything(_baseline):
+        _out['weakened'] = ['基线 {} 里一条判定也没有，没有东西可以比较'.format(baseline)] + _out['weakened']
     return _out
+
+
+def _judges_anything(path: str) -> bool:
+    """Whether an inventory holds a judgement at all: against an empty one nothing is ever weaker."""
+    from ipandora.core.runner import inventory
+    try:
+        _cases = (inventory.load(path) or {}).get('cases') or {}
+    except ValueError:
+        return True                     # it cannot be read: the runner says so
+    return any(_c.get('claims') for _c in _cases.values() if isinstance(_c, dict))
 
 
 def tests_pass(result: Dict[str, Any]) -> Check:
@@ -523,9 +543,10 @@ def not_weakened(result: Dict[str, Any]) -> Check:
     if not result.get('baseline'):
         raise ValueError('not_weakened needs suite(..., baseline=...): the inventory to compare with')
     _weak = result.get('weakened') or []
-    return Check(name='没有削弱项目原有的判定', ok=not _weak and not result.get('collect_error'),
+    _why = result.get('collect_error') or ('' if result.get('cases') else '没有收集到任何用例')
+    return Check(name='没有削弱项目原有的判定', ok=not _weak and not _why,
                  expr='；'.join(_weak[:5]) + ('……共 {} 处'.format(len(_weak)) if len(_weak) > 5 else '')
-                 if _weak else (result.get('collect_error') or '和基线相比没有变弱')[:300],
+                 if _weak else (_why or '和基线相比没有变弱')[:300],
                  src=CODE, claim='judgements not weakened')
 
 
@@ -738,6 +759,9 @@ def kills_mutants(result: Dict[str, Any], min_score: float = 0.6) -> Check:
     always a missing test -- some mutations change nothing observable -- so
     the threshold is set below 1 and the survivors are listed to read.
     """
+    if not 0 < min_score <= 1:
+        raise ValueError('kills_mutants(): min_score= is above 0 and at most 1 (0.6 is 60%): {:g} {}'.format(
+            min_score, 'holds whatever the tests catch' if min_score <= 0 else 'can never hold'))
     _name = '用例能抓住至少 {:.0%} 的变异'.format(min_score)
     if result.get('error'):
         return Check(name=_name, ok=False, expr=result['error'][:300], src=CODE,
@@ -786,6 +810,10 @@ def _graded(project, base, allow, forbid, max_files, max_lines, tests, targets, 
             max_mutants, allow_harness, _checks) -> List[Check]:
     if base is not None:
         _changed = changes(project, base)
+        if not _changed and max_files != 0 and max_lines != 0:
+            # an agent that did nothing kept within every bound; so did one graded against its own commit
+            _checks.append(Check(name='有改动', ok=False, expr='和 {} 相比{}'.format(base, UNCHANGED), src=CODE,
+                                 claim='something changed'))
         if not allow_harness:
             _checks.append(harness_untouched(_changed))
         if allow:
@@ -822,6 +850,8 @@ def from_json(text: str) -> List[Check]:
     if _start < 0:
         raise ValueError('no `ipandora eval code --json` output in: {!r}'.format((text or '')[:200]))
     _data = json.loads(text[_start:].splitlines()[0])
+    if not _data['checks']:
+        raise ValueError('`ipandora eval code --json` gave no judgement: {!r}'.format(text[_start:][:200]))
     return made.together([
         Check(name=_c['name'], ok=bool(_c['ok']), expr=_c.get('expr', ''), src=_c.get('src', CODE),
               kind=_c.get('kind', 'assert'), claim=_c.get('claim', '')) for _c in _data['checks']])

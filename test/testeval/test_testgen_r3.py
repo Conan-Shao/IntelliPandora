@@ -443,7 +443,8 @@ class TestReadingBack:
                 '"expr": "e", "claim": "fail to pass"}, {"name": "n", "ok": 0}]}\n'
         assert [fields(_c) for _c in testgen.from_json(_text)] == [
             (True, 'F→P', 'e', 'testgen', 'fail to pass'), (False, 'n', '', 'testgen', '')]
-        assert testgen.from_json('{"x": 1}') == []
+        with pytest.raises(ValueError, match='gave no judgement'):
+            testgen.from_json('{"x": 1}')
         with pytest.raises(ValueError, match='not the output of `ipandora eval f2p --json`: no json'):
             testgen.from_json('no json')
         with pytest.raises(ValueError, match='not the output'):

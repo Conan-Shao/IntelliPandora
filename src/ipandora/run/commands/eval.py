@@ -115,7 +115,7 @@ class Command(CommandBase):
             print(coding.to_json(_checks))
         else:
             for _c in _checks:
-                print('  {}  {}：{}'.format('PASS' if _c.ok else 'FAIL', _c.name, _c.expr))
+                print('  {}  {}：{}'.format('GAP ' if _c.is_gap else 'PASS' if _c.ok else 'FAIL', _c.name, _c.expr))
         return 0 if all(_c.ok for _c in _checks) else 1
 
     @staticmethod
@@ -132,6 +132,8 @@ class Command(CommandBase):
 
         _gate_name = getattr(options, 'fail_on_regression', None) or 'overall'
         _reasons = baseline.regressions(_comparison, _gate_name) if _comparison else []
+        if not _run.summary(pass_intervals=False)['decided']:
+            _reasons.insert(0, '没有一次试验得出结论')
         from ipandora.core.report.history import reports_dir
         _earlier = [_r for _r in trend.history(dataset=_run.manifest.dataset, split=_run.manifest.split)
                     if _r.run_id != _run.run_id]
@@ -203,7 +205,7 @@ class Command(CommandBase):
         _checks = _r.checks()
         if options.json:
             print(json.dumps(dict(_r.record(), checks=[{'name': _c.name, 'ok': _c.ok, 'expr': _c.expr,
-                                                        'claim': _c.claim} for _c in _checks]),
+                                                        'kind': _c.kind, 'claim': _c.claim} for _c in _checks]),
                              ensure_ascii=False, default=str))
         else:
             for _c in _checks:
@@ -261,13 +263,18 @@ class Command(CommandBase):
         print('')
         _words = {stats.BETTER: '{b} 比 {a} 好', stats.WORSE: '{b} 比 {a} 差',
                   stats.INDISTINGUISHABLE: '没有可靠差异'}
+        _apart = False
         for _c in stats.pairwise({_n: _r.outcomes() for _n, _r in zip(_names, _runs)}):
+            if not _c['tasks']:
+                _apart = True               # nothing was compared, and it read "没有可靠差异"
+                print('  {} → {}  没有一道题两边都有结论，比不了'.format(_c['a'], _c['b']))
+                continue
             print('  {} → {}  差 {:+.1f} 个点（{:.1f}% 区间 {:+.1f} – {:+.1f}），{} 道题：{}{}'.format(
                 _c['a'], _c['b'], 100 * _c['difference'], 100 * _c['level'], 100 * _c['low'],
                 100 * _c['high'], _c['tasks'], _words[_c['verdict']].format(a=_c['a'], b=_c['b']),
                 '（分辨不出小于 {:.1f} 个点的差别）'.format(100 * _c['detectable'])
                 if _c['verdict'] == stats.INDISTINGUISHABLE and _c.get('detectable') is not None else ''))
-        return 1 if _problems else 0
+        return 1 if _problems or _apart else 0
 
     @staticmethod
     def _table(options) -> int:

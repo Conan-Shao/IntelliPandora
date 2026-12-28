@@ -95,7 +95,8 @@ class TestHeader:
 
     def test_no_headers_at_all(self):
         assert http.header_is(Resp(headers=None), 'X-Id', 'a1') == Check(
-            '响应头 X-Id 为 a1', False, "X-Id = None (expected 'a1')", Source.API, claim="header X-Id == 'a1'")
+            '响应头 X-Id 为 a1', False, 'no headers: not a response (Resp)', Source.API, claim="header X-Id == 'a1'")
+        assert http.header_is(Resp(headers={}), 'X-Id', 'a1').expr == "X-Id = None (expected 'a1')"
         assert not http.header_is(object(), 'X-Id', 'a1').ok
 
     def test_a_long_expected_value_is_cut_in_the_claim(self):

@@ -119,11 +119,13 @@ def build_from_run(result, title: str = None, include_triage: bool = True) -> Re
             name=_case.name,
             nodeid=_case.nodeid,
             status=(Status.UNVERIFIED if getattr(_case, 'unverified', False)
+                    else Status.GAP if getattr(_case, 'gap_only', False)
                     else OUTCOME_STATUS.get(_case.outcome, Status.ERROR)),
             duration=round(_case.duration, 3),
             message=redact(_case.message or (
                 '通过了，但没有任何判定：没有 Check、没有成立的 assert、没有 pytest.raises'
-                if getattr(_case, 'unverified', False) else '')),
+                if getattr(_case, 'unverified', False) else
+                '通过了，但什么都没判：只有未覆盖的判定（gap）' if getattr(_case, 'gap_only', False) else '')),
             category=_finding.category if _finding else '',
             reason=redact(_finding.reason) if _finding else '',
             xfail=redact(getattr(_case, 'xfail', '') or ''),

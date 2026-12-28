@@ -386,6 +386,11 @@ jobs:
       - name: Tests are written to share the machine
         run: python scripts/check_test_patterns.py
 
+      # "No item is wrong" holds over no items: each judgement has a test of what it
+      # says with nothing to judge, and a new one cannot be added without
+      - name: Every judgement is tested with nothing to judge
+        run: python scripts/check_judgements.py
+
       # This used to be a second, weaker grep written inline here, over src/
       # alone, while the real check (scripts/check_secrets.py) ran only in
       # pre-commit -- which is opt-in per machine, so in practice nothing

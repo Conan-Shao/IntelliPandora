@@ -373,6 +373,11 @@ def no_breaking_change(surface: Surface, path: str = '') -> Check:
         return Check(name='{}：没有基准'.format(surface.label), ok=True, src=Source.SCHEMA, kind=Kind.GAP,
                      expr='{} 项；用 ipandora run --update-baseline 录入'.format(len(surface.items)),
                      claim='{} 的{}没有破坏性变化'.format(surface.label, _what))
+    if not surface.items and not _base['items']:
+        return Check(name='{}：一项也没有'.format(surface.label), ok=True, src=Source.SCHEMA, kind=Kind.GAP,
+                     expr='这次没有读到任何一项，基准里也是空的：没有东西可比'
+                          + ('；没读到：' + '；'.join(surface.notes) if surface.notes else ''),
+                     claim='{} 的{}没有破坏性变化'.format(surface.label, _what))
     _digest = digest(_base['items'])
     _claim = '{} 的{}没有破坏性变化（基准 {}）'.format(surface.label, _what, _digest)
     _changes = compare(_base['items'], surface.items)
