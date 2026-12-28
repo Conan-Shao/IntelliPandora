@@ -22,6 +22,7 @@ read later: it is said in the report, and never fails the case.
 Off outside a run (core/runner/plugin.py turns it on), so a script that uses
 the assertion layer alone pays nothing for it.
 """
+import ast
 import gc
 import os
 import sys
@@ -222,6 +223,50 @@ def _keeps(candidate, spaces) -> bool:
         if '__name__' in _names or '__module__' in _names or any(_s.issuperset(_names) for _s in spaces if _names):
             return False
     return True
+
+
+_ASKED = threading.local()
+"""Of the checks last asked whether they hold: the line that asked (file, line), and they, if all are gaps."""
+
+
+def asked(check, frame) -> None:
+    """`frame` took this check for true or false, or read its `ok`."""
+    if not is_on():
+        return
+    _at = (frame.f_code.co_filename, frame.f_lineno)
+    if getattr(_ASKED, 'at', None) != _at:
+        _ASKED.at, _ASKED.gaps = _at, {}
+    if check.kind != 'gap':
+        _ASKED.gaps = None                  # something was judged on this line; nor is each of a loop's kept
+    elif _ASKED.gaps is not None:
+        _ASKED.gaps[id(check)] = check
+
+
+def gaps_asserted(source: str, line: int, frame) -> list:
+    """
+    The gaps a plain `assert` that held rests on alone: `assert perf.no_regression(s)` with no baseline
+    is true, and judged nothing. Recorded as an assert that held, it made the case a pass (CR94).
+
+    [] when anything else had a say. `gap and x == 1` did judge `x == 1`, of which nothing is seen here:
+    so only an expression that is one value -- a call, a name, `.ok` of one -- or all() and any() of such.
+    """
+    _at, _gaps = getattr(_ASKED, 'at', None), getattr(_ASKED, 'gaps', None)
+    _ASKED.at, _ASKED.gaps = None, None
+    if not _gaps or _at[1] != line or not _is_one_value(source):
+        return []
+    while frame is not None and (frame.f_code.co_filename, frame.f_lineno) != _at:
+        frame = frame.f_back
+    return [] if frame is None else list(_gaps.values())
+
+
+def _is_one_value(source: str) -> bool:
+    try:
+        _value = ast.parse(source.strip(), mode='eval').body
+    except (SyntaxError, ValueError, MemoryError, RecursionError):
+        return False
+    if isinstance(_value, ast.Call) and isinstance(_value.func, ast.Name) and _value.func.id in ('all', 'any'):
+        return not any(isinstance(_n, (ast.Compare, ast.BoolOp, ast.UnaryOp)) for _n in ast.walk(_value))
+    return isinstance(_value, (ast.Call, ast.Name, ast.Attribute, ast.Subscript, ast.Await, ast.NamedExpr))
 
 
 def together(checks: list) -> list:

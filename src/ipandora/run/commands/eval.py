@@ -169,7 +169,10 @@ class Command(CommandBase):
         if _gate['saturation_sentence']:
             print('  {}'.format(_gate['saturation_sentence']))
         print('  报告  {}'.format(_paths['html']))
-        if options.update_baseline:
+        _nothing = not _s['decided']
+        if options.update_baseline and _nothing:
+            print('  评测基线没有更新：没有一次试验得出结论')
+        elif options.update_baseline:
             print('  评测基线已更新  {}'.format(baseline.save(_path or baseline.default_path(), _run)))
         print('')
         # The verdict is the exit code, as for `ipandora run` and `merge`: a
@@ -177,7 +180,7 @@ class Command(CommandBase):
         # -- must fail the job that ran it. It always exited 0, so a CI gate on
         # an evaluation never fired.
         if options.update_baseline:
-            return 0
+            return 1 if _nothing else 0
         return 1 if _reasons else 0
 
     @staticmethod

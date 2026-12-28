@@ -1346,6 +1346,12 @@ def test_taking_any_one_of_the_tests_away_fails_the_gate():
     ('class A:\n    def __eq__(self, o) -> Check: ...', ['A.__eq__']),
     ('try:\n    x = 1\nexcept ImportError:\n    def f() -> Check: ...', []),
     ('if True:\n    def f() -> Check: ...', ['f']), ('async def f() -> Check: ...', ['f']),
+    # through a private one, or through two; not through a public one, which has its own test
+    ('def _g():\n    return Check()\ndef f():\n    return _g()', ['f']),
+    ('def _g():\n    return Check()\ndef _h():\n    return _g()\ndef f():\n    return _h()', ['f']),
+    ('class A:\n    def _g(self):\n        return Check()\n    def f(self):\n        return self._g()', ['A.f']),
+    ('def g():\n    return Check()\ndef f():\n    return g()', ['g']),
+    ('def f(r):\n    return r.failed()', []), ('def f():\n    return check.failed("a")', ['f']),
     ('def _f() -> Check: ...', []), ('class _A:\n    def f(self) -> Check: ...', []),
     ('def f(c: Check) -> bool: ...', []), ('def f() -> int:\n    return 1', [])])
 def test_what_counts_as_a_judgement(tmp_path, source, found):

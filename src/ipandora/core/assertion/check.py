@@ -102,6 +102,8 @@ class Check:
     def __getattribute__(self, name):
         if name in _READ and made.is_on() and not made.ours(sys._getframe(1)):
             made.use(self)
+            if name == 'ok':
+                made.asked(self, sys._getframe(1))
         return object.__getattribute__(self, name)
 
     def __eq__(self, other):
@@ -130,6 +132,7 @@ class Check:
         # whoever asks: the framework never does of its own, and it does of what a case's function
         # answered it -- `received(consumer, where=lambda m: that(m.key()) == 'a')`
         made.use(self)
+        made.asked(self, sys._getframe(1))
         return self.ok
 
     def __str__(self) -> str:

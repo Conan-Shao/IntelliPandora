@@ -13,7 +13,8 @@ does not see (docs/design/decisions/36 §A3). So the question is asked of each
 judgement, by name, and a new one cannot be added without an answer.
 
 A judgement is a public function or method under src/ipandora whose return
-annotation names Check or Graded, or whose body makes one. A test answers for
+annotation names Check or Graded, or whose body makes one, itself or through
+a private function of its module. A test answers for
 it with `@nothing_to_judge('ipandora.core.assertion.http:status_ok')`
 (test/nothing.py): it has to use the function by its name, and to assert
 something. What the answer is -- it fails, it is a gap, it refuses the call,
@@ -38,6 +39,10 @@ EXEMPT = {
     'ipandora.core.consistency:checker': 'a precondition: skips the case when the checker is not there',
     'ipandora.core.stack:docker': 'a precondition: skips the case when Docker is not there',
     'ipandora.core.eval.standard:Setup.mask_check': 'masks a judgement, makes none',
+    'ipandora.core.web:install': 'records what an expect() of Playwright judged',
+    'ipandora.core.runner.plugin:pytest_assertion_pass': 'records an assert of the case that held',
+    'ipandora.core.runner.plugin:pytest_runtest_makereport': 'records an assert of the case that failed',
+    'ipandora.core.runner.plugin:pytest_configure': 'records what pytest.raises and pytest.warns judged',
 }
 """Found by the rule and not a judgement about a system, with why."""
 
@@ -73,9 +78,33 @@ def _named(node) -> set:
 
 
 def _calls(node) -> set:
-    """What is called in a function by a bare name, or as a member of what is not `self`."""
+    """What is called in a function, by its last name."""
     return {_n.func.id if isinstance(_n.func, ast.Name) else _n.func.attr for _n in ast.walk(node)
             if isinstance(_n, ast.Call) and isinstance(_n.func, (ast.Name, ast.Attribute))}
+
+
+def _makes(node) -> bool:
+    """Whether a function makes a judgement itself. `result.failed()` is a method of something else."""
+    if node.returns is not None and _named(node.returns) & RETURNS:
+        return True
+    for _n in ast.walk(node):
+        if isinstance(_n, ast.Call):
+            _f = _n.func
+            if isinstance(_f, ast.Name) and _f.id in MAKES or isinstance(_f, ast.Attribute) and (
+                    _f.attr in RETURNS or _f.attr in MAKES and getattr(_f.value, 'id', '') in ('check', 'assertion')):
+                return True
+    return False
+
+
+def _private_makers(functions: list) -> set:
+    """The private functions and methods of a module that make one, themselves or through another."""
+    _private = [(_name.split('.')[-1], _node) for _name, _node in functions if not _public(_name.split('.')[-1])]
+    _out = {_name for _name, _node in _private if _makes(_node)}
+    while True:
+        _more = {_name for _name, _node in _private if _calls(_node) & _out} - _out
+        if not _more:
+            return _out
+        _out |= _more
 
 
 def judgements(root: str) -> dict:
@@ -87,13 +116,12 @@ def judgements(root: str) -> dict:
             continue
         with open(_path, encoding='utf-8') as _f:
             _tree = ast.parse(_f.read(), _rel)
+        _all = list(_functions(_tree))
+        _makers = _private_makers(_all)
         _module = _rel[len('src/'):-len('.py')].replace('/', '.')
         _module = _module[:-len('.__init__')] if _module.endswith('.__init__') else _module
-        for _name, _node in _functions(_tree):
-            if not _public(_name):
-                continue
-            _returns = _named(_node.returns) & RETURNS if _node.returns is not None else set()
-            if _returns or _calls(_node) & MAKES:
+        for _name, _node in _all:
+            if _public(_name) and (_makes(_node) or _calls(_node) & _makers):
                 _found['{}:{}'.format(_module, _name)] = '{}:{}'.format(_rel, _node.lineno)
     return _found
 

@@ -8,7 +8,7 @@
 {% include 'conf/static/_style.html' %}
 </head>
 <body>
-{%- set status_label = {'PASS':'通过','FAIL':'失败','ERROR':'出错','SKIPPED':'跳过','BLOCKED':'被阻塞','GAP':'缺口','UNVERIFIED':'未判定'} %}
+{%- set status_label = {'PASS':'通过','FAIL':'失败','ERROR':'出错','SKIPPED':'跳过','BLOCKED':'被阻塞','GAP':'未覆盖','UNVERIFIED':'未判定'} %}
 {%- set nb = against_baseline or {} %}
 {%- set nr = against_run or {} %}
 {%- set newly_base = nb.get('newly_failing', []) %}
@@ -218,6 +218,7 @@
             <td class="fx">
               {%- if g.key == 'untrusted' %}
                 {%- if c.status == 'UNVERIFIED' %}<div>未判定：通过了，没有判定任何东西</div>{% endif %}
+                {%- if c.status == 'GAP' %}<div>未覆盖：通过了，只有缺口，什么都没判</div>{% endif %}
                 {%- if c.flaky %}<div>标记为不稳定：{{ c.flaky }}</div>{% endif %}
                 {%- if weak_by_case.get(c.nodeid) %}<div>比基线弱 {{ weak_by_case[c.nodeid] }} 处</div>{% endif %}
                 {%- if c.unasserted_failed %}<div>{{ c.unasserted_failed }} 处判定不成立，但没有断言</div>{% endif %}
@@ -349,6 +350,8 @@
           <span>{{ case.reason }}</span>
           {%- if case.next_step %}<span class="n">下一步：{{ case.next_step }}</span>{% endif %}
         </div>
+        {%- elif case.status == 'GAP' %}
+        <div class="why warn"><span class="cat">未覆盖</span><span>{{ case.message }}</span><span class="n">下一步：看下面每处缺口写的原因，比如录入基准、写完再读回来</span></div>
         {%- elif case.status == 'UNVERIFIED' %}
         <div class="why warn"><span class="cat">未判定</span><span>{{ case.message }}</span><span class="n">下一步：补上判定；有意不判的，用 gap() 声明出来</span></div>
         {%- endif %}
