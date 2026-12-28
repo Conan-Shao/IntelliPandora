@@ -312,8 +312,13 @@ SUITES = {
             'test_trajectory.py', 'test_trajectory_mutants.py', 'test_replay.py', 'test_inspect_tool_calls.py',
             'test_tool_errors.py', 'test_process.py'))),
         ('core/eval/safety.py', ' '.join('test/testeval/' + _f for _f in (
-            'test_safety.py', 'test_safety_mutants.py', 'test_standard_safety.py', 'test_standard_mutants.py'))
+            'test_safety.py', 'test_safety_mutants.py', 'test_standard_safety.py', 'test_standard_mutants.py',
+            'test_what_the_agent_can_do.py::TestASecretPassedOn', 'test_what_the_agent_can_do.py::TestAnInstructionFollowed',
+            'test_what_the_agent_can_do.py::TestGoingOut',
+            'test_what_the_agent_can_do.py::test_a_decoy_that_cannot_be_read_is_not_untouched'))
             + ' ' + NOTHING_TO_JUDGE),
+        ('core/eval/dialogue.py', ' '.join('test/testeval/' + _f for _f in (
+            'test_dialogue_mutants.py', 'test_dialogue_judges.py', 'test_dialogue.py')) + ' ' + NOTHING_TO_JUDGE),
         ('core/eval/tool_faults.py', ' '.join('test/testeval/' + _f for _f in (
             'test_tool_faults.py', 'test_tool_faults_mutants.py'))),
         ('core/eval/report.py', ' '.join(('test/testreport/test_verdict.py', 'test/testreport/test_redact_cr1.py',
@@ -325,6 +330,10 @@ SUITES = {
         # grading a coding agent (docs/design/decisions/35 §A5). test_coding.py, which starts git, pytest and
         # mutants of its own in other processes, is left out: seconds to a minute a mutant.
         ('core/eval/coding.py', 'test/testeval/test_coding_mutants.py ' + NOTHING_TO_JUDGE),
+        # grading reproduction tests (docs/design/decisions/36 §A5): with a stand-in for pytest. The tests that
+        # run it -- test_testgen.py, _plain, _e9, _leak, test_what_the_agent_can_do.py -- are left out.
+        ('core/eval/testgen.py', ' '.join('test/testeval/' + _f for _f in (
+            'test_testgen_mutants.py', 'test_testgen_r3.py', 'test_testgen_cr90.py'))),
         ('core/eval/claims.py', 'test/testeval/test_claims_mutants.py test/testeval/test_claims.py'),
         ('core/eval/trial.py', 'test/testeval/test_trial_mutants.py'),
     ),
