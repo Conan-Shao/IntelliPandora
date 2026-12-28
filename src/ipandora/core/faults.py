@@ -233,9 +233,12 @@ class Backend:
       only that.
 
     What it may answer besides: whether the fault was hit. `watch(fault)` is
-    called once the fault is in effect, and `hit(fault, mark)` just before it is
-    undone, with what watch() returned -- a counter's value, say. Without them
-    the report says that nobody can tell.
+    called just before it is applied, and `hit(fault, mark)` just before it is
+    undone, with what watch() returned -- a counter's value, say. When that
+    cannot tell, `hit_after(fault, mark)` is asked once it is undone. Without
+    them the report says that nobody can tell. A fault that a shared fixture
+    keeps in effect is asked about case by case: watch() as one begins, hit()
+    as it ends.
     """
 
     name = ''
@@ -261,6 +264,10 @@ class Backend:
     def hit(self, fault: Fault, mark: Any) -> Hit:
         """Whether anything met `fault` since watch()."""
         return Hit(None, '这个后端不报告有没有流量经过')
+
+    def hit_after(self, fault: Fault, mark: Any) -> Optional[Hit]:
+        """The same, once `fault` is undone and hit() could not tell. None: nor can this."""
+        return None
 
 
 _BACKENDS: Dict[str, Any] = {}
@@ -398,37 +405,80 @@ class Toxiproxy(Backend):
     def watch(self, fault: Fault) -> Optional[Dict[str, float]]:
         return self.received(fault.proxy)
 
+    def _since(self, fault: Fault, mark: Dict[str, float]) -> Optional[Dict[str, float]]:
+        """The bytes of the connections that ended since `mark`: a connection is counted as it closes, for all its life."""
+        _now = self.received(fault.proxy)
+        if _now is None:
+            return None
+        if any(_now[_s] < mark[_s] for _s in STREAMS):
+            return _now                                     # started again meanwhile: it counts from 0
+        return {_s: _now[_s] - mark[_s] for _s in STREAMS}
+
     def hit(self, fault: Fault, mark: Optional[Dict[str, float]]) -> Hit:
-        _now = self.received(fault.proxy) if mark is not None else None
-        if fault.kind == 'down':
-            return self._hit_down(_now)
-        if mark is None or _now is None:
+        _ended = self._since(fault, mark) if mark is not None else None
+        if _ended is None:
             return Hit(None, NO_METRICS)
-        _passed = {_s: _now[_s] - mark[_s] for _s in STREAMS}
-        # a toxic acts on the bytes of its own stream; one that closes the connection after a while, on any
-        _bytes = sum(_passed.values()) if fault.kind == 'timeout' and fault.attributes.get('timeout') \
-            else _passed[fault.stream]
-        _way = {'downstream': '应答', 'upstream': '请求'}[fault.stream]
-        if not _bytes:
-            _other = sum(_passed.values())
-            return Hit(False, '故障期间没有流量经过代理 {}'.format(fault.proxy) if not _other else
-                       '故障作用在{}上，而代理 {} 只有另一个方向的 {:g} 字节经过'.format(_way, fault.proxy, _other))
-        _said = '代理 {} 经过 {:g} 字节'.format(fault.proxy, _bytes)
+        _all, _acted = sum(_ended.values()), _ended[fault.stream]
+        if fault.kind == 'down':
+            # it cut every connection there was; one refused since leaves no trace
+            return Hit(True, '停用时切断了经过代理 {} 的连接（一共传过 {:g} 字节）'.format(fault.proxy, _all)) if _all else \
+                Hit(None, '停用时没有连接开着；停用期间新来的连接直接被拒，没有记录')
+        # a toxic acts on the bytes of its own stream; timeout closes the connection, whatever passed
+        if not (_all if fault.kind == 'timeout' else _acted):
+            return Hit(None, '故障期间没有连接经过代理 {} 并结束。Toxiproxy 在连接关闭时才计数，'
+                             '一直开着的（连接池）看不见'.format(fault.proxy) if not _all else
+                       '故障作用在{}上，而代理 {} 这期间结束的连接里只有另一个方向的 {:g} 字节'.format(
+                           '应答' if fault.stream == 'downstream' else '请求', fault.proxy, _all))
+        _said = '经过代理 {} 的连接在故障期间结束，一共传过 {:g} 字节'.format(fault.proxy, _all)
         if fault.toxicity < 1:
             return Hit(None, '{}；每条连接只有 {:g}% 的可能受影响，这几条受没受影响不知道'.format(_said, 100 * fault.toxicity))
-        if fault.kind == 'slow_close':
-            return Hit(None, _said + '；故障只在关闭连接时起作用，这期间关没关不知道')
         return Hit(True, _said)
 
-    @staticmethod
-    def _hit_down(now: Optional[Dict[str, float]]) -> Hit:
-        # a refused connection leaves no trace. What went through the proxy before says whether the system uses it
-        if now is None:
-            return Hit(None, '代理停用时连接直接被拒，没有记录；而且 ' + NO_METRICS)
-        _before = sum(now.values())
-        if not _before:
-            return Hit(False, '从 Toxiproxy 启动到现在，没有一个字节经过这个代理：被测系统多半没有走它。先在没有故障时调通一次')
-        return Hit(None, '代理停用时连接直接被拒，没有记录；停用之前经过它 {:g} 字节'.format(_before))
+    def hit_after(self, fault: Fault, mark: Optional[Dict[str, float]]) -> Optional[Hit]:
+        """
+        Once it is undone. A `timeout` closes the connections it held as it goes, and `reset_peer` those that
+        carried anything: they are counted now, so none counted is none there was. A slowed connection is
+        still open, and unseen. With `faults.cut_to_confirm` it is cut, once, to be counted.
+        """
+        if mark is None:
+            return None
+        _closes = fault.kind in ('timeout', 'reset_peer') and fault.toxicity >= 1
+        _hit = self._counted(fault, mark, wait=_closes)
+        if _hit.hit or fault.toxicity < 1:
+            return _hit
+        _none = Hit(False, '故障期间没有流量经过代理 {}'.format(fault.proxy))
+        if _closes:
+            return _hit if self._since(fault, mark) is None else _none
+        if fault.kind == 'down':
+            # what it cut was all there was: with not a byte counted, nothing ever went through this proxy
+            _ever = self.received(fault.proxy)
+            return Hit(False, '从 Toxiproxy 启动到现在，没有一个字节经过代理 {}：被测系统多半没有走它。先在没有故障时调通一次'
+                       .format(fault.proxy)) if _ever is not None and not sum(_ever.values()) else _hit
+        if _settings().get('cut_to_confirm') is not True or not self._cut(fault.proxy):
+            return _hit
+        self._counted(fault, mark, wait=True)
+        _ended = self._since(fault, mark)
+        if _ended is None or sum(_ended.values()):
+            return Hit(None, '有连接开着，走代理 {}（撤销以后切断它们来确认）；故障期间用没用过不知道'.format(fault.proxy))
+        return _none
+
+    def _counted(self, fault: Fault, mark: Dict[str, float], wait: bool) -> Hit:
+        """hit(), given a moment when connections have just been closed: they are counted as they go."""
+        for _ in range(20 if wait else 1):                 # a second at most, and only while none is counted
+            _hit = self.hit(fault, mark)
+            if _hit.hit:
+                break
+            if wait:
+                time.sleep(0.05)
+        return _hit
+
+    def _cut(self, name: str) -> bool:
+        """Close every connection through a proxy, and let new ones in. Not one that a fault around this one disabled."""
+        if not (self.proxies().get(name) or {}).get('enabled'):
+            return False
+        self.enable(name, False)
+        self.enable(name, True)
+        return True
 
     def apply(self, fault: Fault) -> None:
         _acts(fault)
@@ -503,23 +553,36 @@ class _Open:
     outlasts the case it began in: each case after it has a record of its own, and an answer for its own time.
     """
 
-    def __init__(self, owner: Backend, fault: Fault, record: Dict[str, Any], allow_miss: bool):
+    def __init__(self, owner: Backend, fault: Fault, allow_miss: bool):
         from ipandora.core.evidence import recorder
-        self.owner, self.fault, self.first, self.record, self.allow_miss = owner, fault, record, record, allow_miss
+        self.owner, self.fault, self.allow_miss = owner, fault, allow_miss
+        self.first: Dict[str, Any] = {}
+        self.record = self.first
+        """The evidence of the case it began in, and of the one running now."""
+        self.answer = Hit(None, '')
         self.level, self.fixture = recorder.level(), recorder.fixture.rsplit('::', 1)[-1]
         self.meant = True
         """Whether the case running now asked for it, or runs while another's fixture keeps it in effect."""
-        self.watch()
 
     def watch(self) -> None:
         self.mark, self.problem = _asked(self.owner.watch, self.fault) if hasattr(self.owner, 'watch') else (None, '')
 
-    def note(self) -> None:
+    def ask(self) -> None:
         _hit, _problem = None, self.problem
         if not _problem and hasattr(self.owner, 'hit'):
             _hit, _problem = _asked(self.owner.hit, self.fault, self.mark)
         if not isinstance(_hit, Hit):
             _hit = Hit(None, '问不到：' + _problem if _problem else '这个后端不报告有没有流量经过')
+        self.answer = _hit
+
+    def ask_again(self) -> None:
+        """Once it is undone, when it could not be told before."""
+        if self.answer.hit is None and not self.problem and hasattr(self.owner, 'hit_after'):
+            _hit, _ = _asked(self.owner.hit_after, self.fault, self.mark)
+            self.answer = _hit if isinstance(_hit, Hit) else self.answer
+
+    def note(self) -> None:
+        _hit = self.answer
         self.record.update(hit=_hit.hit, hit_why=_hit.why, missed=_hit.hit is False and self.meant and not self.allow_miss)
         if self.record['missed']:
             from ipandora.core.assertion.check import gap
@@ -550,6 +613,7 @@ def case_began(fixtures) -> None:
 def case_ends() -> None:
     """It ends, and these faults do not: asked for its own time."""
     for _o in _open_here():
+        _o.ask()
         _o.note()
 
 
@@ -667,15 +731,18 @@ def injected(*faults: Fault, client: Optional[Backend] = None, allow_miss: bool 
             _locks.append(_lock(_target))
         for _fault in faults:
             _fault.name = _fault.name or '{}-{}'.format(_TOKEN, next(_COUNTER))
+            _o = _Open(_of(_fault), _fault, allow_miss)
+            _o.watch()                                      # before: a proxy disabled cuts its connections at once
             _of(_fault).apply(_fault)
             _applied.append(_fault)
             _entry = _evidence(_fault, time.time(), None, _of(_fault).where(),
                                _of(_fault).name or _fault.backend)
             _records.append(_entry)
             recorder.add_fault(_entry)
-            _opened.append(_Open(_of(_fault), _fault, _entry, allow_miss))
+            _o.first = _o.record = _entry
+            _opened.append(_o)
             with _GUARD:
-                _OPEN.append(_opened[-1])
+                _OPEN.append(_o)
         with _GUARD:
             _ACTIVE.extend(_records)
         yield _records
@@ -683,7 +750,7 @@ def injected(*faults: Fault, client: Optional[Backend] = None, allow_miss: bool 
         _errors = []
         # asked of all before any is undone: undoing one may start the counting of another again
         for _o in _opened:
-            _o.note()
+            _o.ask()
         with _GUARD:
             _OPEN[:] = [_o for _o in _OPEN if not any(_o is _x for _x in _opened)]
         for _fault, _record, _o in reversed(list(zip(_applied, _records, _opened))):
@@ -692,6 +759,9 @@ def injected(*faults: Fault, client: Optional[Backend] = None, allow_miss: bool 
             except BackendError as exc:
                 _errors.append(str(exc))
             _record['ended'] = _o.record['ended'] = time.time()
+        for _o in _opened:
+            _o.ask_again()
+            _o.note()
         with _GUARD:
             _ACTIVE[:] = [_r for _r in _ACTIVE if not any(_r is _x for _x in _records)]
         for _lock_held in reversed(_locks):

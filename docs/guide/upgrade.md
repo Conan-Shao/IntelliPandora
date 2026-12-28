@@ -156,7 +156,7 @@ grep -rnE "\[''\]|\[\"\"\]" 你的用例目录
 **改了什么**：
 
 - 故障撤销之前，框架问后端有没有流量经过它。一次也没有经过，而判定都成立的用例，原来算通过，现在是"未覆盖"，不计入通过率，退出码不变（加了 `--fail-on-unverified` 时是 1）。
-- 后端答不出来时，结果和原来一样，报告里多一句"无法确认"和原因。不带 `-proxy-metrics` 启动的 Toxiproxy、Chaos Mesh 都是这种。
+- 后端答不出来时，结果和原来一样，报告里多一句"无法确认"和原因。不带 `-proxy-metrics` 启动的 Toxiproxy、Chaos Mesh 都是这种；延迟、限速遇到一直开着的连接也是，除非打开 `faults.cut_to_confirm`（[打中了才算](faults.md#打中了才算)）。
 - 不起作用的故障直接报 `ValueError`：`latency(ms=0)`（没有 `jitter` 时）、`bandwidth(kbps=0)`、`slow_close(ms=0)`、`toxicity` 不在 0 到 1 之间、负数、`chaosmesh.delay(ms=0)`、`pods(mode='fixed:0')`。
 
 **谁会受影响**：用例注入了故障，而被测服务没有经过那个代理或容器；或者参数写成了 0。

@@ -1,5 +1,7 @@
 Unreleased
 ==============
+* fix (CR95, docs/design/reviews/95-CR95.md, faults; what #318 changed, corrected): Toxiproxy counts a connection as it closes, so a pool's, slowed all along, read as "nothing passed" and its case as no pass. What closes the connections it meets -- `timeout`, `reset_peer`, `down` -- is told for certain once it is undone; a latency with no connection ended "cannot be confirmed". A backend may answer after the undo too: `Backend.hit_after()`. A consistency verdict names the faults its history did not meet.
+* add (CR95, faults): `faults.cut_to_confirm`, off by default: once a latency or a bandwidth is undone, the proxy's connections are cut once, to tell whether it was met.
 * change (#318, decision 36 §A4, faults -- verdicts can change): a fault has to be hit to count. The backend is asked, before a fault is undone, whether anything met it: a service that does not go through the proxy "withstood" whatever was put on it, and the case passed. Such a case is "未覆盖" now, and its fault is not blamed for a failure; `injected(..., allow_miss=True)` where it need not be met. Toxiproxy tells when started with `-proxy-metrics`, netem by tc's counters; Chaos Mesh cannot, and the report says so.
 * change (#318, decision 36 §A4, faults): a fault that would do nothing is a ValueError: a latency of 0, a bandwidth of 0 (no limit, to Toxiproxy), `toxicity=0` or 30, Chaos Mesh's `fixed:0`.
 * fix (#318, faults): with `ALL_PROXY` set in the environment, a local Toxiproxy was asked for through that proxy, and was "not reachable".

@@ -8,7 +8,10 @@ A fault has to be hit to count (docs/design/decisions/36 §A4): what each backen
 is when nothing met its fault, and faults that would do nothing. Against the real Toxiproxy:
 test_faults.py, test/teststack/test_stack.py.
 """
+import socket
+import socketserver
 import textwrap
+import threading
 
 import pytest
 import requests
@@ -30,6 +33,26 @@ def case():
     recorder.begin('test_hit::case')
     yield lambda: recorder.current().checks
     recorder.end('test_hit::case')
+
+
+@pytest.fixture
+def echo():
+    """An upstream that keeps a connection open, and says back what it is told."""
+    class _Echo(socketserver.BaseRequestHandler):
+        def handle(self):
+            while True:
+                try:
+                    _data = self.request.recv(99)
+                except OSError:
+                    return
+                if not _data:
+                    return
+                self.request.sendall(_data)
+    with socketserver.ThreadingTCPServer(('127.0.0.1', 0), _Echo) as _s:
+        _s.daemon_threads = True
+        threading.Thread(target=_s.serve_forever, daemon=True).start()
+        yield '127.0.0.1:{}'.format(_s.server_address[1])
+        _s.shutdown()
 
 
 # -- faults that would do nothing ------------------------------------------------------------------
@@ -78,52 +101,141 @@ def _met(fault_, *calls):
     return _records[0]['hit'], _records[0]['hit_why'], _records[0]['missed']
 
 
+NOTHING = '故障期间没有流量经过代理 db'
+UNSEEN = '故障期间没有连接经过代理 db 并结束。Toxiproxy 在连接关闭时才计数，一直开着的（连接池）看不见'
+UNCOUNTED = '停用时没有连接开着；停用期间新来的连接直接被拒，没有记录'
+NEVER = '从 Toxiproxy 启动到现在，没有一个字节经过代理 db：被测系统多半没有走它。先在没有故障时调通一次'
+
+
+def _ended(n):
+    return '经过代理 db 的连接在故障期间结束，一共传过 {} 字节'.format(n)
+
+
+def _counts(monkeypatch, *said):
+    """A client whose counters read `said`, one after the other; the last from then on. Bytes, or None for no counters."""
+    _client, _said, _slept = faults.Toxiproxy('http://127.0.0.1:1'), list(said), []
+    monkeypatch.setattr(_client, 'received', lambda proxy: (
+        lambda _n: None if _n is None else {'upstream': _n, 'downstream': _n})(_said.pop(0) if len(_said) > 1 else _said[0]))
+    monkeypatch.setattr(faults.time, 'sleep', _slept.append)
+    return _client, _slept
+
+
+class TestOnceUndone:
+    """What the counters say late, or no longer say (CR95)."""
+
+    MARK = {'upstream': 0, 'downstream': 0}
+
+    def test_one_counted_late_is_waited_for(self, monkeypatch):
+        """The connections close a moment after it is undone: not yet counted is not "none"."""
+        _client, _slept = _counts(monkeypatch, *[0] * 19, 5)
+        assert _client.hit_after(faults.timeout('db'), self.MARK) == faults.Hit(True, _ended(10)) and len(_slept) == 19
+
+    def test_none_is_none_after_a_second(self, monkeypatch):
+        _client, _slept = _counts(monkeypatch, 0)
+        assert _client.hit_after(faults.reset_peer('db'), self.MARK) == faults.Hit(False, NOTHING)
+        assert 0.9 < sum(_slept) < 1.1
+
+    def test_one_that_closes_nothing_is_not_waited_for(self, monkeypatch):
+        _client, _slept = _counts(monkeypatch, 0)
+        assert _client.hit_after(faults.latency('db', 5), self.MARK) == faults.Hit(None, UNSEEN) and _slept == []
+
+    @pytest.mark.parametrize('fault_', [faults.timeout('db'), faults.reset_peer('db'), faults.down('db'), faults.latency('db', 5)],
+                             ids=lambda f: f.kind)
+    def test_counters_that_went_away_say_nothing(self, monkeypatch, fault_):
+        """Started again without -proxy-metrics: not known, never "not hit"."""
+        _client, _ = _counts(monkeypatch, None)
+        assert _client.hit_after(fault_, self.MARK) == faults.Hit(None, faults.NO_METRICS)
+
+
 class TestToxiproxy:
 
     def test_passed_and_not_passed(self, db, allowed, case):  # noqa: F811
         allowed.metrics = 'proxy'
-        assert _met(faults.latency('db', 1)) == (False, '故障期间没有流量经过代理 db', True)
+        assert _met(faults.reset_peer('db')) == (False, NOTHING, True)
         assert [(_c['kind'], _c['name'], _c['expr']) for _c in case()] == [
-            ('gap', '故障打中了被测系统：latency(db, jitter=0, latency=1)', '故障期间没有流量经过代理 db')]
-        _hit, _why, _missed = _met(faults.latency('db', 1), lambda: get(db))
-        assert _hit is True and _why.startswith('代理 db 经过 ') and not _missed and len(case()) == 1
+            ('gap', '故障打中了被测系统：reset_peer(db, timeout=0)', NOTHING)]
+        _hit, _why, _missed = _met(faults.reset_peer('db'), lambda: get(db))
+        assert _hit is True and '在故障期间结束' in _why and not _missed and len(case()) == 1
         # what went through before the fault met no fault
-        assert _met(faults.latency('db', 1))[0] is False
+        assert _met(faults.reset_peer('db'))[0] is False
+
+    def test_one_kept_open_is_not_seen(self, allowed, echo, case, monkeypatch):  # noqa: F811
+        db = 'http://{}/'.format(faults.proxy('db', '127.0.0.1:0', echo)['listen'])
+        """A connection is counted as it closes: a pool's, slowed all along, read "nothing passed", and the case was no pass (CR95)."""
+        allowed.metrics = 'proxy'
+        _host, _port = db.split('/')[2].split(':')
+        with socket.create_connection((_host, int(_port)), timeout=5) as _s:
+            def _ask():
+                _s.sendall(b'hi')
+                assert _s.recv(99) == b'hi'
+            _ask()
+            assert _met(faults.latency('db', 1), _ask) == (None, UNSEEN, False) and not case()
+            # cut to be counted, when that is allowed: there is one, and it may have been idle
+            monkeypatch.setattr(faults, '_settings', lambda: {'allowed': True, 'toxiproxy': allowed.url, 'cut_to_confirm': True})
+            _hit, _why, _ = _met(faults.latency('db', 1))
+            assert _hit is None and '有连接开着，走代理 db' in _why and not case()
+        assert _met(faults.latency('db', 1)) == (False, NOTHING, True)              # and none at all
+        assert allowed.proxies['db'].enabled
 
     @pytest.mark.parametrize('metrics', [None, 'runtime'])
     def test_one_that_does_not_count_cannot_tell(self, db, allowed, case, metrics):  # noqa: F811
         allowed.metrics = metrics
-        assert _met(faults.latency('db', 1), lambda: get(db)) == (None, faults.NO_METRICS, False)
-        assert _met(faults.down('db')) == (None, '代理停用时连接直接被拒，没有记录；而且 ' + faults.NO_METRICS, False)
+        for _fault in (faults.latency('db', 1), faults.reset_peer('db'), faults.down('db')):
+            assert _met(_fault) == (None, faults.NO_METRICS, False)
         assert not case()
 
-    @pytest.mark.parametrize('made,up,down_,hit,why', [
-        (faults.latency('db', 5), 0, 7, True, '代理 db 经过 7 字节'),
-        (faults.latency('db', 5), 7, 0, False, '故障作用在应答上，而代理 db 只有另一个方向的 7 字节经过'),
-        (faults.latency('db', 5, stream='upstream'), 7, 0, True, '代理 db 经过 7 字节'),
-        (faults.latency('db', 5, stream='upstream'), 0, 7, False, '故障作用在请求上，而代理 db 只有另一个方向的 7 字节经过'),
-        (faults.timeout('db'), 7, 0, False, '故障作用在应答上，而代理 db 只有另一个方向的 7 字节经过'),
-        (faults.timeout('db', 5), 7, 0, True, '代理 db 经过 7 字节'),        # it closes the connection whatever passed
-        (faults.reset_peer('db', 5), 7, 0, False, '故障作用在应答上，而代理 db 只有另一个方向的 7 字节经过'),
-        (faults.bandwidth('db', 5), 0, 7, True, '代理 db 经过 7 字节'),
-        (faults.latency('db', 5, toxicity=.3), 0, 7, None, '代理 db 经过 7 字节；每条连接只有 30% 的可能受影响，这几条受没受影响不知道'),
-        (faults.latency('db', 5, toxicity=.3), 0, 0, False, '故障期间没有流量经过代理 db'),
-        (faults.slow_close('db', 5), 0, 7, None, '代理 db 经过 7 字节；故障只在关闭连接时起作用，这期间关没关不知道'),
-        (faults.slow_close('db', 5), 0, 0, False, '故障期间没有流量经过代理 db'),
-        (faults.down('db'), 0, 0, None, '代理停用时连接直接被拒，没有记录；停用之前经过它 30 字节')])
-    def test_each_fault(self, monkeypatch, made, up, down_, hit, why):
+    @pytest.mark.parametrize('made,up,down_,before,after', [
+        (faults.latency('db', 5), 3, 7, (True, _ended(10)), None),
+        (faults.latency('db', 5), 7, 0, (None, '故障作用在应答上，而代理 db 这期间结束的连接里只有另一个方向的 7 字节'), None),
+        (faults.latency('db', 5, stream='upstream'), 0, 7, (None, '故障作用在请求上，而代理 db 这期间结束的连接里只有另一个方向的 7 字节'), None),
+        (faults.latency('db', 5), 0, 0, (None, UNSEEN), None), (faults.bandwidth('db', 5), 0, 0, (None, UNSEEN), None),
+        (faults.slow_close('db', 5), 0, 7, (True, _ended(7)), None), (faults.slow_close('db', 5), 0, 0, (None, UNSEEN), None),
+        (faults.latency('db', 5, toxicity=.3), 0, 7, (None, _ended(7) + '；每条连接只有 30% 的可能受影响，这几条受没受影响不知道'), None),
+        # these close what they met, so none counted is none
+        (faults.timeout('db'), 7, 0, (True, _ended(7)), None), (faults.timeout('db'), 0, 0, (None, UNSEEN), (False, NOTHING)),
+        (faults.timeout('db', 5), 0, 0, (None, UNSEEN), (False, NOTHING)),
+        (faults.reset_peer('db', 5), 0, 7, (True, _ended(7)), None), (faults.reset_peer('db', 5), 0, 0, (None, UNSEEN), (False, NOTHING)),
+        (faults.reset_peer('db', 5), 7, 0, (None, '故障作用在应答上，而代理 db 这期间结束的连接里只有另一个方向的 7 字节'), (False, NOTHING)),
+        (faults.reset_peer('db', toxicity=.3), 0, 0, (None, UNSEEN), None),
+        (faults.down('db'), 3, 4, (True, '停用时切断了经过代理 db 的连接（一共传过 7 字节）'), None),
+        (faults.down('db'), 0, 0, (None, UNCOUNTED), None)])
+    def test_each_fault(self, monkeypatch, made, up, down_, before, after):
         _t = faults.Toxiproxy('http://127.0.0.1:1')
+        monkeypatch.setattr(faults, '_settings', lambda: {})
+        monkeypatch.setattr(faults.time, 'sleep', lambda s: None)
         monkeypatch.setattr(_t, 'received', lambda proxy: {'upstream': 10 + up, 'downstream': 20 + down_})
-        assert _t.hit(made, {'upstream': 10, 'downstream': 20}) == faults.Hit(hit, why)
-        if made.kind != 'down':
-            assert _t.hit(made, None) == faults.Hit(None, faults.NO_METRICS)
+        _mark = {'upstream': 10, 'downstream': 20}
+        assert _t.hit(made, _mark) == faults.Hit(*before)
+        if before[0] is None:
+            assert _t.hit_after(made, _mark) == faults.Hit(*(after or before))
+        assert _t.hit(made, None) == faults.Hit(None, faults.NO_METRICS) and _t.hit_after(made, None) is None
+
+    def test_what_closes_is_waited_for_a_moment(self, monkeypatch):
+        _t, _reads = faults.Toxiproxy('http://127.0.0.1:1'), [0, 0, 0, 9, 9]
+        monkeypatch.setattr(faults.time, 'sleep', lambda s: None)
+        monkeypatch.setattr(_t, 'received', lambda proxy: {'upstream': 0, 'downstream': _reads.pop(0)})
+        assert _t.hit_after(faults.timeout('db'), {'upstream': 0, 'downstream': 0}) == faults.Hit(True, _ended(9))
+
+    def test_one_started_again_meanwhile(self, monkeypatch):
+        """Its counters start from 0: "经过 -62 字节，打中了" (CR95)."""
+        _t = faults.Toxiproxy('http://127.0.0.1:1')
+        monkeypatch.setattr(faults.time, 'sleep', lambda s: None)
+        for _now, _hit in (((0, 0), (False, NOTHING)), ((5, 5), (True, _ended(10))), ((40, 5), (True, _ended(45)))):
+            monkeypatch.setattr(_t, 'received', lambda proxy: {'upstream': _now[0], 'downstream': _now[1]})
+            assert _t.hit_after(faults.reset_peer('db'), {'upstream': 30, 'downstream': 40}) == faults.Hit(*_hit)
 
     def test_a_proxy_nothing_ever_went_through(self, db, allowed, case):  # noqa: F811
         allowed.metrics = 'proxy'
-        _hit, _why, _missed = _met(faults.down('db'))
-        assert _hit is False and _missed and '从 Toxiproxy 启动到现在，没有一个字节经过这个代理' in _why
+        assert _met(faults.down('db')) == (False, NEVER, True)
         get(db)
-        assert _met(faults.down('db'))[0] is None
+        assert _met(faults.down('db')) == (None, UNCOUNTED, False)
+
+    def test_one_that_another_fault_disabled_is_not_cut(self, db, allowed, monkeypatch):  # noqa: F811
+        allowed.metrics = 'proxy'
+        monkeypatch.setattr(faults, '_settings', lambda: {'allowed': True, 'toxiproxy': allowed.url, 'cut_to_confirm': True})
+        with faults.injected(faults.down('db')):
+            assert _met(faults.latency('db', 1))[0] is None
+            assert not allowed.proxies['db'].enabled
 
     @pytest.mark.parametrize('text,received', [
         ('', {'upstream': 0, 'downstream': 0}), ('go_goroutines 7\n', None),
@@ -187,12 +299,19 @@ class TestNetem:
             _set(*after)
         assert (_records[0]['hit'], _records[0]['hit_why']) == (hit, why)
 
-    @pytest.mark.parametrize('said', ['', 'qdisc netem 8001: root', '[]', '[{"kind": "noqueue"}]', '[{"kind": "netem"}]', '7'])
+    @pytest.mark.parametrize('said', ['', 'qdisc netem 8001: root', '[{"kind": "netem"}]', '[{}]', '7'])
     def test_a_tc_that_does_not_count(self, docker, said):  # noqa: F811
         docker.set(counters={'shop-db-1/eth0': said})
         with faults.injected(netem.delay(DB, 5)) as _records:
             pass
         assert (_records[0]['hit'], _records[0]['hit_why']) == (None, 'tc 没有给出这个 qdisc 的计数')
+
+
+def test_before_there_is_a_qdisc_it_has_counted_nothing(docker):  # noqa: F811
+    docker.set(counters={'shop-db-1/eth0': '[{"kind": "noqueue", "packets": 9}]'})
+    assert netem.Netem().watch(netem.delay(DB, 5)) == {'packets': 0, 'drops': 0, 'qlen': 0}
+    docker.set(counters={'shop-db-1/eth0': '[]'})
+    assert netem.Netem().watch(netem.delay(DB, 5)) == {'packets': 0, 'drops': 0, 'qlen': 0}
 
 
 def test_chaos_mesh_cannot_tell():
@@ -218,13 +337,13 @@ class TestAnyBackend:
             where, apply, undo = (lambda self: 'pond'), (lambda self, f: None), (lambda self, f: None)
         assert self._record(_Duck())['hit_why'] == '这个后端不报告有没有流量经过'
 
-    def test_asked_once_in_effect_and_before_it_is_undone(self, platform, monkeypatch):  # noqa: F811
+    def test_asked_around_the_fault(self, platform, monkeypatch):  # noqa: F811
         monkeypatch.setattr(platform, 'watch', lambda f: platform.log.append(('watch', f.kind)) or f.kind.upper(), raising=False)
         monkeypatch.setattr(platform, 'hit', lambda f, mark: platform.log.append(('hit', f.kind, mark)) or faults.Hit(True, 'x'))
         with faults.injected(fault('slow'), fault('lossy')):
             pass
         assert [_l[:2] for _l in platform.log] == [
-            ('apply', 'slow'), ('watch', 'slow'), ('apply', 'lossy'), ('watch', 'lossy'),
+            ('watch', 'slow'), ('apply', 'slow'), ('watch', 'lossy'), ('apply', 'lossy'),
             ('hit', 'slow'), ('hit', 'lossy'), ('undo', 'lossy'), ('undo', 'slow')]
         assert ('hit', 'slow', 'SLOW') in platform.log
 
@@ -240,6 +359,23 @@ class TestAnyBackend:
     def test_an_answer_that_is_none(self, platform, monkeypatch):  # noqa: F811
         monkeypatch.setattr(platform, 'hit', lambda f, mark: True)
         assert self._record(platform)['hit'] is None                       # not a Hit: nothing is made of it
+
+    @pytest.mark.parametrize('first,later,hit', [
+        (None, True, True), (None, False, False), (None, None, None), (True, False, True), (False, True, False)])
+    def test_asked_again_once_undone_when_it_could_not_tell(self, platform, monkeypatch, first, later, hit):  # noqa: F811
+        monkeypatch.setattr(platform, 'watch', lambda f: 5)
+        monkeypatch.setattr(platform, 'hit', lambda f, mark: faults.Hit(first, 'first'))
+        monkeypatch.setattr(platform, 'hit_after', lambda f, mark: platform.log.append(('after', mark)) or (
+            None if later is None else faults.Hit(later, 'later')))
+        _r = self._record(platform)
+        assert (_r['hit'], _r['hit_why']) == (hit, 'later' if first is None and later is not None else 'first')
+        assert _r['missed'] is (hit is False)
+        assert platform.log[-1] == (('after', 5) if first is None else ('undo', 'slow', 'orders'))
+
+        def _broken(f, mark):
+            raise OSError('gone')
+        monkeypatch.setattr(platform, 'hit_after', _broken)
+        assert self._record(platform)['hit_why'] == 'first'
 
     def test_allow_miss(self, platform, monkeypatch, case):  # noqa: F811
         monkeypatch.setattr(platform, 'hit', lambda f, mark: faults.Hit(False, 'none'))

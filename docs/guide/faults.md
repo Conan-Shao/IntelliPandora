@@ -51,7 +51,7 @@ def test_payment_degrades_cleanly_when_the_db_resets_connections():
 
 ## 打中了才算
 
-故障撤销之前，框架问后端：这段时间有没有流量经过它？答案写进证据和报告。
+故障撤销时，框架问后端：这段时间有没有流量经过它？答案写进证据和报告。
 
 | 答案 | 用例的结果 |
 |---|---|
@@ -72,13 +72,30 @@ services:
 
 | 后端 | 依据 | 答不了的 |
 |---|---|---|
-| Toxiproxy | 故障作用的那个方向上经过的字节数 | `down`：连接直接被拒，没有记录；但如果从来没有一个字节经过这个代理，判为没有打中。`toxicity` 小于 1：不知道选中了哪条连接。`slow_close`：不知道连接关没关 |
+| Toxiproxy | 故障期间结束的连接传过的字节数。**它在连接关闭时才计数** | 见下表 |
 | tc netem | 容器发出的包数；`loss` 看丢掉的包数，一个没丢就是没打中 | `corrupt`、`duplicate` 不到 100% 时，不知道影响了几个包 |
 | Chaos Mesh | 只报告故障已注入选中的 Pod | 全部 |
 
+Toxiproxy 的各种故障：
+
+| 故障 | 打中了 | 没有打中 | 无法确认 |
+|---|---|---|---|
+| `timeout`、`reset_peer` | 有连接被它断开 | 一条也没有 | — |
+| `down` | 停用时切断了开着的连接 | 从来没有一个字节经过这个代理 | 停用期间新来的连接直接被拒，没有记录 |
+| `latency`、`bandwidth`、`slow_close` | 有连接经过并结束 | 只有开了 `cut_to_confirm` 才答得出 | 没有连接结束：可能没人用，也可能是一直开着的连接池 |
+| 任何故障加 `toxicity` 小于 1 | — | — | 不知道选中了哪条连接 |
+
+延迟这类故障想得到确定的答案，在环境配置里打开 `cut_to_confirm`：撤销以后，把经过这个代理的连接切断一次，让 Toxiproxy 计数。一个字节也没有，就是没有打中。**代价是被测服务的连接池会断一次**，紧接着的第一个请求可能失败，所以默认不开：
+
+```yaml
+faults:
+  allowed: true
+  cut_to_confirm: true
+```
+
 - **本来就可以不经过故障的**，写明 `allow_miss=True`：比如验证"推荐服务断了，下单不受影响"，下单可能根本不去问推荐服务。
 - **数的是代理，不是用例**：别的用例同时在用这个代理，它的流量也会算进来。不能被故障影响的用例本来就该声明 `@pytest.mark.resource('fault:<代理名>')`，声明了就不会同时跑。
-- 会话级、模块级夹具里注入的故障，每条用到这个夹具的用例各算自己那一段；只是在这期间跑、没有用到它的，不要求打中。
+- 会话级、模块级夹具里注入的故障，每条用到这个夹具的用例各算自己那一段；只是在这期间跑、没有用到它的，不要求打中。夹具撤销故障之前就结束的用例，Toxiproxy 多半答"无法确认"。
 
 ## 保证
 
@@ -189,7 +206,7 @@ class ChaosPlatform(faults.Backend):
     def apply(self, fault):                          # 返回时故障已经生效；做不到就抛 faults.BackendError
         self.experiments[fault.name] = (fault.target, fault.kind, dict(fault.attributes))
 
-    def watch(self, fault):                          # 可以不写：故障生效后立即调用，返回 hit() 要用的起点
+    def watch(self, fault):                          # 可以不写：故障生效之前调用，返回 hit() 要用的起点
         return self.calls_through(fault.target)
 
     def hit(self, fault, mark):                      # 可以不写：撤销之前调用，回答有没有打中；答不出时第一个参数写 None
@@ -221,7 +238,7 @@ faults:
   backends: [toxiproxy, chaos-platform]
 ```
 
-后端只负责加和撤。其余的不论哪个后端都由框架做，接入方不用、也不能改：没打开就不许注入（`prod` 永远不许）；同一个目标同时只有一个注入者（资源锁 `fault:<目标>`）；每个故障写进证据，带起止时间和 `backend`、`via`；生效期间的传输错误带标记，归因为"注入的故障"；离开 `with` 块一定撤销。后端要保证的只有三条：`apply` 返回时故障已经生效，失败就抛 `BackendError`、什么都不留；`undo` 只撤这一个，重复调用不报错；它创建的东西都用 `fault.name` 命名（以 `ipandora-` 开头），`clean()` 才找得到。`watch()` 和 `hit()` 不写也可以，报告里就写"这个后端不报告有没有流量经过"。
+后端只负责加和撤。其余的不论哪个后端都由框架做，接入方不用、也不能改：没打开就不许注入（`prod` 永远不许）；同一个目标同时只有一个注入者（资源锁 `fault:<目标>`）；每个故障写进证据，带起止时间和 `backend`、`via`；生效期间的传输错误带标记，归因为"注入的故障"；离开 `with` 块一定撤销。后端要保证的只有三条：`apply` 返回时故障已经生效，失败就抛 `BackendError`、什么都不留；`undo` 只撤这一个，重复调用不报错；它创建的东西都用 `fault.name` 命名（以 `ipandora-` 开头），`clean()` 才找得到。`watch()` 和 `hit()` 不写也可以，报告里就写"这个后端不报告有没有流量经过"；要等撤销以后才答得出的，再写一个 `hit_after(fault, mark)`。
 
 ## 和一致性检查一起用
 

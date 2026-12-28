@@ -55,6 +55,7 @@ DEFAULT_IMAGE = ('ghcr.io/chaos-mesh/chaos-daemon@'
                  'sha256:5e735d875fe7cdfbb7366d7826ab67d39a36c4ba26632cc928207abab7e5257d')
 """An image with tc (iproute2): Chaos Mesh's daemon, already admitted (docs/security/components.md)."""
 
+COUNTERS = ('packets', 'drops', 'qlen')
 KINDS = ('delay', 'loss', 'corrupt', 'duplicate', 'rate')
 
 
@@ -264,12 +265,15 @@ class Netem(faults.Backend):
             self._active[fault.proxy] = _now
 
     def _counted(self, target: str, dev: str) -> Optional[Dict[str, int]]:
-        """Packets the qdisc has let out, dropped and still holds; None when tc does not say."""
+        """
+        Packets the netem qdisc has let out, dropped and still holds: 0 of each before there is one.
+        None when tc does not say.
+        """
         _out = self.tc(target, ['-s', '-j', 'qdisc', 'show', 'dev', dev])
         try:
-            _q = next(_x for _x in json.loads(_out) if _x.get('kind') == 'netem')
-            return {_k: int(_q[_k]) for _k in ('packets', 'drops', 'qlen')}
-        except (ValueError, KeyError, TypeError, AttributeError, StopIteration):
+            _q = next((_x for _x in json.loads(_out) if _x['kind'] == 'netem'), dict.fromkeys(COUNTERS, 0))
+            return {_k: int(_q[_k]) for _k in COUNTERS}
+        except (ValueError, KeyError, TypeError, AttributeError):
             return None
 
     def watch(self, fault: faults.Fault) -> Optional[Dict[str, int]]:

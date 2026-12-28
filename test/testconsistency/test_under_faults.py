@@ -185,6 +185,19 @@ class TestAnnotations:
         assert _h._under_faults() == '；其中 1 个操作发生在注入的故障期间（latency(replication, jitter=0, latency=1)）'
         assert History()._under_faults() == ''
 
+    @pytest.mark.parametrize('hit,said', [(True, ''), (None, ''), (False, '，但没有打中：latency(replication)')])
+    def test_a_fault_it_did_not_meet_is_named(self, hit, said):
+        """"3 operations ran under the fault", of a service that does not go through the proxy (CR95)."""
+        from ipandora.core.evidence import recorder
+        _h = History()
+        _h.ops = [{'type': 'invoke', 'process': 0, 'f': 'add', 'faults': ['latency(replication)']}]
+        recorder.begin('t')
+        try:
+            recorder.add_fault({'description': 'latency(replication)', 'hit': hit})
+            assert _h._under_faults() == '；其中 1 个操作发生在注入的故障期间（latency(replication)）' + said
+        finally:
+            recorder.end('t')
+
 
 def _answer(monkeypatch, result):
     monkeypatch.setattr(consistency, 'checker', lambda: ('java', 'x.jar'))

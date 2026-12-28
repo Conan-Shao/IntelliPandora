@@ -106,7 +106,7 @@ def test_orders_say_so_when_the_db_is_gone(orders, db):
 
 - 要在 `conf/config.yaml` 里写 `faults: {allowed: true}`，只在本地和 CI 用自己的环境。
 - **注入前后的两条判定不能省**：依赖本来就不通时，"注入以后出错"也会成立，但什么都没测到。
-- Toxiproxy 带 `-proxy-metrics` 启动（`command: ["-host=0.0.0.0", "-proxy-metrics"]`），报告才说得出故障有没有打中。没有打中的用例显示"未覆盖"，不算通过：先查被测服务的配置是不是指向代理的端口。`allow_miss=True` 只用在本来就可以不访问这个依赖的用例上，不要拿它消掉"没有打中"。
+- Toxiproxy 带 `-proxy-metrics` 启动（`command: ["-host=0.0.0.0", "-proxy-metrics"]`），报告才说得出故障有没有打中（延迟、限速遇到连接池时说不出，`timeout`、`reset_peer` 说得出）。没有打中的用例显示"未覆盖"，不算通过：先查被测服务的配置是不是指向代理的端口。`allow_miss=True` 只用在本来就可以不访问这个依赖的用例上，不要拿它消掉"没有打中"。
 - `injected()` 自己会占住 `fault:<代理名>` 这个资源；只是用到这个依赖、不能被别人的故障影响的用例，才标 `@pytest.mark.resource('fault:db')`。
 
 ## Android / iOS
