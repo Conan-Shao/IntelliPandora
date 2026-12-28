@@ -295,7 +295,7 @@ def real_toxiproxy(monkeypatch):
     _port = _free_port()        # handed to Toxiproxy to bind: closed_port() (test/ports.py) would hold it
     _name = 'ipandora-toxiproxy-{}'.format(_port)
     _run = subprocess.run(['docker', 'run', '-d', '--rm', '--name', _name, '--network', 'host', _image,
-                           '-host', '127.0.0.1', '-port', str(_port)], capture_output=True, text=True)
+                           '-host', '127.0.0.1', '-port', str(_port), '-proxy-metrics'], capture_output=True, text=True)
     assert _run.returncode == 0, 'IPANDORA_REQUIRE_DOCKER is set and Docker cannot start Toxiproxy: ' + _run.stderr
     _url = 'http://127.0.0.1:{}'.format(_port)
     try:
@@ -323,6 +323,19 @@ def test_against_a_real_toxiproxy(real_toxiproxy, upstream, monkeypatch, tmp_pat
             with pytest.raises(requests.ConnectionError):
                 get('http://{}/'.format(_p['listen']))
         assert get('http://{}/'.format(_p['listen'])).text == 'ok'
+        if not os.environ.get('IPANDORA_REQUIRE_DOCKER'):
+            return                                          # not one started here: it may not count
+        # hit and not hit, by the counters of the real one (decision 36 §A4)
+        for _fault in (faults.latency('ipandora-selftest', 1), faults.latency('ipandora-selftest', 1, stream='upstream'),
+                       faults.timeout('ipandora-selftest', 50), faults.reset_peer('ipandora-selftest')):
+            with faults.injected(_fault) as _missed:
+                pass
+            with faults.injected(_fault) as _met:
+                try:
+                    get('http://{}/'.format(_p['listen']))
+                except requests.RequestException:
+                    pass
+            assert (_missed[0]['hit'], _met[0]['hit']) == (False, True), (_fault.describe(), _missed, _met)
     finally:
         faults.Toxiproxy().delete_proxy('ipandora-selftest')
 

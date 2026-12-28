@@ -258,6 +258,13 @@ class Command(CommandBase):
             print('  {} 条只有未覆盖的判定，什么都没判：{}'.format(
                 len(_gap_only), '、'.join(_c.name for _c in _gap_only[:3]) + ('…' if len(_gap_only) > 3 else '')))
 
+        _missed = [_c for _c in report.cases if _c.status == 'GAP' and _c.missed_faults]
+        if _missed:
+            print('  {} 条注入的故障没有打中，不计入通过率：'.format(len(_missed)))
+            for _case in _missed[:5]:
+                _f = next(_x for _x in _case.faults if _x.get('missed'))
+                print('    {}  {}：{}'.format(_case.name, _f.get('description'), _f.get('hit_why')))
+
         _left = sorted(((_c, _m) for _c in report.cases for _m in _c.unasserted), key=lambda _p: bool(_p[1].get('ok')))
         if _left:
             print('  {} 处判定写了但没有断言：'.format(len(_left)))

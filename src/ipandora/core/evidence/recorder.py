@@ -201,6 +201,10 @@ class Recorder:
         self._local.current = _stack.pop() if _stack else None
         return _current
 
+    def level(self) -> int:
+        """How many cases are open on this thread: more than one inside a case that calls run() itself."""
+        return len(getattr(self._local, 'stack', None) or [])
+
     def current(self) -> Optional[CaseEvidence]:
         """This thread's case evidence, for handing to another thread; None outside a case."""
         return getattr(self._local, 'current', None)

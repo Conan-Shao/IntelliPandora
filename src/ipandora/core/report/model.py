@@ -37,7 +37,8 @@ class Status:
     """
     The case passed, and all it has is gaps: declared with gap(), or what a
     judgement says when there was nothing to judge -- no baseline yet, a
-    history in which nothing was read. Inconclusive, not a pass.
+    history in which nothing was read. Or the fault it injected was met by
+    nothing (core/faults.py). Inconclusive, not a pass.
     """
 
     UNVERIFIED = 'UNVERIFIED'
@@ -200,6 +201,11 @@ class ReportCase:
     def judgements(self) -> List[Dict[str, Any]]:
         # not a shared fixture's: which case it ran in is chance, and differs in a parallel run
         return [_c for _c in self.checks if _c.get('kind') != 'gap' and not _c.get('fixture')]
+
+    @property
+    def missed_faults(self) -> List[str]:
+        """The faults it injected that nothing met."""
+        return [str(_f.get('description') or _f.get('kind')) for _f in self.faults if _f.get('missed')]
 
     @property
     def gaps(self) -> List[Dict[str, Any]]:
@@ -387,7 +393,11 @@ class ReportData:
             if _unverified:
                 _parts.append('{} 条用例通过了但什么都没判定'.format(_unverified))
                 _reasons.append({'kind': 'unverified', 'count': _unverified, 'gated': self.gate_unverified})
-            _gap_only = self._count(Status.GAP)
+            _missed = sum(1 for _c in self.cases if _c.status == Status.GAP and _c.missed_faults)
+            if _missed:
+                _parts.append('{} 条用例注入的故障没有打中，没有验证到故障下的行为'.format(_missed))
+                _reasons.append({'kind': 'missed_fault', 'count': _missed, 'gated': self.gate_unverified})
+            _gap_only = self._count(Status.GAP) - _missed
             if _gap_only:
                 _parts.append('{} 条用例只有未覆盖的判定，什么都没判'.format(_gap_only))
                 _reasons.append({'kind': 'gap', 'count': _gap_only, 'gated': self.gate_unverified})
@@ -423,7 +433,9 @@ class ReportData:
             return ''
         _kinds = {_r['kind']: _r['count'] for _r in self.verdict['reasons'] if _r['kind'] != 'weakened' and _r.get('gated')}
         _cases = _kinds.get('unverified', 0) + _kinds.get('gap', 0)
+        _missed = _kinds.get('missed_fault', 0)
         return '；'.join((['{} 条用例什么都没判'.format(_cases)] if _cases else [])
+                        + (['{} 条用例注入的故障没有打中'.format(_missed)] if _missed else [])
                         + (['没有一条用例给出结论'] if 'nothing_conclusive' in _kinds else []))
 
     @property

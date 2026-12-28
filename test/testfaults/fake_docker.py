@@ -28,6 +28,8 @@ def main(argv):
             print('docker: Error response from daemon: No such container: {}.'.format(_target), file=sys.stderr)
             return 125
         _tc = argv[argv.index('--entrypoint') + 3:]          # after 'tc' and the image
+        _stats = _tc[:2] == ['-s', '-j']                     # tc's counters: the state's `counters`, by container/dev
+        _tc = _tc[2:] if _stats else _tc
         _verb, _dev = _tc[1], _tc[3]
         _key = '{}/{}'.format(_target, _dev)
         _behaviour = _state.get('behaviour', '')
@@ -36,6 +38,10 @@ def main(argv):
                 print('Error: Exclusivity flag on, cannot modify.', file=sys.stderr)
                 return 2
             _state['qdiscs'][_key] = _tc[_tc.index('netem') + 1:]
+            return 0
+        if _verb == 'show' and _stats:
+            _counters = _state.get('counters', {}).get(_key, {'packets': 0, 'drops': 0, 'qlen': 0})
+            print(_counters if isinstance(_counters, str) else json.dumps([dict(_counters, kind='netem', handle='8001:')]))
             return 0
         if _verb == 'show':
             if _key in _state['qdiscs'] and _behaviour != 'not-shown':

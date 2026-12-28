@@ -257,6 +257,8 @@ def test_an_issue_is_made_all_the_same_when_the_receiver_is_down(url, page_as, h
 
 **第一条判定不能省。** 我们最初没写它，"断开以后投递失败"很快就通过了，但那是因为 Gitea 默认禁止访问内网地址，通知一次都没有发出去过，和故障无关。先证明没有故障时是通的，"注入以后不通"才说明问题。
 
+反过来的情况框架会查：Gitea 没有经过这个代理时，断开它当然没有影响，判定都会成立。Toxiproxy 带 `-proxy-metrics` 启动，报告就能写明故障有没有打中；没有打中的用例不算通过（[打中了才算](faults.md#打中了才算)）。
+
 ## 8. 页面性能
 
 ```python

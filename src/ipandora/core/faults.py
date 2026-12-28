@@ -38,6 +38,14 @@ fault is in effect says so in its message, and is "an injected fault the
 system did not withstand", not "the environment is down". A real outage
 after the block is still the environment.
 
+**A fault has to be hit to count** (decision 36 §A4). A service that does not go
+through the proxy withstands anything put on it, and the case read as a pass. So
+the backend is asked, as the fault is undone, whether anything met it: the
+answer is in the evidence, and a case whose fault nothing met is not a pass
+("未覆盖"). A backend that cannot tell says so. A fault that may well not be met
+-- "the page does not need the recommendations" -- is injected with
+`allow_miss=True`.
+
 Backends (decision 18 addendum, D4b): what injects a fault is a `Backend` --
 apply, undo, clean up after a killed run, say where it acts. Toxiproxy is the
 built-in one. The rest stays here, whatever the backend: the safety switch,
@@ -48,6 +56,7 @@ registered with `faults.register()`; a fault names its backend.
 import contextlib
 import itertools
 import os
+import re
 import threading
 import time
 from dataclasses import dataclass, field
@@ -104,29 +113,56 @@ class Fault:
                                      '' if self.toxicity >= 1 else ', toxicity={:g}'.format(self.toxicity))
 
 
+STREAMS = ('downstream', 'upstream')
+
+
+def _acts(fault: Fault) -> Fault:
+    """
+    The same fault, unless it would do nothing: Toxiproxy takes a latency of 0, and a case that
+    injected it "withstood the fault".
+    """
+    _a, _no = fault.attributes, ''
+    if fault.stream not in STREAMS:
+        _no = 'stream= is one of {}, not {!r}'.format(', '.join(STREAMS), fault.stream)
+    elif not 0 < fault.toxicity <= 1:
+        _no = 'toxicity= is the share of connections it acts on, above 0 and at most 1 (0.05 is 5%), not {:g}'.format(
+            fault.toxicity)
+    elif any(isinstance(_v, (int, float)) and _v < 0 for _v in _a.values()):
+        _no = 'less than 0'
+    elif fault.kind == 'latency' and not (_a.get('latency') or _a.get('jitter')):
+        _no = 'ms= is 0 and there is no jitter: nothing would be slower'
+    elif fault.kind == 'bandwidth' and not _a.get('rate'):
+        _no = 'kbps= is 0, which Toxiproxy takes for no limit; timeout() lets nothing through'
+    elif fault.kind == 'slow_close' and not _a.get('delay'):
+        _no = 'ms= is 0: nothing would be slower'
+    if _no:
+        raise ValueError('faults.{}({!r}): {}'.format(fault.kind, fault.proxy, _no))
+    return fault
+
+
 def latency(proxy: str, ms: int, jitter: int = 0, stream: str = 'downstream', toxicity: float = 1.0) -> Fault:
     """Every chunk of data is held `ms` (± `jitter`) milliseconds."""
-    return Fault(proxy, 'latency', {'latency': int(ms), 'jitter': int(jitter)}, stream, toxicity)
+    return _acts(Fault(proxy, 'latency', {'latency': int(ms), 'jitter': int(jitter)}, stream, toxicity))
 
 
 def bandwidth(proxy: str, kbps: int, stream: str = 'downstream') -> Fault:
     """At most `kbps` KB/s gets through."""
-    return Fault(proxy, 'bandwidth', {'rate': int(kbps)}, stream)
+    return _acts(Fault(proxy, 'bandwidth', {'rate': int(kbps)}, stream))
 
 
 def timeout(proxy: str, ms: int = 0, stream: str = 'downstream') -> Fault:
     """Nothing gets through; after `ms` the connection is closed (0: held open, silent, until undone)."""
-    return Fault(proxy, 'timeout', {'timeout': int(ms)}, stream)
+    return _acts(Fault(proxy, 'timeout', {'timeout': int(ms)}, stream))
 
 
 def reset_peer(proxy: str, after_ms: int = 0, stream: str = 'downstream', toxicity: float = 1.0) -> Fault:
     """Connections are reset (TCP RST) after `after_ms`: an abrupt failure, not a clean close."""
-    return Fault(proxy, 'reset_peer', {'timeout': int(after_ms)}, stream, toxicity)
+    return _acts(Fault(proxy, 'reset_peer', {'timeout': int(after_ms)}, stream, toxicity))
 
 
 def slow_close(proxy: str, ms: int, stream: str = 'downstream') -> Fault:
     """Closing the connection is delayed by `ms`."""
-    return Fault(proxy, 'slow_close', {'delay': int(ms)}, stream)
+    return _acts(Fault(proxy, 'slow_close', {'delay': int(ms)}, stream))
 
 
 def down(proxy: str) -> Fault:
@@ -165,6 +201,16 @@ def _require_allowed() -> None:
 
 # -- backends --------------------------------------------------------------------------------
 
+@dataclass(frozen=True)
+class Hit:
+    """
+    Whether anything met a fault while it was in effect: True, False, or None when the backend cannot
+    tell -- and why, for the report. "Cannot tell" is never True.
+    """
+    hit: Optional[bool]
+    why: str
+
+
 class Backend:
     """
     What injects faults. Subclass it to reach another fault platform, and
@@ -185,6 +231,11 @@ class Backend:
     - everything it creates is named with `fault.name`, which starts with
       PREFIX, so `clean()` can find what a killed run left behind and remove
       only that.
+
+    What it may answer besides: whether the fault was hit. `watch(fault)` is
+    called once the fault is in effect, and `hit(fault, mark)` just before it is
+    undone, with what watch() returned -- a counter's value, say. Without them
+    the report says that nobody can tell.
     """
 
     name = ''
@@ -202,6 +253,14 @@ class Backend:
     def clean(self) -> List[str]:
         """Remove every fault named PREFIX...; return what was removed."""
         return []
+
+    def watch(self, fault: Fault) -> Any:
+        """What hit() needs to tell what came after now."""
+        return None
+
+    def hit(self, fault: Fault, mark: Any) -> Hit:
+        """Whether anything met `fault` since watch()."""
+        return Hit(None, '这个后端不报告有没有流量经过')
 
 
 _BACKENDS: Dict[str, Any] = {}
@@ -238,6 +297,15 @@ def configured() -> List[str]:
 
 # -- Toxiproxy -------------------------------------------------------------------------------
 
+DIRECT = {'http': None, 'https': None, 'all': None}
+"""No HTTP proxy of the environment's between us and Toxiproxy. `all` too: with ALL_PROXY set and no
+NO_PROXY, a local Toxiproxy was asked for through the proxy, and was "not reachable"."""
+
+_SERIES = re.compile(r'^toxiproxy_proxy_received_bytes_total\{(?P<labels>.*)\}\s+(?P<value>\S+)', re.MULTILINE)
+_LABEL = re.compile(r'(\w+)="((?:[^"\\]|\\.)*)"')
+NO_METRICS = 'Toxiproxy 没有带 -proxy-metrics 启动，不记录有没有流量经过'
+
+
 class Toxiproxy(Backend):
     """A small client for Toxiproxy's HTTP API (v2), and the built-in backend."""
 
@@ -251,7 +319,7 @@ class Toxiproxy(Backend):
         import requests
         try:
             _r = requests.request(method, self.url + path, json=body, timeout=self.timeout,
-                                  proxies={'http': None, 'https': None})
+                                  proxies=DIRECT)
         except requests.RequestException as exc:
             raise ToxiproxyError('Toxiproxy at {} is not reachable: {}'.format(self.url, exc)) from None
         if _r.status_code not in ok:
@@ -266,7 +334,7 @@ class Toxiproxy(Backend):
         import requests
         try:
             return requests.get(self.url + '/version', timeout=self.timeout,
-                                proxies={'http': None, 'https': None}).text.strip()
+                                proxies=DIRECT).text.strip()
         except requests.RequestException as exc:
             raise ToxiproxyError('Toxiproxy at {} is not reachable: {}'.format(self.url, exc)) from None
 
@@ -297,12 +365,73 @@ class Toxiproxy(Backend):
     def remove_toxic(self, proxy: str, name: str) -> None:
         self._call('DELETE', '/proxies/{}/toxics/{}'.format(proxy, name), ok=(200, 204, 404))
 
+    def received(self, proxy: str) -> Optional[Dict[str, float]]:
+        """
+        The bytes `proxy` has read since Toxiproxy started, by stream: what the client sent (upstream)
+        and what the dependency answered (downstream). None when it does not count them: it does when
+        started with -proxy-metrics.
+        """
+        import requests
+        try:
+            _r = requests.get(self.url + '/metrics', timeout=self.timeout, proxies=DIRECT)
+        except requests.RequestException as exc:
+            raise ToxiproxyError('Toxiproxy at {} is not reachable: {}'.format(self.url, exc)) from None
+        if _r.status_code != 200:
+            return None
+        _all = [(dict(_LABEL.findall(_m['labels'])), float(_m['value'])) for _m in _SERIES.finditer(_r.text)]
+        if not _all and re.search(r'^go_', _r.text, re.MULTILINE):
+            # -runtime-metrics answers here too. A proxy's counter appears with its first byte, so with no
+            # counter of any there is no telling "nothing yet" from "not counted"
+            return None
+        _out = dict.fromkeys(STREAMS, 0.0)
+        for _labels, _value in _all:
+            if re.sub(r'\\(.)', lambda _m: '\n' if _m[1] == 'n' else _m[1], _labels.get('proxy', '')) == proxy \
+                    and _labels.get('direction') in _out:
+                _out[_labels['direction']] += _value       # more than one when it was made to listen elsewhere
+        return _out
+
     # -- as a Backend
 
     def where(self) -> str:
         return self.url
 
+    def watch(self, fault: Fault) -> Optional[Dict[str, float]]:
+        return self.received(fault.proxy)
+
+    def hit(self, fault: Fault, mark: Optional[Dict[str, float]]) -> Hit:
+        _now = self.received(fault.proxy) if mark is not None else None
+        if fault.kind == 'down':
+            return self._hit_down(_now)
+        if mark is None or _now is None:
+            return Hit(None, NO_METRICS)
+        _passed = {_s: _now[_s] - mark[_s] for _s in STREAMS}
+        # a toxic acts on the bytes of its own stream; one that closes the connection after a while, on any
+        _bytes = sum(_passed.values()) if fault.kind == 'timeout' and fault.attributes.get('timeout') \
+            else _passed[fault.stream]
+        _way = {'downstream': '应答', 'upstream': '请求'}[fault.stream]
+        if not _bytes:
+            _other = sum(_passed.values())
+            return Hit(False, '故障期间没有流量经过代理 {}'.format(fault.proxy) if not _other else
+                       '故障作用在{}上，而代理 {} 只有另一个方向的 {:g} 字节经过'.format(_way, fault.proxy, _other))
+        _said = '代理 {} 经过 {:g} 字节'.format(fault.proxy, _bytes)
+        if fault.toxicity < 1:
+            return Hit(None, '{}；每条连接只有 {:g}% 的可能受影响，这几条受没受影响不知道'.format(_said, 100 * fault.toxicity))
+        if fault.kind == 'slow_close':
+            return Hit(None, _said + '；故障只在关闭连接时起作用，这期间关没关不知道')
+        return Hit(True, _said)
+
+    @staticmethod
+    def _hit_down(now: Optional[Dict[str, float]]) -> Hit:
+        # a refused connection leaves no trace. What went through the proxy before says whether the system uses it
+        if now is None:
+            return Hit(None, '代理停用时连接直接被拒，没有记录；而且 ' + NO_METRICS)
+        _before = sum(now.values())
+        if not _before:
+            return Hit(False, '从 Toxiproxy 启动到现在，没有一个字节经过这个代理：被测系统多半没有走它。先在没有故障时调通一次')
+        return Hit(None, '代理停用时连接直接被拒，没有记录；停用之前经过它 {:g} 字节'.format(_before))
+
     def apply(self, fault: Fault) -> None:
+        _acts(fault)
         if fault.kind == 'down':
             # the proxy is disabled; a marker toxic records that it was us, so the
             # next run's cleanup knows to enable it again if this process dies
@@ -357,7 +486,71 @@ def _evidence(fault: Fault, started: float, ended: Optional[float], via: str, ba
     return {'kind': fault.kind, 'proxy': fault.proxy, 'target': fault.proxy, 'backend': backend_name,
             'stream': fault.stream, 'toxicity': fault.toxicity,
             'attributes': dict(fault.attributes), 'name': fault.name, 'description': fault.describe(),
-            'started': started, 'ended': ended, 'via': via}
+            'started': started, 'ended': ended, 'via': via, 'hit': None, 'hit_why': '', 'missed': False}
+
+
+def _asked(ask, *args):
+    """What the backend answers about a hit: never a reason not to inject, or not to undo."""
+    try:
+        return ask(*args), ''
+    except Exception as exc:  # noqa: BLE001 -- a backend of somebody else's too: said as "cannot tell"
+        return None, '{}: {}'.format(type(exc).__name__, exc)[:200]
+
+
+class _Open:
+    """
+    A fault in effect, and what the case running now is told of it. One injected by a module's fixture
+    outlasts the case it began in: each case after it has a record of its own, and an answer for its own time.
+    """
+
+    def __init__(self, owner: Backend, fault: Fault, record: Dict[str, Any], allow_miss: bool):
+        from ipandora.core.evidence import recorder
+        self.owner, self.fault, self.first, self.record, self.allow_miss = owner, fault, record, record, allow_miss
+        self.level, self.fixture = recorder.level(), recorder.fixture.rsplit('::', 1)[-1]
+        self.meant = True
+        """Whether the case running now asked for it, or runs while another's fixture keeps it in effect."""
+        self.watch()
+
+    def watch(self) -> None:
+        self.mark, self.problem = _asked(self.owner.watch, self.fault) if hasattr(self.owner, 'watch') else (None, '')
+
+    def note(self) -> None:
+        _hit, _problem = None, self.problem
+        if not _problem and hasattr(self.owner, 'hit'):
+            _hit, _problem = _asked(self.owner.hit, self.fault, self.mark)
+        if not isinstance(_hit, Hit):
+            _hit = Hit(None, '问不到：' + _problem if _problem else '这个后端不报告有没有流量经过')
+        self.record.update(hit=_hit.hit, hit_why=_hit.why, missed=_hit.hit is False and self.meant and not self.allow_miss)
+        if self.record['missed']:
+            from ipandora.core.assertion.check import gap
+            from ipandora.core.evidence import add_checks
+            add_checks([gap('故障打中了被测系统：{}'.format(self.record['description']), _hit.why)])
+
+
+_OPEN: List[_Open] = []
+
+
+def _open_here() -> List[_Open]:
+    """Those of the cases of this run, not of a case that calls run() itself and is still going on."""
+    from ipandora.core.evidence import recorder
+    with _GUARD:
+        return [_o for _o in _OPEN if _o.level == recorder.level()]
+
+
+def case_began(fixtures) -> None:
+    """A case begins (core/runner/plugin.py), using these fixtures: what is in effect already is in its evidence too."""
+    from ipandora.core.evidence import recorder
+    for _o in _open_here():
+        _o.record = dict(_o.first, hit=None, hit_why='', missed=False)
+        _o.meant = _o.fixture in fixtures
+        recorder.add_fault(_o.record)
+        _o.watch()
+
+
+def case_ends() -> None:
+    """It ends, and these faults do not: asked for its own time."""
+    for _o in _open_here():
+        _o.note()
 
 
 _HELD = {}             # proxy -> [ResourceLock, depth]: the locks this process holds
@@ -443,7 +636,7 @@ def during() -> str:
 
 
 @contextlib.contextmanager
-def injected(*faults: Fault, client: Optional[Backend] = None) -> Iterator[List[Dict[str, Any]]]:
+def injected(*faults: Fault, client: Optional[Backend] = None, allow_miss: bool = False) -> Iterator[List[Dict[str, Any]]]:
     """
     Inject `faults` for the duration of the block, then undo them -- also when
     the block raises. Yields the evidence records (one per fault). An undo
@@ -452,6 +645,10 @@ def injected(*faults: Fault, client: Optional[Backend] = None) -> Iterator[List[
     Each fault goes to the backend it names (default toxiproxy); `client`
     is the backend for all of them instead. A fault naming a backend nobody
     registered is refused before anything is applied.
+
+    A fault that nothing met -- the backend says so: `hit` in its record -- was
+    not withstood by anybody: the case has a gap, and is no pass. `allow_miss`:
+    that is fine here, the case is about a dependency that need not be asked.
     """
     if not faults:
         raise ValueError('injected() needs at least one fault')
@@ -464,7 +661,7 @@ def injected(*faults: Fault, client: Optional[Backend] = None) -> Iterator[List[
 
     def _of(fault: Fault) -> Backend:
         return client if client is not None else _backends[fault.backend]
-    _locks, _applied, _records = [], [], []
+    _locks, _applied, _records, _opened = [], [], [], []
     try:
         for _target in sorted({_f.proxy for _f in faults}):
             _locks.append(_lock(_target))
@@ -476,17 +673,25 @@ def injected(*faults: Fault, client: Optional[Backend] = None) -> Iterator[List[
                                _of(_fault).name or _fault.backend)
             _records.append(_entry)
             recorder.add_fault(_entry)
+            _opened.append(_Open(_of(_fault), _fault, _entry, allow_miss))
+            with _GUARD:
+                _OPEN.append(_opened[-1])
         with _GUARD:
             _ACTIVE.extend(_records)
         yield _records
     finally:
         _errors = []
-        for _fault, _record in reversed(list(zip(_applied, _records))):
+        # asked of all before any is undone: undoing one may start the counting of another again
+        for _o in _opened:
+            _o.note()
+        with _GUARD:
+            _OPEN[:] = [_o for _o in _OPEN if not any(_o is _x for _x in _opened)]
+        for _fault, _record, _o in reversed(list(zip(_applied, _records, _opened))):
             try:
                 _of(_fault).undo(_fault)
             except BackendError as exc:
                 _errors.append(str(exc))
-            _record['ended'] = time.time()
+            _record['ended'] = _o.record['ended'] = time.time()
         with _GUARD:
             _ACTIVE[:] = [_r for _r in _ACTIVE if not any(_r is _x for _x in _records)]
         for _lock_held in reversed(_locks):
@@ -520,5 +725,5 @@ def proxy(name: str, listen: str, upstream: str, client: Optional[Toxiproxy] = N
 
 
 __all__ = ['Fault', 'latency', 'bandwidth', 'timeout', 'reset_peer', 'slow_close', 'down', 'injected',
-           'active', 'during', 'clean', 'proxy', 'allowed', 'Backend', 'BackendError', 'register', 'backend',
+           'active', 'during', 'clean', 'proxy', 'allowed', 'Backend', 'BackendError', 'Hit', 'register', 'backend',
            'configured', 'Toxiproxy', 'ToxiproxyError', 'FaultsNotAllowed', 'PREFIX', 'INJECTED_MARKER']

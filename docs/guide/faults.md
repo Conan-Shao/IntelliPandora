@@ -36,7 +36,7 @@ def test_payment_degrades_cleanly_when_the_db_resets_connections():
                field(ledger_entries(order_id), 'length') == 0)   # 没有扣款
 ```
 
-**先确认没有故障时是通的**，再注入。被测系统本来就没经过这个代理，或者因为别的原因连不上依赖时，"注入故障以后出错"的判定也会成立，但什么都没测到。完整的写法见[教程](tutorial-service.md#7-故障接收方不在了)。
+**先确认没有故障时是通的**，再注入。因为别的原因连不上依赖时，"注入故障以后出错"的判定也会成立，但什么都没测到。反过来，被测系统没有经过这个代理时，加什么故障它都"扛得住"：这一种框架会查，见[打中了才算](#打中了才算)。完整的写法见[教程](tutorial-service.md#7-故障接收方不在了)。
 
 | 故障 | 效果 |
 |---|---|
@@ -47,18 +47,49 @@ def test_payment_degrades_cleanly_when_the_db_resets_connections():
 | `slow_close(proxy, ms)` | 关闭连接时延迟 |
 | `down(proxy)` | 代理停用：新连接被拒，已有连接断开 |
 
-都可以加 `stream='upstream'`（默认作用在下行）和 `toxicity=0.3`（只影响一部分连接）。`injected()` 可以同时注入多个故障。代理可以在环境准备时建好，也可以用 `faults.proxy('orders-db', listen='0.0.0.0:26379', upstream='db:6379')` 确保它存在。
+都可以加 `stream='upstream'`（默认作用在下行，也就是依赖的应答）；`latency` 和 `reset_peer` 还可以加 `toxicity=0.3`（只影响一部分连接）。不起作用的故障直接报错：延迟 0 毫秒、限速 0（Toxiproxy 当作不限速）、`toxicity=0`。`injected()` 可以同时注入多个故障。代理可以在环境准备时建好，也可以用 `faults.proxy('orders-db', listen='0.0.0.0:26379', upstream='db:6379')` 确保它存在。
+
+## 打中了才算
+
+故障撤销之前，框架问后端：这段时间有没有流量经过它？答案写进证据和报告。
+
+| 答案 | 用例的结果 |
+|---|---|
+| 打中了 | 照常：判定成立就是通过 |
+| 没有打中 | 判定都成立也不算通过，状态是"未覆盖"：它们是在没有故障的情况下成立的。加了 `--fail-on-unverified` 时返回 1。用例失败时，归因会写明故障没有打中，失败不是它引起的 |
+| 无法确认 | 不影响结果，报告里写明为什么确认不了 |
+
+**Toxiproxy 要带 `-proxy-metrics` 启动**，它才会数每个代理经过的字节；不带时，答案总是"无法确认"：
+
+```yaml
+services:
+  toxiproxy:
+    image: ghcr.io/shopify/toxiproxy:2.12.0
+    command: ["-host=0.0.0.0", "-proxy-metrics"]
+```
+
+各个后端答得出什么：
+
+| 后端 | 依据 | 答不了的 |
+|---|---|---|
+| Toxiproxy | 故障作用的那个方向上经过的字节数 | `down`：连接直接被拒，没有记录；但如果从来没有一个字节经过这个代理，判为没有打中。`toxicity` 小于 1：不知道选中了哪条连接。`slow_close`：不知道连接关没关 |
+| tc netem | 容器发出的包数；`loss` 看丢掉的包数，一个没丢就是没打中 | `corrupt`、`duplicate` 不到 100% 时，不知道影响了几个包 |
+| Chaos Mesh | 只报告故障已注入选中的 Pod | 全部 |
+
+- **本来就可以不经过故障的**，写明 `allow_miss=True`：比如验证"推荐服务断了，下单不受影响"，下单可能根本不去问推荐服务。
+- **数的是代理，不是用例**：别的用例同时在用这个代理，它的流量也会算进来。不能被故障影响的用例本来就该声明 `@pytest.mark.resource('fault:<代理名>')`，声明了就不会同时跑。
+- 会话级、模块级夹具里注入的故障，每条用到这个夹具的用例各算自己那一段；只是在这期间跑、没有用到它的，不要求打中。
 
 ## 保证
 
 - **一定撤销**：离开 `with` 块时撤销，用例失败或抛异常也一样。撤销失败会报错，下一次运行开始时会清掉残留。
 - **清理残留**：框架创建的故障都以 `ipandora-` 开头。每次运行（最外层的那次，不包括用例里再调用的 `run()`）开始和结束时，删除 Toxiproxy 上所有以它开头的故障，并重新启用被它停用的代理。几个运行同时共用一个 Toxiproxy 时会互相清掉，所以每个运行用自己的 Toxiproxy。
 - **同一个代理同时只有一个用例在注入**：同一条用例里嵌套多层 `injected()` 没有问题（锁在进程内可重入）；注入期间持有资源锁 `fault:<代理名>`，并行运行（`--workers`）的 worker 之间也一样。只是*用到*这个依赖、不能被故障影响的用例，声明同一个资源：`@pytest.mark.resource('fault:orders-db')`。
-- **写进证据**：每个注入记录类型、代理、参数、起止时间，报告的用例详情里列出来。
+- **写进证据**：每个注入记录类型、代理、参数、起止时间、有没有打中，报告的用例详情里列出来。
 
 ## 归因
 
-故障生效期间出现的传输失败（连接被重置、超时）归为**注入的故障**，不归为"环境"。判断依据是时间：故障生效期间抛出的传输错误，消息里会写明当时生效的故障，`concurrently()` 的线程里发出的请求也一样：依赖是用例自己弄坏的，要看的是被测系统（或用例的客户端）该不该扛住它——重试、超时、降级。判定不成立（比如重复扣款）仍然是产品缺陷。故障撤销之后、或者没有注入故障的用例遇到连接失败，照旧归为环境问题。
+故障生效期间出现的传输失败（连接被重置、超时）归为**注入的故障**，不归为"环境"。判断依据是时间：故障生效期间抛出的传输错误，消息里会写明当时生效的故障，`concurrently()` 的线程里发出的请求也一样：依赖是用例自己弄坏的，要看的是被测系统（或用例的客户端）该不该扛住它——重试、超时、降级。判定不成立（比如重复扣款）仍然是产品缺陷。故障撤销之后、故障没有打中、或者没有注入故障的用例遇到连接失败，照旧归为环境问题。
 
 ## 在 K8s 上：Chaos Mesh
 
@@ -158,6 +189,16 @@ class ChaosPlatform(faults.Backend):
     def apply(self, fault):                          # 返回时故障已经生效；做不到就抛 faults.BackendError
         self.experiments[fault.name] = (fault.target, fault.kind, dict(fault.attributes))
 
+    def watch(self, fault):                          # 可以不写：故障生效后立即调用，返回 hit() 要用的起点
+        return self.calls_through(fault.target)
+
+    def hit(self, fault, mark):                      # 可以不写：撤销之前调用，回答有没有打中；答不出时第一个参数写 None
+        passed = self.calls_through(fault.target) - mark
+        return faults.Hit(passed > 0, '{} 次调用经过'.format(passed))
+
+    def calls_through(self, target):                 # 平台自己的计数
+        return 0
+
     def undo(self, fault):                           # 只撤销这一个；已经不在了也不能报错
         self.experiments.pop(fault.name, None)
 
@@ -180,7 +221,7 @@ faults:
   backends: [toxiproxy, chaos-platform]
 ```
 
-后端只负责加和撤。其余的不论哪个后端都由框架做，接入方不用、也不能改：没打开就不许注入（`prod` 永远不许）；同一个目标同时只有一个注入者（资源锁 `fault:<目标>`）；每个故障写进证据，带起止时间和 `backend`、`via`；生效期间的传输错误带标记，归因为"注入的故障"；离开 `with` 块一定撤销。后端要保证的只有三条：`apply` 返回时故障已经生效，失败就抛 `BackendError`、什么都不留；`undo` 只撤这一个，重复调用不报错；它创建的东西都用 `fault.name` 命名（以 `ipandora-` 开头），`clean()` 才找得到。
+后端只负责加和撤。其余的不论哪个后端都由框架做，接入方不用、也不能改：没打开就不许注入（`prod` 永远不许）；同一个目标同时只有一个注入者（资源锁 `fault:<目标>`）；每个故障写进证据，带起止时间和 `backend`、`via`；生效期间的传输错误带标记，归因为"注入的故障"；离开 `with` 块一定撤销。后端要保证的只有三条：`apply` 返回时故障已经生效，失败就抛 `BackendError`、什么都不留；`undo` 只撤这一个，重复调用不报错；它创建的东西都用 `fault.name` 命名（以 `ipandora-` 开头），`clean()` 才找得到。`watch()` 和 `hit()` 不写也可以，报告里就写"这个后端不报告有没有流量经过"。
 
 ## 和一致性检查一起用
 

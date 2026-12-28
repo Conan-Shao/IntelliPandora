@@ -107,6 +107,8 @@ def pods(name: str, namespace: str, labels: Optional[Dict[str, str]] = None, mod
     if _mode[0] not in ('all', 'one', 'fixed', 'fixed-percent', 'random-max-percent') or \
             (_mode[0] in ('all', 'one')) != (len(_mode) == 1):
         raise ValueError('pods(mode=...): all, one, fixed:N, fixed-percent:N or random-max-percent:N')
+    if len(_mode) == 2 and not (_mode[1].isdigit() and int(_mode[1]) > 0):
+        raise ValueError('pods(mode={!r}): N is a whole number above 0 -- with 0 no pod is chosen'.format(mode))
     return Pods(name, namespace, dict(labels or {}), mode)
 
 
@@ -116,6 +118,8 @@ def _fault(kind: str, target: Pods, **attributes) -> faults.Fault:
 
 def delay(target: Pods, ms: int, jitter: int = 0) -> faults.Fault:
     """Every packet the pods send is held `ms` (± `jitter`) milliseconds."""
+    if int(ms) <= 0 or int(jitter) < 0:
+        raise ValueError('delay(ms=...): more than 0; jitter at least 0')
     return _fault('delay', target, latency_ms=int(ms), jitter_ms=int(jitter))
 
 
@@ -276,6 +280,9 @@ class ChaosMesh(faults.Backend):
             except faults.BackendError:
                 pass
             raise
+
+    def hit(self, fault: faults.Fault, mark: Any) -> faults.Hit:
+        return faults.Hit(None, 'Chaos Mesh 报告故障已经注入选中的 Pod，不报告有没有流量经过')
 
     def undo(self, fault: faults.Fault) -> None:
         # deleting the object is how Chaos Mesh recovers the pods; --wait returns once it has

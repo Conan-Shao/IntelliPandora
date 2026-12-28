@@ -85,7 +85,16 @@ class CaseResult:
         Passed with gaps and nothing else: a history in which nothing was read, a device with no
         baseline yet, a gap() written down. It judged nothing either, and is no pass.
         """
-        return self.outcome == PASSED and bool(self._stated) and all(_c.get('kind') == 'gap' for _c in self._stated)
+        return self.outcome == PASSED and bool(self._stated) and not self.missed_faults and all(_c.get('kind') == 'gap' for _c in self._stated)
+
+    @property
+    def missed_faults(self) -> List[str]:
+        """
+        Faults it injected that nothing met (core/faults.py), when it passed: what held, held without
+        them, so the case says nothing of how the system takes the fault.
+        """
+        return [str(_f.get('description') or _f.get('kind')) for _f in self.faults if _f.get('missed')] \
+            if self.outcome == PASSED else []
 
     @property
     def _stated(self) -> List[Dict[str, Any]]:
@@ -163,6 +172,11 @@ class RunResult:
         return [_c for _c in self.cases if _c.unverified]
 
     @property
+    def missed_fault(self) -> List[CaseResult]:
+        """Passed, and a fault they injected was met by nothing. Still counted in `passed` too."""
+        return [_c for _c in self.cases if _c.missed_faults]
+
+    @property
     def gap_only(self) -> List[CaseResult]:
         """Passed with nothing but gaps. Still counted in `passed` too."""
         return [_c for _c in self.cases if _c.gap_only]
@@ -186,6 +200,8 @@ class RunResult:
             _parts.append('{} unverified'.format(len(self.unverified)))
         if self.gap_only:
             _parts.append('{} with only gaps'.format(len(self.gap_only)))
+        if self.missed_fault:
+            _parts.append('{} whose fault was never hit'.format(len(self.missed_fault)))
         return ', '.join(_parts) or 'no tests ran'
 
     def summary(self) -> Dict[str, Any]:
@@ -213,6 +229,10 @@ class RunResult:
             _out['unverified_hint'] = (
                 'these passed without making any judgement -- add assertions, '
                 'or declare gap() if the omission is deliberate')
+        if self.missed_fault:
+            _out['missed_fault'] = [_c.nodeid for _c in self.missed_fault][:SUMMARY_LIST_MAX]
+            _out['missed_fault_hint'] = ('no traffic met the fault these injected: the system under test does not go '
+                                         'through it. Not passes -- see `faults` in each case')
         if self.judgement_changes:
             _out['judgements_weakened'] = bool(self.weakened)
             _out['judgement_changes'] = [

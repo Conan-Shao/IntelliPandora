@@ -179,8 +179,14 @@ def classify(nodeid: str, outcome: str, message: str, locator_failures=None, fau
     `perf` the performance series it measured (core/perf.py).
     """
     _message = message or ''
+    # what met nothing (core/faults.py) broke nothing: a transport error meanwhile is not its doing
+    _missed = [_f for _f in faults or () if _f.get('hit') is False]
+    _unhit = bool(_missed) and len(_missed) == len(faults)
 
     def _finding(category, confidence, reason, sources=None):
+        if _missed and outcome != 'skipped' and category != Category.INJECTED:
+            reason += '。用例注入的故障没有打中（{}），失败不是它引起的：先确认被测系统走它'.format(
+                '、'.join(sorted({str(_f.get('description') or _f.get('kind')) for _f in _missed})))
         return Finding(nodeid=nodeid, category=category, confidence=confidence,
                        reason=reason, next_step=NEXT_STEP.get(category, ''),
                        check_sources=sources or [])
@@ -203,7 +209,8 @@ def classify(nodeid: str, outcome: str, message: str, locator_failures=None, fau
     if RESOURCE_WAIT_MARKER in _message:
         return _finding(Category.ENVIRONMENT, Confidence.HIGH,
                         '没有开始执行：它声明的共享资源在整个等待期间都被别的用例或运行占着')
-    _injected = '、'.join(sorted({str(_f.get('description') or _f.get('kind')) for _f in faults or ()}))
+    _injected = '、'.join(sorted({str(_f.get('description') or _f.get('kind')) for _f in faults or ()
+                                 if _f.get('hit') is not False}))
     if CASE_TIMEOUT_MARKER in _message and 'pytest-timeout' in _message:
         if _injected:
             return _finding(Category.INJECTED, Confidence.MEDIUM,
@@ -326,7 +333,7 @@ def classify(nodeid: str, outcome: str, message: str, locator_failures=None, fau
     if _transport and not (_answered or _exited or _gone or _mcp_answer or _mcp_silent) and (
             _raised or not _asserted or (_exprs and all(
             TRANSPORT_TYPE.search(_e) for _e in _exprs))):
-        _marked = re.search(re.escape(INJECTED_MARKER) + r': ([^\n]*)\)', _message)
+        _marked = None if _unhit else re.search(re.escape(INJECTED_MARKER) + r': ([^\n]*)\)', _message)
         if _marked:
             # raised while the case's own fault was in effect: what failed is
             # the system's -- or the client's -- handling of that fault. Only
@@ -411,7 +418,7 @@ def classify(nodeid: str, outcome: str, message: str, locator_failures=None, fau
                         '{} 上的判定不成立：被测系统返回的值与判定不符'.format('/'.join(_sources)), _sources)
 
     if _gone and not _failed_checks:
-        _marked = re.search(re.escape(INJECTED_MARKER) + r': ([^\n]*)\)', _message)
+        _marked = None if _unhit else re.search(re.escape(INJECTED_MARKER) + r': ([^\n]*)\)', _message)
         if _marked:
             return _finding(Category.INJECTED, Confidence.HIGH,
                             'MCP 服务在调用期间断开，发生在用例自己注入的故障（{}）期间：不是环境问题'.format(

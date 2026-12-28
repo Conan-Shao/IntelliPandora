@@ -99,11 +99,16 @@ def test_a_delay_slows_every_answer_and_is_undone(url):
         assert _seconds(url, 3) >= 1.0
     assert _seconds(url) < 0.5
     assert _records[0]['backend'] == 'netem' and _records[0]['ended'] >= _records[0]['started']
+    assert _records[0]['hit'] is True, _records[0]['hit_why']
+    with faults.injected(netem.delay(WEB, ms=1000)) as _records:
+        pass
+    assert _records[0]['hit'] is False, _records[0]['hit_why']         # nothing was asked of it meanwhile
 
 
 def test_total_loss_stops_answers_and_is_undone(url):
-    with faults.injected(netem.loss(WEB, percent=100)):
+    with faults.injected(netem.loss(WEB, percent=100)) as _records:
         assert not _answers(url, timeout=3)
+    assert _records[0]['hit'] is True, _records[0]['hit_why']
     assert _until(lambda: _answers(url), 10)
 
 

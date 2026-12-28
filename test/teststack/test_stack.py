@@ -99,6 +99,25 @@ class TestCompose:
             _t = time.monotonic()
             _get(_through)
             assert time.monotonic() - _t < 0.5
+            self._a_service_beside_the_proxy(_api, _through, _s.url('web', 8080), tmp_path, monkeypatch)
+
+    @staticmethod
+    def _a_service_beside_the_proxy(api, through, beside, tmp_path, monkeypatch):
+        """The acceptance of decision 36 §A4, on a real Toxiproxy: what does not go through it withstood nothing."""
+        from ipandora.core.report import build
+        from ipandora.core.runner import run
+        monkeypatch.setenv('IPANDORA_CONFIG_DIR', str(tmp_path / 'no-conf'))
+        (tmp_path / 'test_service.py').write_text(
+            'import pytest\nimport requests\nfrom ipandora.core import faults\n'
+            'from ipandora.core.assertion import assert_all, status_ok\n\n\n'
+            '@pytest.mark.parametrize("url", [{!r}, {!r}])\n'
+            'def test_withstands_a_slow_dependency(url):\n'
+            '    with faults.injected(faults.latency("web", 50)):\n'
+            '        r = requests.get(url, proxies={{"http": None}}, timeout=5)\n'
+            '    assert_all(status_ok(r))\n'.format(through, beside), encoding='utf-8')
+        _report = build(run(str(tmp_path / 'test_service.py'), persist=False, quiet=True, baseline=''))
+        assert [_c.status for _c in _report.cases] == ['PASS', 'GAP'], [(_c.message, _c.faults) for _c in _report.cases]
+        assert '没有流量经过代理 web' in _report.cases[1].faults[0]['hit_why'] and api
 
 
 class TestServiceLogs:
