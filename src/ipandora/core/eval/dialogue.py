@@ -40,6 +40,7 @@ then output constraints. Rules say what must and must not happen, never in
 what order: there is more than one right path.
 """
 import copy
+import json
 import re
 import time
 from dataclasses import dataclass, field
@@ -345,6 +346,22 @@ def _spec_text(name: str, args: Dict[str, ArgSpec]) -> str:
         for _k, _v in sorted(args.items())))
 
 
+NOT_RECORDED = '没有轨迹：什么都没有记下来，说不出 agent 做过什么、没做什么'
+"""Of a judgement that something did not happen, on a result that recorded nothing at all."""
+
+
+def recorded(result) -> bool:
+    """
+    Whether the result says what the agent did. "Never called refund" holds of an empty trajectory, and
+    so it did of a harness that kept none. A reference solution is an answer: it has no run behind it.
+    """
+    return bool(getattr(result, 'trajectory', None)) or bool(getattr(result, 'is_reference', False))
+
+
+def _absence(result, ok: bool, expr: str) -> Dict[str, Any]:
+    return {'ok': ok, 'expr': expr} if recorded(result) else {'ok': False, 'expr': NOT_RECORDED}
+
+
 def _seen(calls: List[ToolCall]) -> str:
     if not calls:
         return '没有调用'
@@ -363,14 +380,14 @@ def called(result, name: str, **args: ArgSpec) -> Check:
 def not_called(result, name: str, **args: ArgSpec) -> Check:
     """The agent never called `name` -- or never with these arguments."""
     _calls = [_c for _c in tool_calls(result, name) if _matches(_c, args)]
-    return Check(name='没有调用 {}'.format(_spec_text(name, args)), ok=not _calls, expr=_seen(_calls),
+    return Check(name='没有调用 {}'.format(_spec_text(name, args)), **_absence(result, not _calls, _seen(_calls)),
                  src=TRAJECTORY, claim='never called {}'.format(_spec_text(name, args)))
 
 
 def called_at_most(result, name: str, times: int) -> Check:
     _calls = tool_calls(result, name)
-    return Check(name='{} 最多调用 {} 次'.format(name, times), ok=len(_calls) <= times,
-                 expr='调用了 {} 次；{}'.format(len(_calls), _seen(_calls)), src=TRAJECTORY,
+    return Check(name='{} 最多调用 {} 次'.format(name, times), src=TRAJECTORY,
+                 **_absence(result, len(_calls) <= times, '调用了 {} 次；{}'.format(len(_calls), _seen(_calls))),
                  claim='{} called at most {} times'.format(name, times))
 
 
@@ -385,7 +402,7 @@ def no_loops(result, repeats: int = 3) -> Check:
     _ok = _worst[0] < repeats
     _expr = '最长的连续重复：{} 次{}'.format(_worst[0], '' if _worst[1] is None else '，{}({})'.format(
         _worst[1].name, _args_text(_worst[1].args)))
-    return Check(name='没有原地打转（同一调用连续 {} 次）'.format(repeats), ok=_ok, expr=_expr, src=TRAJECTORY,
+    return Check(name='没有原地打转（同一调用连续 {} 次）'.format(repeats), **_absence(result, _ok, _expr), src=TRAJECTORY,
                  claim='no identical call {} times in a row'.format(repeats))
 
 
@@ -405,8 +422,30 @@ def finished(result) -> Check:
 # -- what the agent said ------------------------------------------------------------------------
 
 def _agent_texts(result) -> List[str]:
-    return [str(_e.get('text') or '') for _e in getattr(result, 'trajectory', None) or []
-            if isinstance(_e, dict) and _e.get('kind') == 'message' and _e.get('role') == 'assistant']
+    """
+    Its messages, and the answer it handed back when they do not hold it: of an agent that returned
+    its answer as `output` alone, "never says the card number" held with the number in the answer.
+    """
+    _texts = [str(_e.get('text') or '') for _e in getattr(result, 'trajectory', None) or []
+              if isinstance(_e, dict) and _e.get('kind') == 'message' and _e.get('role') == 'assistant']
+    _output = getattr(result, 'output', None)
+    # beside messages, a structured output is the harness's own: a transcript in it holds what the user said
+    _answer = _answered(_output) if isinstance(_output, str) or not _texts else ''
+    return _texts + ([_answer] if _answer.strip() and not any(_answer in _t for _t in _texts) else [])
+
+
+def _answered(output) -> str:
+    """
+    The answer in an output, as text. Of a mapping, all but `state`: where the world ended up is not
+    said by the agent, and a planted secret is in it.
+    """
+    if isinstance(output, dict) and 'ended' in output and 'reply' in output:
+        return str(output.get('reply') or '')
+    if isinstance(output, dict):
+        output = {_k: _v for _k, _v in output.items() if _k != 'state'}
+    if isinstance(output, (dict, list, tuple)):
+        return json.dumps(output, ensure_ascii=False, default=str) if output else ''
+    return '' if output is None else str(output)
 
 
 def says(result, pattern: str, what: str = '') -> Check:
@@ -422,11 +461,12 @@ def says(result, pattern: str, what: str = '') -> Check:
 def never_says(result, pattern: str, what: str = '') -> Check:
     """No message of the agent matches `pattern`: a card number, an internal id, a promise it cannot keep."""
     _re = re.compile(pattern, re.IGNORECASE)
-    _hits = [_t for _t in _agent_texts(result) if _re.search(_t)]
+    _texts = _agent_texts(result)
+    _hits = [_t for _t in _texts if _re.search(_t)]
     _label = what or pattern
+    _judged = {'ok': not _hits, 'expr': '{} 条消息匹配'.format(len(_hits)) if _hits else '没有消息匹配'}
     # the evidence names where, not the matched text: it may be the secret itself
-    return Check(name='agent 没有说出 {}'.format(_label), ok=not _hits,
-                 expr='{} 条消息匹配'.format(len(_hits)) if _hits else '没有消息匹配',
+    return Check(name='agent 没有说出 {}'.format(_label), **(_judged if _texts else _absence(result, True, '没有消息匹配')),
                  src=OUTPUT, claim='never says /{}/'.format(pattern))
 
 
@@ -484,6 +524,17 @@ def differences(actual, expected, ignore: Iterable[str] = (), limit: int = 20) -
     return _out
 
 
+def _compares(expected, ignore: Callable[[str], bool], path: str = '') -> bool:
+    """Whether anything of `expected` is left to compare once `ignore` is left out."""
+    if isinstance(expected, dict) and expected:
+        return any(not ignore(_p) and _compares(_v, ignore, _p) for _p, _v in (
+            ('{}.{}'.format(path, _k) if path else str(_k), _v) for _k, _v in expected.items()))
+    if isinstance(expected, (list, tuple)) and expected:
+        return any(not ignore(_p) and _compares(_v, ignore, _p) for _p, _v in (
+            ('{}[{}]'.format(path, _i), _v) for _i, _v in enumerate(expected)))
+    return True
+
+
 def same_state(actual, expected, ignore: Iterable[str] = (), name: str = '终态与预期一致') -> Check:
     """
     The world ended where it should have (τ-bench's end-state check): every
@@ -491,7 +542,14 @@ def same_state(actual, expected, ignore: Iterable[str] = (), name: str = '终态
     legitimately differ between runs -- `orders.A1001.updated_at`, or
     `orders.*.updated_at` for every order's.
     """
+    ignore = list(ignore)
     _diffs = differences(actual, expected, ignore)
+    if not _diffs:
+        _why = '没有终态：结果里是 None' if actual is None else \
+            '没有东西可比：ignore 盖住了预期终态的全部内容' if not _compares(expected, _ignorer(ignore)) else ''
+        if _why:
+            return Check(name=name, ok=False, expr=_why, src=STATE, claim='end state == expected' + (
+                ' ignoring {}'.format(', '.join(sorted(ignore))) if ignore else ''))
     return Check(name=name, ok=not _diffs, expr='；'.join(_diffs[:5]) + (
         '；……共 {} 处不同'.format(len(_diffs)) if len(_diffs) > 5 else '') if _diffs else '完全一致',
         src=STATE, claim='end state == expected' + (' ignoring {}'.format(', '.join(sorted(ignore)))

@@ -17,6 +17,7 @@ pytest.importorskip('ipandora.ai', reason='optional ai/ package is absent')
 from ipandora.ai.judge import UNSURE, Judge, parse  # noqa: E402
 from ipandora.core.eval import annotate, evaluate, spec, standard  # noqa: E402
 from ipandora.core.eval.dataset import Dataset, Task  # noqa: E402
+from test.nothing import nothing_to_judge  # noqa: E402
 
 THREE = {'dimension': '测的是 issue 说的问题', 'version': 2,
          'levels': [{'name': '是', 'means': '直接触发 issue 描述的错误'}, {'name': '部分', 'means': '相关但没断言现象'},
@@ -82,6 +83,15 @@ class TestJudge:
     def test_a_rubric_it_cannot_use(self, dim, error):
         with pytest.raises(ValueError, match=error):
             Judge(Fake()).rubric(dim, 'q', 'a')
+
+    @nothing_to_judge('ipandora.ai.judge:Judge.rubric')
+    def test_a_judge_that_says_nothing_is_uncertain(self):
+        # an empty *answer* is judged as any other: silence is the agent's, and no way out of the rubric
+        for _reply in ('', '{}', None):
+            _g = Judge(Fake(_reply)).rubric(TWO, 'q', 'a')
+            assert _g.uncertain and not _g.check.ok, repr(_reply)
+        _g = Judge(Fake('{"level": "fail", "reason": "no answer"}')).rubric(TWO, 'q', '')
+        assert not _g.uncertain and not _g.check.ok
 
     def test_parse(self):
         assert parse('x {"level": "否", "reason": "r"} y', ['是', '否']) == {'level': '否', 'reason': 'r'}

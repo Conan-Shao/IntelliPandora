@@ -35,11 +35,9 @@ class Status:
 
     GAP = 'GAP'
     """
-    A check that should exist and does not.
-
-    Never inferred from a run -- a run cannot report an assertion nobody
-    wrote. It has to be declared against a requirement. See
-    docs/design/decisions/04-实施计划.md.
+    The case passed, and all it has is gaps: declared with gap(), or what a
+    judgement says when there was nothing to judge -- no baseline yet, a
+    history in which nothing was read. Inconclusive, not a pass.
     """
 
     UNVERIFIED = 'UNVERIFIED'
@@ -283,6 +281,9 @@ class ReportData:
     """Cases whose outcome differed between shards; the merged case took the most severe."""
     duplicates: int = 0
     """Copies of a case dropped by the merge because another shard had it too."""
+    # added after v1.13.0, so last: a call that passed the earlier fields by position still works
+    gate_unverified: bool = False
+    """Whether a case that judged nothing fails this run, and a run without a conclusion (--fail-on-unverified)."""
 
     @property
     def weakened(self) -> List[Dict[str, Any]]:
@@ -385,7 +386,11 @@ class ReportData:
                 _reasons.append({'kind': 'weakened', 'count': _weak, 'gated': self.gate_weakened})
             if _unverified:
                 _parts.append('{} 条用例通过了但什么都没判定'.format(_unverified))
-                _reasons.append({'kind': 'unverified', 'count': _unverified})
+                _reasons.append({'kind': 'unverified', 'count': _unverified, 'gated': self.gate_unverified})
+            _gap_only = self._count(Status.GAP)
+            if _gap_only:
+                _parts.append('{} 条用例只有未覆盖的判定，什么都没判'.format(_gap_only))
+                _reasons.append({'kind': 'gap', 'count': _gap_only, 'gated': self.gate_unverified})
             _dropped = sum(_c.unasserted_failed for _c in self.cases)
             if _dropped:
                 _parts.append('{} 处判定不成立，但用例没有断言'.format(_dropped))
@@ -396,9 +401,9 @@ class ReportData:
             _passed = self._count(Status.PASS)
             if not _bad and not _passed:
                 _parts.append('没有一条用例给出结论')
-                _reasons.append({'kind': 'nothing_conclusive', 'count': 0})
+                _reasons.append({'kind': 'nothing_conclusive', 'count': 0, 'gated': self.gate_unverified})
 
-            if _bad or (_weak and self.gate_weakened):
+            if _bad or any(_r.get('gated') for _r in _reasons):
                 _status = 'fail'
             elif _reasons:
                 _status = 'review'
@@ -410,6 +415,16 @@ class ReportData:
         return {'status': _status, 'label': VERDICT_LABEL[_status],
                 'releasable': _status in ('pass', 'review'),
                 'sentence': '；'.join(_parts) + '。', 'reasons': _reasons}
+
+    @property
+    def unjudged(self) -> str:
+        """Why --fail-on-unverified fails this run, for the terminal; '' when it does not, or was not asked to."""
+        if not self.gate_unverified:
+            return ''
+        _kinds = {_r['kind']: _r['count'] for _r in self.verdict['reasons'] if _r['kind'] != 'weakened' and _r.get('gated')}
+        _cases = _kinds.get('unverified', 0) + _kinds.get('gap', 0)
+        return '；'.join((['{} 条用例什么都没判'.format(_cases)] if _cases else [])
+                        + (['没有一条用例给出结论'] if 'nothing_conclusive' in _kinds else []))
 
     @property
     def ok(self) -> bool:
@@ -600,6 +615,7 @@ class ReportData:
             # whether weaker judgements fail this run: the template's
             # "不会让这次运行失败" hint reads it, and it was missing from both
             'gate_weakened': self.gate_weakened,
+            'gate_unverified': self.gate_unverified,
             'collect_error': self.collect_error,
             'baseline': self.baseline,
             'judgement_changes': self.judgement_changes,

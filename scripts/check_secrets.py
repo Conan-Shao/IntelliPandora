@@ -37,7 +37,7 @@ company's domain is confirmed by guessing the company, so neither the values
 nor their hashes can be. It is read from IPANDORA_SECRET_BLOCKLIST (one value
 per line; CI passes the repository secret SECRET_BLOCKLIST) and from the file
 named by IPANDORA_SECRET_BLOCKLIST_FILE, default ~/.config/ipandora/
-secret-blocklist. A hit names the entry by its number, never by its value.
+secret-blocklist; a file named that is not there is an error. A hit names the entry by its number, never by its value.
 
 The same values must not reach a commit message or a pull request's title
 either -- a squash merge makes the title main's commit message. `-` reads
@@ -176,6 +176,11 @@ def main(argv: list) -> int:
     _only = '--blocklist-only' in argv
     _paths = [_a for _a in argv if _a != '--blocklist-only']
     _blocked = tuple(blocklist())
+    _named = os.environ.get(BLOCKLIST_FILE_VAR)
+    if _named and not os.path.isfile(os.path.expanduser(_named)):
+        # asked for by name: a list that has gone was a note on stderr and a pass
+        print('{}: no such file: {}'.format(BLOCKLIST_FILE_VAR, _named), file=sys.stderr)
+        return 2
     if not _blocked:
         print('note: no private blocklist ({} or {}): its values are not checked'.format(
             BLOCKLIST_VAR, BLOCKLIST_FILE_VAR), file=sys.stderr)

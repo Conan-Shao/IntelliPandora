@@ -92,6 +92,14 @@ class TestCompareCommand:
         assert _cli('compare', runs=[_a, _b], name=['x']) == 2              # one name per run
         assert _cli('compare', runs=[_a, _a], name=None) == 2               # two runs with one name
 
+    def test_runs_with_no_task_in_common(self, tmp_path, capsys):
+        """It read "没有可靠差异" over 0 tasks, and exited 0 (decision 36 §A3)."""
+        from test.testeval.test_eval_cr1 import _cli
+        assert _cli('compare', runs=[self._save(tmp_path, 'a', _run({'a': 5}, harness='a')),
+                                     self._save(tmp_path, 'b', _run({'b': 5}, harness='b'))], name=None) == 1
+        _out = capsys.readouterr().out
+        assert '没有一道题两边都有结论，比不了' in _out and '没有可靠差异' not in _out
+
     def test_runs_on_different_datasets_are_not_comparable(self, tmp_path, capsys):
         from test.testeval.test_eval_cr1 import _cli
         _other = _run({'a': 5}, harness='b')

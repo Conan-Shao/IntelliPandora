@@ -14,7 +14,7 @@ import random
 import pytest
 
 from ipandora.core.assertion.check import Check
-from ipandora.core.eval import Dataset, Task, baseline, evaluate, stats, trend
+from ipandora.core.eval import Dataset, Task, baseline, evaluate, report, stats, trend
 
 TRIALS = 5
 
@@ -157,3 +157,28 @@ def test_the_command_gates_by_the_option_and_records_it(tmp_path, monkeypatch):
     _json = json.loads((tmp_path / 'b' / 'report.json').read_text(encoding='utf-8'))
     assert _json['gate']['gate'] == 'task' and _json['gate']['reasons'] == ['以前全过、现在全挂的任务：t03']
     assert '门禁（task）不通过' in (tmp_path / 'b' / 'report.html').read_text(encoding='utf-8')
+
+
+def test_nothing_compared_and_nothing_decided_fail_the_gate(tmp_path, monkeypatch, capsys):
+    """With no task in common it read "indistinguishable", and an evaluation in which every trial broke exited 0 (36 §A3)."""
+    from argparse import Namespace
+    from ipandora.run.commands.eval import Command
+    monkeypatch.setenv('IPANDORA_REPORTS_DIR', str(tmp_path / 'reports'))
+    _d = data(n=4)
+    _good = run(_d, agent_with(1.0, 'v1'))
+    _other = dict(baseline.build(_good), tasks={'elsewhere': {'success': [1.0], 'score': [1.0]}})
+    _reasons = baseline.regressions(baseline.compare(_good, _other))
+    assert _reasons == ['和基线不可比：没有一道题两边都有结论']
+    assert not baseline.regressions(baseline.compare(_good, baseline.build(_good)))
+    assert report.verdict(_good, baseline.compare(_good, _other))['status'] == 'not_comparable'
+
+    def _down(task):
+        raise ConnectionError('no sandbox')
+
+    def conclude(evaluated, **kw):
+        return Command._conclude(evaluated, Namespace(**dict(dict(
+            baseline=None, no_baseline=True, update_baseline=False, noise=0.0, partial=False, out=str(tmp_path / 'r'),
+            title=None, fail_on_regression='overall'), **kw)))
+    assert conclude(_good) == 0
+    assert conclude(run(_d, _down)) == 1
+    assert '门禁不通过  没有一次试验得出结论' in capsys.readouterr().out

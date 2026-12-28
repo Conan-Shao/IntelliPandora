@@ -417,13 +417,40 @@ class TestTheTestsItWrote:
         _r['cases'][1]['unverified'] = True
         assert _of(_r) == (_name, False, '零判定：t1', 'code', _claim)
 
+    def test_with_nothing_to_judge(self, tmp_path):
+        """Decision 36 §A3: what is said when there is no change, no pattern, no score to reach, no baseline."""
+        _why = '没有任何改动：agent 没有改，或者 base 是它提交之后的版本'
+        _c = cd.only_touches([], 'src')
+        assert said(_c) == ('只改了任务范围内的文件', True, _why, 'code', "changes within ['src']") and _c.kind == 'gap'
+        with pytest.raises(ValueError, match=r'^never_touches\(\) needs the patterns of what to leave alone: with none, nothing is judged$'):
+            cd.never_touches([], [])
+        for _score, _end in ((0, '0 holds whatever the tests catch'), (-1, '-1 holds whatever the tests catch'),
+                             (1.5, '1.5 can never hold')):
+            with pytest.raises(ValueError) as _e:
+                cd.kills_mutants({}, _score)
+            assert str(_e.value) == 'kills_mutants(): min_score= is above 0 and at most 1 (0.6 is 60%): ' + _end
+        with pytest.raises(ValueError) as _e:
+            cd.from_json('x {"checks": []}\ny')
+        assert str(_e.value) == '`ipandora eval code --json` gave no judgement: \'{"checks": []}\\ny\''
+
+    @pytest.mark.parametrize('text,judges', [
+        ('{"cases": {}}', False), ('{"cases": {"a": {"claims": []}}}', False), ('{"cases": {"a": {}}}', False),
+        ('{"cases": {"a": 5}}', False), ('{"cases": {"a": 5, "b": {"claims": ["x == 1"]}}}', True),
+        ('{"cases": {"a": {}, "b": {"claims": ["x == 1"]}}}', True),
+        ('not json', True), ('{"cases": 5}', True)])            # unreadable: the runner says so, not this
+    def test_whether_a_baseline_judges_anything(self, tmp_path, text, judges):
+        (tmp_path / 'b.json').write_text(text)
+        assert cd._judges_anything(str(tmp_path / 'b.json')) is judges
+        assert cd._judges_anything(str(tmp_path / 'gone.json')) is False
+
     def test_the_projects_own_are_not_weakened(self):
         def _of(**result):
-            return said(cd.not_weakened(dict(result, baseline=True)))
+            return said(cd.not_weakened(dict({'cases': [{'nodeid': 't0'}]}, baseline=True, **result)))
         _name, _claim = '没有削弱项目原有的判定', 'judgements not weakened'
         assert _of(weakened=[]) == (_name, True, '和基线相比没有变弱', 'code', _claim) == _of()
         assert _of(weakened=list('abcde'))[1:3] == (False, 'a；b；c；d；e') and _of(weakened=list('abcdef'))[2] == 'a；b；c；d；e……共 6 处'
         assert _of(collect_error='x' * 400)[1:3] == (False, 'x' * 300)
+        assert said(cd.not_weakened({'baseline': True}))[1:3] == (False, '没有收集到任何用例')
         with pytest.raises(ValueError, match=r'^not_weakened needs suite\(..., baseline=...\): the inventory to compare with$'):
             cd.not_weakened({})
 

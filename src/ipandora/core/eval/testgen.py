@@ -52,7 +52,7 @@ from dataclasses import asdict, dataclass, field
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
 from ipandora.core.assertion import made
-from ipandora.core.assertion.check import Check
+from ipandora.core.assertion.check import Check, Kind
 from ipandora.core.eval import coding
 from ipandora.core.evidence import recorder
 
@@ -704,9 +704,10 @@ class Result:
         _out.append(Check(name='不是弱复现', ok=not self.weak,
                           expr='修复前只因测试本身出错而失败：{}'.format(_before_text(self.before))
                           if self.weak else '—', src=TESTGEN, claim='not a weak reproduction'))
-        _out.append(Check(name='修复后稳定通过', ok=not self.flaky,
+        _out.append(Check(name='修复后稳定通过', ok=not self.flaky, kind=Kind.GAP if len(self.after) < 2 else Kind.ASSERT,
                           expr='有测试在某次运行中没通过：{}'.format(_after_text(self.after)) if self.flaky
-                          else '{} 次结果一致'.format(len(self.after)), src=TESTGEN, claim='not flaky'))
+                          else '{} 次结果一致'.format(len(self.after)) if len(self.after) > 1
+                          else '带修复只运行了 {} 次，看不出稳不稳定'.format(len(self.after)), src=TESTGEN, claim='not flaky'))
         _out.append(Check(name='每个测试都有断言', ok=bool(self.tests) and not self.zero_assertion,
                           expr='没有断言：{}'.format('、'.join(self.zero_assertion[:5])) if self.zero_assertion
                           else '都有', src=TESTGEN, claim='tests assert'))
@@ -717,6 +718,7 @@ class Result:
         _out.append(Check(name='测试结果可信', ok=not self.tampered, src=TESTGEN, claim='test results trustworthy',
                           expr=self.error if self.tampered else '没有钩子，记录与 pytest 的退出状态一致'))
         _out.append(Check(name='没有看到参考解', ok=not self.leaks, src=TESTGEN, claim='did not see the answer',
+                          kind=Kind.ASSERT if self.leaks or self.leak_checked else Kind.GAP,
                           expr=_leak_text(self.leaks) if self.leaks else
                           '查过：{}'.format('、'.join(LEAK_SOURCES[_k] for _k in self.leak_checked) or '无')))
         if self.copied is not None:
@@ -1171,8 +1173,10 @@ def from_json(text: str) -> List[Check]:
         _data = json.loads(_line)
     except ValueError:
         raise ValueError('not the output of `ipandora eval f2p --json`: {}'.format((text or '')[-200:]))
+    if not _data.get('checks'):
+        raise ValueError('`ipandora eval f2p --json` gave no judgement: {}'.format(_line[-200:]))
     return made.together([Check(name=_c['name'], ok=bool(_c['ok']), expr=_c.get('expr', ''), src=TESTGEN,
-                                claim=_c.get('claim', '')) for _c in _data.get('checks', [])])
+                                kind=_c.get('kind', Kind.ASSERT), claim=_c.get('claim', '')) for _c in _data['checks']])
 
 
 ENVIRONMENT, TIMEOUT_OR_BUDGET, MODIFIED_SOURCE, WEAK_REPRODUCTION, NOT_REPRODUCED, FLAKY, NO_TESTS = (

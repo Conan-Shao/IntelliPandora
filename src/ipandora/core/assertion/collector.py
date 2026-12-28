@@ -6,7 +6,7 @@
 """
 from typing import Iterable, List
 
-from ipandora.core.assertion.check import Check
+from ipandora.core.assertion.check import Check, gap
 from ipandora.utils.error import PreconditionNotMet
 
 
@@ -25,6 +25,24 @@ def _flatten(checks: Iterable) -> List[Check]:
                 'assert_all/require accept Check objects, got {!r}. '
                 'A check function must return a Check, not a bool.'.format(type(_item).__name__))
     return _out
+
+
+EMPTY = '一组空的判定'
+"""The gap noted for judgements that were none: core/runner/result.py leaves it out of what a case judged."""
+
+
+def _nothing(checks: tuple) -> bool:
+    """An empty group anywhere in it, or nothing at all. None is a check left out on purpose."""
+    return not checks or any(isinstance(_c, (list, tuple, set)) and _nothing(tuple(_c)) for _c in checks)
+
+
+def _note_nothing(checks: tuple, who: str) -> None:
+    """
+    `assert_all(status_ok(r), [that(x) > 0 for x in items])` over no items holds, and so does
+    `assert_all(*[...])`: said in the report. Not a failure -- a group may be empty on purpose.
+    """
+    if _nothing(checks):
+        _record([gap(EMPTY, '{}() 收到了一组空的判定：列表推导里的列表是空的时，一条也没有判'.format(who))])
 
 
 def _judged(checks: List[Check]) -> List[Check]:
@@ -79,6 +97,7 @@ def assert_all(*checks) -> List[Check]:
     """
     _checks = _flatten(checks)
     _record(_checks)
+    _note_nothing(checks, 'assert_all')
     _failures = [_c for _c in _judged(_checks) if not _c.ok]
     if _failures:
         raise AssertionError(_report(_checks, _failures, 'Assertion failed'))
@@ -98,6 +117,7 @@ def require(*checks) -> List[Check]:
     """
     _checks = _flatten(checks)
     _record(_checks)
+    _note_nothing(checks, 'require')
     _failures = [_c for _c in _judged(_checks) if not _c.ok]
     if not _failures:
         return _checks

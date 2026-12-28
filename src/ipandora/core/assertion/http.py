@@ -88,8 +88,9 @@ def status_is(response: Any, expected: int, name: str = None) -> Check:
     _actual = status_code(response)
     return Check(
         name=name or '状态码为 {}'.format(expected),
-        ok=_actual == expected,
-        expr='status = {} (expected {})'.format(_actual, expected),
+        ok=_actual is not None and _actual == expected,
+        expr='status = {} (expected {})'.format(_actual, expected) if _actual is not None else
+        'no status code: not a response ({})'.format(type(response).__name__),
         src=Source.API, claim='status == {}'.format(expected))
 
 
@@ -110,7 +111,12 @@ def status_ok(response: Any, name: str = None) -> Check:
 
 
 def header_is(response: Any, header: str, expected: str, name: str = None) -> Check:
-    _headers = getattr(raw_response(response), 'headers', {}) or {}
+    _headers = getattr(raw_response(response), 'headers', None)
+    if _headers is None:
+        # `expected=None` says the header is not there: of what is not a response, that says nothing
+        return Check(name=name or '响应头 {} 为 {}'.format(header, expected), ok=False,
+                     expr='no headers: not a response ({})'.format(type(response).__name__),
+                     src=Source.API, claim='header {} == {}'.format(header, brief(expected, 60)))
     _actual = _headers.get(header)
     return Check(
         name=name or '响应头 {} 为 {}'.format(header, expected),
@@ -169,6 +175,47 @@ def field(response: Any, path: str, name: str = None) -> Field:
     return Field(path, _value, _reason, name=name, src=Source.API)
 
 
+_APPLIES = (
+    (dict, 'an object', ('properties', 'patternProperties', 'additionalProperties', 'unevaluatedProperties', 'required',
+                         'propertyNames', 'minProperties', 'maxProperties', 'dependencies', 'dependentRequired',
+                         'dependentSchemas')),
+    (list, 'an array', ('items', 'prefixItems', 'additionalItems', 'unevaluatedItems', 'contains', 'minContains',
+                        'maxContains', 'minItems', 'maxItems', 'uniqueItems')),
+    (str, 'a string', ('minLength', 'maxLength', 'pattern', 'format', 'contentEncoding', 'contentMediaType')),
+    ((int, float), 'a number', ('minimum', 'maximum', 'exclusiveMinimum', 'exclusiveMaximum', 'multipleOf')))
+"""Each keyword of JSON Schema that is about one type, and says nothing of a value of another."""
+
+
+def constrains_nothing(schema: Any, value: Any) -> str:
+    """
+    Why `schema` would accept `value` whatever it was, or '' when it does judge it.
+
+    JSON Schema ignores what does not apply. `{}` accepts anything; so does an
+    OpenAPI document, or a wrapper around the schema: no key of theirs is a
+    keyword. And `required` and `properties` are about objects: without
+    `type: object`, a list, a string or null conforms to them.
+    """
+    import jsonschema
+    if schema is True:
+        return 'the schema is `true`: it accepts anything'
+    if not isinstance(schema, dict):
+        return ''
+    _known = set(jsonschema.validators.validator_for(schema).VALIDATORS)
+    # `properties: {}` and `required: []` ask for nothing
+    _keywords = [_k for _k, _v in schema.items() if _k in _known and (_v not in ({}, []) or _k in ('enum', 'const'))]
+    if not _keywords:
+        return 'the schema has no keyword that asks for anything{}: it accepts any body'.format(
+            ' (its keys: {})'.format(', '.join(sorted(map(str, schema))[:5])) if schema else '')
+    _about = {}
+    for _type, _named, _words in _APPLIES:
+        _is = isinstance(value, _type) and not isinstance(value, bool)
+        _about.update({_w: (_is, _named) for _w in _words})
+    if any(_about.get(_k, (True, ''))[0] for _k in _keywords):
+        return ''
+    return 'the body is {}, and {} are about {}: the schema says nothing of it without `type`'.format(
+        brief(value, 60), ', '.join(sorted(_keywords)[:5]), _about[sorted(_keywords)[0]][1])
+
+
 def schema_conforms(response: Any, schema: dict, name: str = None) -> Check:
     """
     Validate the body against a JSON Schema.
@@ -204,4 +251,5 @@ def schema_conforms(response: Any, schema: dict, name: str = None) -> Check:
         return Check(name=_label, ok=False,
                      expr='invalid schema: {}'.format(exc.message), src=Source.SCHEMA, claim=_claim)
 
-    return Check(name=_label, ok=True, expr='conforms', src=Source.SCHEMA, claim=_claim)
+    _hollow = constrains_nothing(schema, _body)
+    return Check(name=_label, ok=not _hollow, expr=_hollow or 'conforms', src=Source.SCHEMA, claim=_claim)

@@ -159,6 +159,23 @@ def _masked(img, mask: Iterable[Tuple[int, int, int, int]]):
     return _img
 
 
+def _uncovered(size: Tuple[int, int], mask):
+    """255 where a pixel is compared, 0 where `mask` covers it."""
+    from PIL import Image, ImageDraw
+    _left = Image.new('L', size, 255)
+    _draw = ImageDraw.Draw(_left)
+    for _x, _y, _w, _h in mask:
+        if _w > 0 and _h > 0:
+            _draw.rectangle((_x, _y, _x + _w - 1, _y + _h - 1), fill=0)
+    return _left
+
+
+def _solid(marked):
+    """The pixels of `marked` inside a solid 3x3 block of them."""
+    from PIL import ImageFilter
+    return marked.filter(ImageFilter.MinFilter(3))
+
+
 def compare(golden, actual, threshold: float = 0.1, noise: str = 'edges'):
     """
     (counted pixels, diff image, box of what counted or None).
@@ -166,7 +183,7 @@ def compare(golden, actual, threshold: float = 0.1, noise: str = 'edges'):
     pixelmatch runs only on the box where the bytes differ, padded so its
     anti-aliasing check sees the same neighbourhood it would on the full image.
     """
-    from PIL import Image, ImageChops, ImageDraw, ImageFilter
+    from PIL import Image, ImageChops, ImageDraw
     from pixelmatch.contrib.PIL import pixelmatch
     _width, _height = golden.size
     # the faded golden that pixelmatch draws unchanged pixels as
@@ -190,9 +207,9 @@ def compare(golden, actual, threshold: float = 0.1, noise: str = 'edges'):
             _r.point(lambda v: 255 if v == 255 else 0),
             _g.point(lambda v: 255 if v == 0 else 0)),
             _b.point(lambda v: 255 if v == 0 else 0))
-        _solid = _mask.filter(ImageFilter.MinFilter(3))
-        _counted = _solid.histogram()[255]
-        _inner = _solid.getbbox()
+        _blocks = _solid(_mask)
+        _counted = _blocks.histogram()[255]
+        _inner = _blocks.getbbox()
         _where = (_inner[0] + _box[0], _inner[1] + _box[1], _inner[2] + _box[0],
                   _inner[3] + _box[1]) if _inner else None
     if _where:
@@ -203,11 +220,15 @@ def compare(golden, actual, threshold: float = 0.1, noise: str = 'edges'):
 
 
 def claim_for(label: str, name: str, digest: str, threshold: float, tolerance: float,
-              noise: str, mask: Sequence) -> str:
-    """Every setting that makes the verdict easier is in the claim, so loosening one shows."""
+              noise: str, mask: Sequence, covered: str = '') -> str:
+    """
+    Every setting that makes the verdict easier is in the claim, so loosening one shows. Of a mask,
+    how much of the image it covers too: with the number of rectangles alone, one grown over the
+    whole page read the same.
+    """
     return '{} matches golden {!r} {} threshold={:g} tolerance={:g} noise={}{}'.format(
         label, name, digest, threshold, tolerance, noise,
-        ' mask={}'.format(len(mask)) if mask else '')
+        ' mask={}{}'.format(len(mask), '（{}）'.format(covered) if covered else '') if mask else '')
 
 
 def matches_golden(value: Any, name: str, label: str = 'screen', tolerance: float = 0.0,
@@ -240,8 +261,10 @@ def matches_golden(value: Any, name: str, label: str = 'screen', tolerance: floa
         _shown = os.path.relpath(_golden_file)
     except ValueError:            # another drive, on Windows
         _shown = _golden_file
+    _covered = ''
+
     def _check(ok, digest, expr):
-        _claim = claim_for(label, name, digest, threshold, tolerance, noise, mask)
+        _claim = claim_for(label, name, digest, threshold, tolerance, noise, mask, _covered)
         return Check(name=check_name or _claim, ok=ok, expr=expr, src=Source.VISUAL, claim=_claim)
 
     # A value that is not an image, or a golden file that is not one, is a
@@ -251,6 +274,16 @@ def matches_golden(value: Any, name: str, label: str = 'screen', tolerance: floa
         _actual = _masked(_image(value), mask)
     except Exception as exc:  # noqa: BLE001 -- PIL raises several unrelated types
         return _check(False, 'unreadable', '实际图像无法读取：{}: {}'.format(type(exc).__name__, exc))
+    _total = _actual.size[0] * _actual.size[1]
+    _left = _uncovered(_actual.size, mask)
+    if mask:
+        _covered = '盖住 {:.1%}'.format(1 - _left.histogram()[255] / _total)
+    # the most that could count: a mask over everything, or over all but a strip too thin for a block
+    # of difference, matches any image -- and so does a tolerance as large as what is left
+    _most = (_left if noise == 'strict' else _solid(_left)).histogram()[255]
+    if _most <= int(tolerance * _total):
+        return _check(False, 'nothing-compared', '没有东西可比：mask 之外最多只有 {} 个像素能算不同，允许 {}，换成任何图都相符'.format(
+            _most, int(tolerance * _total)))
 
     if os.environ.get(UPDATE_VAR):
         os.makedirs(os.path.dirname(_golden_file), exist_ok=True)
@@ -280,7 +313,6 @@ def matches_golden(value: Any, name: str, label: str = 'screen', tolerance: floa
             *(_golden.size + _actual.size)))
 
     _counted, _diff, _where = compare(_golden, _actual, threshold, noise)
-    _total = _golden.size[0] * _golden.size[1]
     _allowed = int(tolerance * _total)
     if _counted <= _allowed:
         return _check(True, _digest_now, '{} 个像素不同（允许 {}）'.format(_counted, _allowed))

@@ -74,9 +74,24 @@ class CaseResult:
         pytest counts `def test_x(): call_api()` as a pass. Nothing was
         checked except that no exception escaped, and the report should say
         so instead of adding it to the pass rate. A declared gap counts as a
-        statement about the case, so a case with only gaps is not this.
+        statement about the case, so a case with only gaps is not this: see
+        `gap_only`.
         """
-        return self.outcome == PASSED and self.judgeable and not self.own_checks
+        return self.outcome == PASSED and self.judgeable and not self._stated
+
+    @property
+    def gap_only(self) -> bool:
+        """
+        Passed with gaps and nothing else: a history in which nothing was read, a device with no
+        baseline yet, a gap() written down. It judged nothing either, and is no pass.
+        """
+        return self.outcome == PASSED and bool(self._stated) and all(_c.get('kind') == 'gap' for _c in self._stated)
+
+    @property
+    def _stated(self) -> List[Dict[str, Any]]:
+        """What the case said of the system: an empty assert_all() says nothing (core/assertion/collector.py)."""
+        from ipandora.core.assertion.collector import EMPTY
+        return [_c for _c in self.own_checks if not (_c.get('kind') == 'gap' and _c.get('name') == EMPTY)]
 
     @property
     def own_checks(self) -> List[Dict[str, Any]]:
@@ -148,6 +163,11 @@ class RunResult:
         return [_c for _c in self.cases if _c.unverified]
 
     @property
+    def gap_only(self) -> List[CaseResult]:
+        """Passed with nothing but gaps. Still counted in `passed` too."""
+        return [_c for _c in self.cases if _c.gap_only]
+
+    @property
     def ok(self) -> bool:
         return not self.collect_error and self.failed == 0 and self.errors == 0
 
@@ -164,6 +184,8 @@ class RunResult:
         if self.unverified:
             # said next to "passed" because that is where it hides
             _parts.append('{} unverified'.format(len(self.unverified)))
+        if self.gap_only:
+            _parts.append('{} with only gaps'.format(len(self.gap_only)))
         return ', '.join(_parts) or 'no tests ran'
 
     def summary(self) -> Dict[str, Any]:
@@ -182,6 +204,10 @@ class RunResult:
                        'failed': self.failed, 'skipped': self.skipped,
                        'error': self.errors, 'unverified': len(self.unverified)},
         }
+        if self.gap_only:
+            _out['totals']['gap'] = len(self.gap_only)
+            _out['gap_only'] = [_c.nodeid for _c in self.gap_only][:SUMMARY_LIST_MAX]
+            _out['gap_only_hint'] = 'these passed with nothing but gaps -- they judged nothing, and are not in the pass rate'
         if self.unverified:
             _out['unverified'] = [_c.nodeid for _c in self.unverified][:SUMMARY_LIST_MAX]
             _out['unverified_hint'] = (

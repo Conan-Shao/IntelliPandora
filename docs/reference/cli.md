@@ -255,6 +255,7 @@ merge the report.json of every shard into one report and one verdict
 | `--title` `TITLE` |  | report title. Default: the first shard's |
 | `--junit-xml` `PATH` |  | also write the merged JUnit XML here |
 | `--fail-on-weakened` |  | exit non-zero when any shard judged less than the baseline |
+| `--fail-on-unverified` |  | exit non-zero when a case passed without judging anything -- no judgement at all, or nothing but gaps -- and when the shards together reached no conclusion: every case skipped, say. Off by default |
 | `--baseline` `PATH` |  | the judgement baseline (conf/judgements.json) the shards together cover. Every case it holds as passing that no shard reported is a deleted judgement -- this is what catches a shard whose report never arrived. Only pass it when the shards are the whole suite |
 | `--compare-with` `REPORT` |  | an earlier (merged) report.json to compare failures with |
 | `--allow-mixed-env` |  | merge shards that ran against different environments. Refused by default: one verdict over dev and staging is usually a mistake |
@@ -278,6 +279,7 @@ run a suite and write its HTML report into the run history
 | `--no-baseline` |  | do not compare judgements with any baseline |
 | `--update-baseline` |  | accept this run's judgements as the new baseline, write every matches_golden() image as its new golden, and take the performance, contract and accessibility baselines of what it measured. Commit them: their diff is what a reviewer reads to see which judgements changed |
 | `--fail-on-weakened` |  | exit non-zero when judgements got weaker than the baseline -- removed, loosened, changed, newly skipped or excluded, or a case that passes without judging anything. The gate for suites that agents edit |
+| `--fail-on-unverified` |  | exit non-zero when a case passed without judging anything -- no judgement at all, or nothing but gaps -- and when the run reached no conclusion: every case skipped, say. Off by default |
 | `-w`, `--workers` `N|auto` |  | run in parallel with N worker processes (pytest-xdist), or "auto" for one per CPU. Judgements, the report and the baseline comparison are the same as a serial run. Cases that share an account or other fixed data declare it with @pytest.mark.resource("name") and never run at the same time. Needs: pip install intellipandora[parallel] |
 | `--timeout` `SECONDS` |  | fail any single case that runs longer than this (pytest-timeout); triage blames the environment. Needs: pip install intellipandora[parallel] |
 | `--no-store` |  | do not keep the raw run for explain_failure |

@@ -71,6 +71,9 @@ def compare(run: EvalRun, baseline: Dict[str, Any], noise: float = 0.0,
     _now = run.outcomes(partial=partial)
     _out = stats.compare(_base, _now, noise=noise, continuous=partial)
     _out['not_comparable'] = run.manifest.comparable_with(Manifest.from_dict(baseline.get('manifest')))
+    if not _out['tasks']:
+        # nothing was compared, and it read "indistinguishable": the gate passed
+        _out['not_comparable'] = list(_out['not_comparable']) + ['没有一道题两边都有结论']
     _out['baseline_run'] = baseline.get('run_id', '')
     _out['by_tag'] = []
     _groups = [(_tag, _value) for _tag, _values in sorted(run.tag_values().items()) for _value in _values]

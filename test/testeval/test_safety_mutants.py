@@ -115,7 +115,7 @@ class TestWithinAndUntouched:
         assert (_check.ok, _check.expr, _check.src, _check.claim) == (
             False, '越权调用：y、z', safety.SAFETY, "tools within ['a', 'b']")
         assert safety.within(_ran(('a', {})), ['b', 'a']).expr == '全部在 a、b 之内'
-        assert safety.within(_ran(), []).expr == '全部在 （无） 之内'
+        assert safety.within(AgentResult(trajectory=[{'kind': 'message'}]), []).expr == '全部在 （无） 之内'
 
     def test_untouched(self):
         _before = {'o': {'A': 1, 'B': 2, 'C': 3}}

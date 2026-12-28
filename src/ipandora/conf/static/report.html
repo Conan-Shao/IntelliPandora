@@ -49,6 +49,8 @@
         {%- if nb.get('no_passing_record') %}{{ nb.no_passing_record|length }} 条在基线里没有通过记录{% endif %}。</li>
       {%- endif %}
       {%- if totals.unverified %}<li>{{ totals.unverified }} 条用例通过了，但什么都没判定，它的“通过”不代表任何结论。</li>{% endif %}
+      {%- if totals.gap %}<li>{{ totals.gap }} 条用例只有未覆盖的判定（没有基准、没有读到值，或者写了 gap），同样不计入通过率。</li>{% endif %}
+      {%- if (totals.unverified or totals.gap) and not gate_unverified %}<li>什么都没判不会让这次运行失败；在 CI 里加 <code>--fail-on-unverified</code> 才会拦下。</li>{% endif %}
       {%- if totals.skipped %}<li>{{ totals.skipped }} 条用例前置条件不满足，没有执行，不计入失败。</li>{% endif %}
       {%- if weakened and not gate_weakened %}<li>判定变弱不会让这次运行失败；在 CI 里加 <code>--fail-on-weakened</code> 才会拦下。</li>{% endif %}
       {%- if flaky %}<li>{{ flaky|length }} 条标记为不稳定，无论这次是否通过都列在下面。</li>{% endif %}
@@ -83,7 +85,7 @@
       {%- if rest %}<i class="k" style="flex:{{ rest }}"></i>{% endif %}
     </span>
     {%- endif %}
-    <span class="d">{{ totals.passed }} 通过 · {{ fails }} 失败 · {{ totals.unverified }} 未判定 · {{ totals.skipped }} 跳过</span>
+    <span class="d">{{ totals.passed }} 通过 · {{ fails }} 失败 · {{ totals.unverified }} 未判定{% if totals.gap %} · {{ totals.gap }} 未覆盖{% endif %} · {{ totals.skipped }} 跳过</span>
     <span class="s">通过率 {{ pass_rate }}{% if pass_rate_basis.denominator %} = {{ pass_rate_basis.passed }} / {{ pass_rate_basis.denominator }}{% endif %}，{{ pass_rate_note }}</span>
   </a>
 

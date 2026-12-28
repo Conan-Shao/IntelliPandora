@@ -16,6 +16,7 @@ python scripts/check_runners.py               # 每个 CI 作业只在允许的�
 python scripts/check_docs.py                  # 文档链接有效，参考文档与代码一致
 python scripts/check_packaging.py             # 必需的数据文件进了 wheel
 python scripts/check_test_patterns.py         # 测试里没有按固定名字杀进程、没有关掉再用的空闲端口
+python scripts/check_judgements.py            # 每个判定函数都有"没有东西可判"的测试
 git -c core.quotepath=false ls-files -z | xargs -0 python scripts/check_secrets.py
 ```
 
@@ -38,6 +39,7 @@ CI 上的全部作业都要通过，包括删掉 `src/ipandora/ai` 后的那一�
 | 并行时结论必须和串行一致：在用例进程里记录的东西，经报告的 `user_properties` 回传，不在主进程里直接读用例 | `test/testrunner/test_parallel.py` 逐字节比对判定清单 |
 | CI 作业只有在私有仓库里才可以切到自托管 runner；能写的作业和发布流程永远用 GitHub 托管的机器；自托管机器上不用 sudo | `check_runners.py`；见 `docs/dev/self-hosted-runner.md` |
 | 测试不按固定名字杀进程（`pkill -f`、`killall` 跟字面量），不把找到再关掉的空闲端口当作没人在听（用 `test/ports.py` 的 `closed_port()`）；端口确实要交给服务自己绑的，在那一行或上一行写 `# test-pattern ok: 理由` | `check_test_patterns.py`：没有理由的标注不算 |
+| 新加的判定函数（返回 `Check`、`Graded`，或者里面造了一条）要有"没有东西可判时会怎样"的测试：空列表、什么都没记的结果、没有基准。用 `@nothing_to_judge('模块:函数')` 标在测试上；答案是"成立"时，在测试里写明为什么是对的 | `check_judgements.py` |
 | 文档、代码注释、提交信息里不写真实的凭据、内网地址、真实邮箱 | `check_secrets.py` |
 | 公开接口（手册里 import 的名字、`__all__`、命令行、配置键）不兼容的改动——删名字、删参数或改名、参数变成必填或挪了位置、删选项或配置键——在 CHANGELOG 记一条 `remove` 或 `change`，带编号，在反引号里写出那个名字（类的成员写成 `类名.成员`，参数写在调用里：`api.mark(encrypt=...)`）；新字段加在数据类的最后 | `test/testpackaging/test_api_surface.py` 和上一个版本的接口基准比；条目再经 `test/testdocs/test_upgrade_guide.py` 进升级指南 |
 | 上一个版本写下的文件（报告、判定基线、存档、分片、评测报告和基线、评测记录）照样能读，得出同样的结论；结论不同的，写进升级指南，并在 `DOCUMENTED` 里登记编号 | `test/testpackaging/test_old_data.py` 用旧版本自己生成的数据（`old-vX.Y.Z/`）逐项比对 |

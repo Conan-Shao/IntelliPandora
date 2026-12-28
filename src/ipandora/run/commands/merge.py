@@ -28,6 +28,7 @@ class Command(CommandBase):
                                      allow_mixed_env=options.allow_mixed_env,
                                      baseline=options.baseline)
             _report.gate_weakened = bool(options.fail_on_weakened)
+            _report.gate_unverified = bool(options.fail_on_unverified)
             if options.compare_with:
                 compare.attach(_report, compare_with=options.compare_with, cache=False)
         except ValueError as exc:
@@ -58,6 +59,8 @@ class Command(CommandBase):
             print('  对比 {}：新失败 {} · 仍失败 {} · 恢复 {}'.format(
                 _run['run_id'] or '?', len(_run['newly_failing']),
                 len(_run['still_failing']), len(_run['recovered'])))
+        if _report.unjudged:
+            print('  FAIL  --fail-on-unverified：{}'.format(_report.unjudged))
         print('  报告  {}'.format(_paths.get('html')))
         print('')
         sys.exit(0 if _verdict['releasable'] else 1)
@@ -86,6 +89,11 @@ class Command(CommandBase):
         self.parser.add_argument(
             '--fail-on-weakened', action='store_true',
             help='exit non-zero when any shard judged less than the baseline')
+        self.parser.add_argument(
+            '--fail-on-unverified', action='store_true',
+            help='exit non-zero when a case passed without judging anything -- no '
+                 'judgement at all, or nothing but gaps -- and when the shards together '
+                 'reached no conclusion: every case skipped, say. Off by default')
         self.parser.add_argument(
             '--baseline', default=None, metavar='PATH',
             help='the judgement baseline (conf/judgements.json) the shards together '

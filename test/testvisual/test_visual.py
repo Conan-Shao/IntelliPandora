@@ -35,6 +35,7 @@ from ipandora.core.assertion.field import that  # noqa: E402
 from ipandora.core.evidence import recorder  # noqa: E402
 from ipandora.core.report import build, to_html  # noqa: E402
 from ipandora.core.runner import inventory, run  # noqa: E402
+from test.nothing import nothing_to_judge  # noqa: E402
 
 
 def drawing(color=(37, 99, 235), offset=0.0, scale=4, extra=None):
@@ -141,6 +142,35 @@ class TestWhatCountsAsDifferent:
             (10 * s, 160 * s, 120 * s, 190 * s), fill=(200, 0, 0)))
         assert not that(_both).matches_golden('checkout', mask=[(5, 155, 120, 40)]).ok
 
+    @nothing_to_judge('ipandora.core.assertion.visual:matches_golden')
+    @pytest.mark.parametrize('more', [
+        {'mask': [(0, 0, 400, 200)]}, {'mask': [(-10, -10, 900, 900)]}, {'mask': [(0, 0, 400, 100), (0, 100, 400, 100)]},
+        {'mask': [(0, 0, 400, 200)], 'noise': 'strict'},
+        {'mask': [(0, 0, 400, 100), (0, 102, 400, 98)]},        # a strip of 2 pixels holds no 3x3 block
+        {'mask': [(0, 0, 400, 100)], 'tolerance': 0.5}])        # half is left, and half may differ
+    def test_a_mask_that_leaves_nothing_to_compare_fails(self, tmp_path, case, more):
+        """A red page and a blue one matched under a mask over all of it (decision 36 §A3)."""
+        golden(tmp_path, Image.new('RGB', (400, 200), 'red'))
+        for _color in ('blue', 'red'):
+            _check = that(Image.new('RGB', (400, 200), _color)).matches_golden('checkout', **more)
+            assert not _check.ok and '没有东西可比' in _check.expr, _color
+
+    @pytest.mark.parametrize('more', [{'mask': [(0, 0, 400, 100), (0, 103, 400, 97)]},
+                                      {'mask': [(0, 0, 400, 100), (0, 102, 400, 98)], 'noise': 'strict'},
+                                      {'mask': [(0, 0, 400, 100)], 'tolerance': 0.49}])
+    def test_what_is_left_beside_a_mask_is_compared(self, tmp_path, case, more):
+        golden(tmp_path, Image.new('RGB', (400, 200), 'red'))
+        assert that(Image.new('RGB', (400, 200), 'red')).matches_golden('checkout', **more).ok
+        _check = that(Image.new('RGB', (400, 200), 'blue')).matches_golden('checkout', **more)
+        assert not _check.ok and '个像素不同' in _check.expr
+
+    @pytest.mark.parametrize('size', [(1, 1), (2, 40), (40, 2)])
+    def test_an_image_too_thin_for_a_block(self, tmp_path, case, size):
+        golden(tmp_path, Image.new('RGB', size, 'red'))
+        assert not that(Image.new('RGB', size, 'blue')).matches_golden('checkout').ok
+        assert that(Image.new('RGB', size, 'red')).matches_golden('checkout', noise='strict').ok
+        assert not that(Image.new('RGB', size, 'blue')).matches_golden('checkout', noise='strict').ok
+
     @pytest.mark.parametrize('variant', [
         lambda: drawing(color=(22, 163, 74)), lambda: drawing(offset=0.25),
         lambda: noisy(drawing()), lambda: drawing(scale=3),
@@ -222,6 +252,17 @@ class TestTheClaim:
         for _kwargs in ({'tolerance': 0.01}, {'threshold': 0.3}, {'noise': 'strict'},
                         {'mask': [(0, 0, 10, 10)]}):
             assert that(drawing(), 'screen').matches_golden('checkout', **_kwargs).claim != _base
+
+    def test_a_mask_grown_shows_in_the_claim(self, tmp_path, case):
+        golden(tmp_path, drawing())
+
+        def _claim(*mask):
+            return that(drawing(), 'screen').matches_golden('checkout', mask=mask).claim
+        assert _claim((0, 0, 40, 20)).endswith(' mask=1（盖住 1.0%）')
+        assert _claim((0, 0, 400, 180)).endswith(' mask=1（盖住 90.0%）')
+        # twice over the same place covers it once; beyond the image it covers nothing
+        assert _claim((0, 0, 40, 20), (0, 0, 40, 20)).endswith(' mask=2（盖住 1.0%）')
+        assert _claim((380, 190, 100, 100)).endswith(' mask=1（盖住 0.2%）')
 
     def test_the_claim_names_the_golden_by_its_content(self, tmp_path, case):
         golden(tmp_path, drawing())

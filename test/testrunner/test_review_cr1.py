@@ -123,7 +123,7 @@ class TestBaselineRefusesBrokenRuns:
             selector=_target, env='', title=None, report_dir=str(tmp_path / 'r'),
             no_archive=True, no_report=True, exclude_flaky=False, junit_xml=None,
             baseline=str(_path), compare_with=None, no_baseline=False,
-            update_baseline=True, fail_on_weakened=False, workers=None, timeout=None,
+            update_baseline=True, fail_on_weakened=False, fail_on_unverified=False, workers=None, timeout=None,
             no_store=True, no_ai=True, pytest_arg=[], logger=None)
         _command = Command.__new__(Command)
         with pytest.raises(SystemExit) as _exit:

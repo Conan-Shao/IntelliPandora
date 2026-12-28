@@ -287,6 +287,9 @@ ASSERTION_TESTS = 'test/testassertion test/testrunner/test_judgements.py test/te
 # test_made.py runs suites of its own, seconds a mutant: for the modules it guards
 FIELD_TESTS = ASSERTION_TESTS + ' --ignore=test/testassertion/test_made.py'
 
+NOTHING_TO_JUDGE = 'test/testassertion/test_nothing_to_judge.py'
+"""Every judgement of core/ with nothing to judge (docs/design/decisions/36 §A3)."""
+
 SUITES = {
     # what decides an evaluation's verdict (docs/design/decisions/31 §A2): each
     # module with the tests that guard it. The browser and MCP world tests are
@@ -301,7 +304,7 @@ SUITES = {
             'test_standard.py', 'test_standard_r3.py', 'test_standard_safety.py', 'test_standard_mutants.py',
             'test_tool_faults.py', 'test_world_call.py', 'test_aspects.py', 'test_claims.py', 'test_dataset_e6.py',
             'test_infra_retries.py', 'test_process.py')) + ' test/testai/test_simulated_user.py'
-                                                            ' test/testai/test_judge.py'),
+                                                            ' test/testai/test_judge.py ' + NOTHING_TO_JUDGE),
         ('core/eval/calibration.py', ' '.join('test/testeval/' + _f for _f in (
             'test_calibrate.py', 'test_count_judges.py', 'test_stats_calibration.py',
             'test_calibration_mutants.py')) + ' test/testai/test_judge.py'),
@@ -309,7 +312,8 @@ SUITES = {
             'test_trajectory.py', 'test_trajectory_mutants.py', 'test_replay.py', 'test_inspect_tool_calls.py',
             'test_tool_errors.py', 'test_process.py'))),
         ('core/eval/safety.py', ' '.join('test/testeval/' + _f for _f in (
-            'test_safety.py', 'test_safety_mutants.py', 'test_standard_safety.py', 'test_standard_mutants.py'))),
+            'test_safety.py', 'test_safety_mutants.py', 'test_standard_safety.py', 'test_standard_mutants.py'))
+            + ' ' + NOTHING_TO_JUDGE),
         ('core/eval/tool_faults.py', ' '.join('test/testeval/' + _f for _f in (
             'test_tool_faults.py', 'test_tool_faults_mutants.py'))),
         ('core/eval/report.py', ' '.join(('test/testreport/test_verdict.py', 'test/testreport/test_redact_cr1.py',
@@ -320,7 +324,7 @@ SUITES = {
                 'test_replay.py', 'test_gate.py', 'test_inspect_tool_calls.py', 'test_tool_errors.py'))),
         # grading a coding agent (docs/design/decisions/35 §A5). test_coding.py, which starts git, pytest and
         # mutants of its own in other processes, is left out: seconds to a minute a mutant.
-        ('core/eval/coding.py', 'test/testeval/test_coding_mutants.py'),
+        ('core/eval/coding.py', 'test/testeval/test_coding_mutants.py ' + NOTHING_TO_JUDGE),
         ('core/eval/claims.py', 'test/testeval/test_claims_mutants.py test/testeval/test_claims.py'),
         ('core/eval/trial.py', 'test/testeval/test_trial_mutants.py'),
     ),
@@ -379,9 +383,9 @@ SUITES = {
         ('core/contract.py', 'test/testcontract/test_contract_mutants.py test/testcontract/test_contract.py '
                              '--deselect=test/testcontract/test_contract.py::TestInTheRun '
                              '--deselect=test/testcontract/test_contract.py::TestTheMcpServer '
-                             '--deselect=test/testcontract/test_contract.py::TestWhatCR41Found::test_on_a_real_server'),
-        ('core/cli.py', 'test/testcommand/test_cli_mutants.py test/testcommand/test_cli.py'),
-        ('core/mcptest.py', 'test/testmcptest/test_mcptest_mutants.py'),
+                             '--deselect=test/testcontract/test_contract.py::TestWhatCR41Found::test_on_a_real_server ' + NOTHING_TO_JUDGE),
+        ('core/cli.py', 'test/testcommand/test_cli_mutants.py test/testcommand/test_cli.py ' + NOTHING_TO_JUDGE),
+        ('core/mcptest.py', 'test/testmcptest/test_mcptest_mutants.py ' + NOTHING_TO_JUDGE),
         ('core/kafka.py', 'test/testkafka/test_kafka_mutants.py test/testkafka/test_kafka.py '
                           'test/testkafka/test_kafka_cr23.py'),
     ),
