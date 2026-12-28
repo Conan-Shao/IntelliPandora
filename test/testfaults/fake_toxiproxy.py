@@ -16,6 +16,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 class _Proxy:
     def __init__(self, name, listen, upstream):
         self.name, self.upstream, self.enabled, self.toxics = name, upstream, True, []
+        self.received = {}                       # stream -> bytes, as -proxy-metrics counts them
         _host, _port = listen.rsplit(':', 1)
         self.sock = socket.socket()
         self.sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
@@ -62,6 +63,7 @@ class _Proxy:
                 _data = src.recv(65536)
                 if not _data:
                     break
+                self.received[stream] = self.received.get(stream, 0) + len(_data)
                 _lat = next((_t for _t in self.toxics if _t['type'] == 'latency'
                              and _t.get('stream', 'downstream') == stream), None)
                 if _lat:
@@ -85,6 +87,8 @@ class FakeToxiproxy:
     def __init__(self):
         self.proxies = {}
         self.calls = []
+        self.metrics = None
+        """None: started without metrics, /metrics is a 404. 'proxy': -proxy-metrics. 'runtime': -runtime-metrics alone."""
         _fake = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -107,6 +111,15 @@ class FakeToxiproxy:
                 _fake.calls.append(('GET', self.path))
                 if self.path == '/version':
                     _data = b'fake-2.0'
+                    self.send_response(200)
+                    self.send_header('Content-Length', str(len(_data)))
+                    self.end_headers()
+                    return self.wfile.write(_data)
+                if self.path == '/metrics' and _fake.metrics:
+                    _data = ('go_goroutines 7\n' if _fake.metrics == 'runtime' else ''.join(
+                        'toxiproxy_proxy_received_bytes_total{{direction="{}",listener="{}",proxy="{}",upstream="{}"}} {:g}\n'
+                        .format(_d, _p.listen, _n, _p.upstream, _v)
+                        for _n, _p in _fake.proxies.items() for _d, _v in _p.received.items())).encode()
                     self.send_response(200)
                     self.send_header('Content-Length', str(len(_data)))
                     self.end_headers()

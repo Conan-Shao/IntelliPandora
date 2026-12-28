@@ -584,6 +584,9 @@ def pytest_runtest_setup(item):
     item.stash[_STARTED] = time.time()
     recorder.begin(item.nodeid, path=getattr(item, 'path', ''),
                    browser=_params.get('browser_name', ''))
+    _faults = sys.modules.get('ipandora.core.faults')         # nothing is in effect when nobody imported it
+    if _faults is not None:
+        _faults.case_began(getattr(item, 'fixturenames', ()))
     item.stash[_DECLARED] = _declarations(item)
     if item.get_closest_marker('unasserted') is not None and not _may_drop(item):
         raise pytest.UsageError('@pytest.mark.unasserted needs a reason: '
@@ -770,6 +773,9 @@ def _declarations(item) -> dict:
 
 
 def _pack(item):
+    _faults = sys.modules.get('ipandora.core.faults')
+    if _faults is not None and getattr(recorder.current(), 'nodeid', None) == item.nodeid:
+        _faults.case_ends()
     _evidence = recorder.end(item.nodeid)
     # A case skipped by its marker never reaches our setup hook: pytest's
     # skipping plugin raises first. Its declarations and its position still

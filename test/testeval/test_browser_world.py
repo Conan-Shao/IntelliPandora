@@ -202,17 +202,21 @@ class TestWhereItGoes:
         # world on this thread then failed: "using Playwright Sync API inside the asyncio loop"
         from playwright.sync_api import Error as PlaywrightError
         from ipandora.core.eval.browser_world import BrowserWorld
-        _before = threading.active_count()
+        _before = set(threading.enumerate())
         with pytest.raises(PlaywrightError):
             BrowserWorld('http://127.0.0.1:1/nothing.html', timeout=1500)
+
+        def _started():
+            # by the threads, not how many: one the test before left may end meanwhile
+            return [_t.name for _t in threading.enumerate() if _t not in _before]
         # On Python 3.11 asyncio reaps the driver's process in a thread of its own
         # (ThreadedChildWatcher), which ends once the process has exited -- a moment
         # after stop() returns, longer on a loaded machine (CR73). A driver left
         # running keeps it alive, and that still fails here.
         _deadline = time.monotonic() + 10
-        while threading.active_count() > _before and time.monotonic() < _deadline:
+        while _started() and time.monotonic() < _deadline:
             time.sleep(0.05)
-        assert threading.active_count() == _before, [_t.name for _t in threading.enumerate()]
+        assert not _started()
         _w = _world(site)
         try:
             assert _w.snapshot()['read']['cart'] == '0'

@@ -263,6 +263,36 @@ class Netem(faults.Backend):
                 raise
             self._active[fault.proxy] = _now
 
+    def _counted(self, target: str, dev: str) -> Optional[Dict[str, int]]:
+        """Packets the qdisc has let out, dropped and still holds; None when tc does not say."""
+        _out = self.tc(target, ['-s', '-j', 'qdisc', 'show', 'dev', dev])
+        try:
+            _q = next(_x for _x in json.loads(_out) if _x.get('kind') == 'netem')
+            return {_k: int(_q[_k]) for _k in ('packets', 'drops', 'qlen')}
+        except (ValueError, KeyError, TypeError, AttributeError, StopIteration):
+            return None
+
+    def watch(self, fault: faults.Fault) -> Optional[Dict[str, int]]:
+        return self._counted(fault.proxy, (fault.attributes.get('container') or {}).get('dev', 'eth0'))
+
+    def hit(self, fault: faults.Fault, mark: Optional[Dict[str, int]]) -> faults.Hit:
+        _now = self.watch(fault) if mark is not None else None
+        if mark is None or _now is None:
+            return faults.Hit(None, 'tc 没有给出这个 qdisc 的计数')
+        if any(_now[_k] < mark[_k] for _k in ('packets', 'drops')):
+            mark = dict.fromkeys(mark, 0)               # the qdisc was made again meanwhile, and counts from 0
+        _drops = _now['drops'] - mark['drops']
+        _sent = max(_now['packets'] - mark['packets'] + _now['qlen'] - mark['qlen'], 0) + _drops
+        if not _sent:
+            return faults.Hit(False, '故障期间容器 {} 没有发出任何包'.format(fault.proxy))
+        _said = '容器 {} 发出 {} 个包'.format(fault.proxy, _sent)
+        if fault.kind == 'loss':
+            return faults.Hit(_drops > 0, '{}，丢了 {} 个'.format(_said, _drops) if _drops else _said + '，一个也没有丢')
+        if fault.kind in ('corrupt', 'duplicate') and float(fault.attributes.get('percent') or 0) < 100:
+            return faults.Hit(None, '{}；{:g}% 会受影响，tc 不说受影响的有几个'.format(
+                _said, float(fault.attributes.get('percent') or 0)))
+        return faults.Hit(True, _said)
+
     def undo(self, fault: faults.Fault) -> None:
         _dev = (fault.attributes.get('container') or {}).get('dev', 'eth0')
         with self._guard:

@@ -49,7 +49,7 @@
         {%- if nb.get('no_passing_record') %}{{ nb.no_passing_record|length }} 条在基线里没有通过记录{% endif %}。</li>
       {%- endif %}
       {%- if totals.unverified %}<li>{{ totals.unverified }} 条用例通过了，但什么都没判定，它的“通过”不代表任何结论。</li>{% endif %}
-      {%- if totals.gap %}<li>{{ totals.gap }} 条用例只有未覆盖的判定（没有基准、没有读到值，或者写了 gap），同样不计入通过率。</li>{% endif %}
+      {%- if totals.gap %}<li>{{ totals.gap }} 条用例未覆盖（没有基准、没有读到值、写了 gap，或者注入的故障没有打中），同样不计入通过率。</li>{% endif %}
       {%- if (totals.unverified or totals.gap) and not gate_unverified %}<li>什么都没判不会让这次运行失败；在 CI 里加 <code>--fail-on-unverified</code> 才会拦下。</li>{% endif %}
       {%- if totals.skipped %}<li>{{ totals.skipped }} 条用例前置条件不满足，没有执行，不计入失败。</li>{% endif %}
       {%- if weakened and not gate_weakened %}<li>判定变弱不会让这次运行失败；在 CI 里加 <code>--fail-on-weakened</code> 才会拦下。</li>{% endif %}
@@ -218,7 +218,7 @@
             <td class="fx">
               {%- if g.key == 'untrusted' %}
                 {%- if c.status == 'UNVERIFIED' %}<div>未判定：通过了，没有判定任何东西</div>{% endif %}
-                {%- if c.status == 'GAP' %}<div>未覆盖：通过了，只有缺口，什么都没判</div>{% endif %}
+                {%- if c.status == 'GAP' %}<div>未覆盖：{% if c.missed_faults %}注入的故障没有打中{% else %}通过了，只有缺口，什么都没判{% endif %}</div>{% endif %}
                 {%- if c.flaky %}<div>标记为不稳定：{{ c.flaky }}</div>{% endif %}
                 {%- if weak_by_case.get(c.nodeid) %}<div>比基线弱 {{ weak_by_case[c.nodeid] }} 处</div>{% endif %}
                 {%- if c.unasserted_failed %}<div>{{ c.unasserted_failed }} 处判定不成立，但没有断言</div>{% endif %}
@@ -351,7 +351,7 @@
           {%- if case.next_step %}<span class="n">下一步：{{ case.next_step }}</span>{% endif %}
         </div>
         {%- elif case.status == 'GAP' %}
-        <div class="why warn"><span class="cat">未覆盖</span><span>{{ case.message }}</span><span class="n">下一步：看下面每处缺口写的原因，比如录入基准、写完再读回来</span></div>
+        <div class="why warn"><span class="cat">未覆盖</span><span>{{ case.message }}</span><span class="n">{% if case.missed_faults %}下一步：先在没有故障时确认被测系统走这个代理（或容器）；本来就可以不走的，写 allow_miss=True{% else %}下一步：看下面每处缺口写的原因，比如录入基准、写完再读回来{% endif %}</span></div>
         {%- elif case.status == 'UNVERIFIED' %}
         <div class="why warn"><span class="cat">未判定</span><span>{{ case.message }}</span><span class="n">下一步：补上判定；有意不判的，用 gap() 声明出来</span></div>
         {%- endif %}
@@ -435,7 +435,7 @@
         </div>
         {%- endif %}
         {%- if case.faults %}
-        <div class="hint">这条用例注入了故障：{% for f in case.faults %}{{ f.description }}{% if f.started and f.ended %}（{{ '%.1f'|format(f.ended - f.started) }} 秒）{% endif %}{% if not loop.last %}；{% endif %}{% endfor %}。</div>
+        <div class="hint">这条用例注入了故障：{% for f in case.faults %}{{ f.description }}{% if f.started and f.ended %}（{{ '%.1f'|format(f.ended - f.started) }} 秒）{% endif %}{% if f.hit_why %}，{{ '打中了' if f.hit else ('<b>没有打中</b>'|safe if f.hit is false else '打没打中无法确认') }}（{{ f.hit_why }}）{% endif %}{% if not loop.last %}；{% endif %}{% endfor %}。</div>
         {%- endif %}
         {%- set visual = case.artifacts|selectattr('kind', 'in', ['golden', 'actual', 'diff'])|list %}
         {%- for group in visual|map(attribute='group')|unique %}
