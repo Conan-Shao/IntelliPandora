@@ -5,7 +5,7 @@
 >
 > 组件如何准入见 [`docs/design/decisions/15`](../design/decisions/15-第三方组件安全准入与漏洞扫描.md)，已准入的组件见 [组件登记表](components.md)，已登记的漏洞例外见 [例外登记](exceptions.md)。
 
-状态日期：2026-12-26
+状态日期：2026-12-28
 
 ## 结论
 
@@ -142,7 +142,7 @@ bandit 报出、经评估不构成问题的地方，在源码里标注 `# nosec`
 | jmespath | 1.1.0 | MIT License | 通过 |
 | jsonlines | 4.0.0 | BSD License | 通过 |
 | jsonpatch | 1.36 | BSD-3-Clause | 通过 |
-| jsonpath-ng | 1.12.0 | Apache-2.0 | 通过 |
+| jsonpath-ng | 1.17.0 | Apache-2.0 | 通过 |
 | jsonpointer | 3.4 | BSD License | 通过 |
 | jsonref | 1.1.0 | MIT | 通过 |
 | jsonschema | 4.26.0 | MIT | 通过 |
@@ -161,7 +161,7 @@ bandit 报出、经评估不构成问题的地方，在源码里标注 `# nosec`
 | numpy | 2.5.4 | BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0 | 通过 |
 | opentelemetry-api | 1.45.2 | Apache-2.0 | 通过 |
 | outcome | 1.3.0.post0 | MIT License / Apache Software License | 通过 |
-| packaging | 26.3 | Apache-2.0 OR BSD-2-Clause | 通过 |
+| packaging | 26.4 | Apache-2.0 OR BSD-2-Clause | 通过 |
 | pathlib-abc | 0.5.2 | Python Software Foundation License | 通过 |
 | pillow | 13.0.0 | MIT-CMU | 通过 |
 | pixelmatch | 0.4.0 | ISC | 通过 |
@@ -177,10 +177,10 @@ bandit 报出、经评估不构成问题的地方，在源码里标注 `# nosec`
 | pygments | 2.21.0 | BSD-2-Clause | 通过 |
 | pyjwt | 2.15.1 | MIT | 通过 |
 | pysocks | 1.7.1 | BSD | 通过 |
-| pytest | 9.1.1 | MIT | 通过 |
+| pytest | 9.2.0 | MIT | 通过 |
 | pytest-playwright | 0.10.0 | Apache Software License | 通过 |
 | pytest-timeout | 2.4.0 | DFSG approved / MIT License | 通过 |
-| pytest-xdist | 3.8.0 | MIT | 通过 |
+| pytest-xdist | 3.9.0 | MIT | 通过 |
 | python-dateutil | 2.9.0.post0 | BSD License / Apache Software License | 通过 |
 | python-dotenv | 1.2.4 | BSD-3-Clause | 通过 |
 | python-multipart | 0.0.32 | Apache-2.0 | 通过 |
@@ -202,7 +202,7 @@ bandit 报出、经评估不构成问题的地方，在源码里标注 `# nosec`
 | sniffio | 1.3.1 | MIT License / Apache Software License | 通过 |
 | sortedcontainers | 2.4.0 | Apache Software License | 通过 |
 | soupsieve | 4.0 | MIT | 通过 |
-| sse-starlette | 3.5.0 | BSD-3-Clause | 通过 |
+| sse-starlette | 3.7.2 | BSD-3-Clause | 通过 |
 | starlette | 1.9.0 | BSD-3-Clause | 通过 |
 | tenacity | 9.2.1 | Apache-2.0 | 通过 |
 | text-unidecode | 1.3 | Artistic-1.0 OR GPL-2.0-or-later (used under Artistic-1.0) | 通过（人工审查：only with the optional [web] group, via pytest-playwright -&gt; python-slugify, which uses it to transliterate test ids into artifact folder names. Dual licensed; we take the Artistic License, not the GPL. Reviewed 2026-11-05） |
@@ -265,7 +265,7 @@ bandit 报出、经评估不构成问题的地方，在源码里标注 `# nosec`
 | msgpack | 1.2.3 | Apache-2.0 | 通过 |
 | mutmut | 3.8.1 | BSD-3-Clause | 通过 |
 | packageurl-python | 0.17.6 | MIT License | 通过 |
-| packaging | 26.3 | Apache-2.0 OR BSD-2-Clause | 通过 |
+| packaging | 26.4 | Apache-2.0 OR BSD-2-Clause | 通过 |
 | pip | 26.2.2 | MIT | 通过 |
 | pip-api | 0.0.35 | Apache Software License | 通过 |
 | pip-audit | 2.10.1 | Apache Software License | 通过 |
@@ -276,7 +276,7 @@ bandit 报出、经评估不构成问题的地方，在源码里标注 `# nosec`
 | pygments | 2.21.0 | BSD-2-Clause | 通过 |
 | pyparsing | 3.3.3 | MIT | 通过 |
 | pyproject-hooks | 1.3.3 | MIT | 通过 |
-| pytest | 9.1.1 | MIT | 通过 |
+| pytest | 9.2.0 | MIT | 通过 |
 | python-dateutil | 2.9.0.post0 | BSD License / Apache Software License | 通过 |
 | pyyaml | 6.0.3 | MIT License | 通过 |
 | referencing | 0.37.0 | MIT | 通过 |
@@ -326,12 +326,12 @@ bandit 报出、经评估不构成问题的地方，在源码里标注 `# nosec`
 | lxml | 6.1.3 | BSD-3-Clause | 通过 |
 | markupsafe | 3.0.4 | BSD-3-Clause | 通过 |
 | outcome | 1.3.0.post0 | MIT License / Apache Software License | 通过 |
-| packaging | 26.3 | Apache-2.0 OR BSD-2-Clause | 通过 |
+| packaging | 26.4 | Apache-2.0 OR BSD-2-Clause | 通过 |
 | pillow | 13.0.0 | MIT-CMU | 通过 |
 | pluggy | 1.7.0 | MIT License | 通过 |
 | pygments | 2.21.0 | BSD-2-Clause | 通过 |
 | pysocks | 1.7.1 | BSD | 通过 |
-| pytest | 9.1.1 | MIT | 通过 |
+| pytest | 9.2.0 | MIT | 通过 |
 | pyyaml | 6.0.3 | MIT License | 通过 |
 | referencing | 0.37.0 | MIT | 通过 |
 | requests | 2.34.2 | Apache Software License | 通过 |
