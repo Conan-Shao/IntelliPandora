@@ -449,6 +449,15 @@ class TestTheReport:
         assert _m.unfinished['cases'] == ['t.py::<b>'] and _m.unfinished['running'] == ['t.py::r'] and _m.verdict['status'] == 'fail'
         assert merge([_whole.to_dict()]).unfinished == {}
 
+    def test_every_shard_that_did_not_finish_is_named(self):
+        def _shard(run_id, **left):
+            _d = self._report(cases=[CaseResult('t.py::' + run_id, 'passed', checks=[{'ok': True, 'kind': 'assert'}])], unfinished={}).to_dict()
+            return dict(_d, run_id=run_id, unfinished=left)
+        _m = merge([_shard('run-1', why='killed', not_run=15, cases=['a'] * 15, running=['x']), _shard('', why='stopped', cases=['b'] * 15),
+                    _shard('', not_run=2, running=['y']), _shard('run-4')], sources=['s1', 's2', '', 's4'])
+        assert _m.unfinished == {'why': '[run-1] killed\n[s2] stopped\n[?] ', 'not_run': 17, 'cases': ['a'] * 15 + ['b'] * 5,
+                                 'running': ['x', 'y']}
+
     def test_the_baseline(self):
         """The cases that did not run read as deleted, and a run stopped halfway could be made the baseline."""
         _base = {'version': 1, 'selector': '', 'cases': {'t.py::gone': {'state': 'passed', 'claims': ['x']}}}
