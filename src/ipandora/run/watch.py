@@ -24,9 +24,7 @@ is caught there too, by the runner (core/runner/plugin.py).
 """
 import os
 import signal
-import shutil
 import sys
-import tempfile
 from typing import Any, Callable, Dict, List, Optional
 
 from ipandora.utils import journal
@@ -112,16 +110,20 @@ def supervised(main: Callable[[], Any]) -> None:
     if not watchable(sys.argv):
         main()
         return
-    _dir = tempfile.mkdtemp(prefix='ipandora-run-')
-    _path = os.path.join(_dir, 'journal')
     for _stream in (sys.stdout, sys.stderr):
         _stream.flush()                      # or what is in it is written twice
     _parent = os.getpid()
-    _child = os.fork()
+    try:
+        _journal = journal.Journal()
+        _child = os.fork()
+    except OSError as exc:
+        # nowhere to write, no process to be had: the cases can be run all the same
+        print('  WARN  运行没有看护，中途结束时看不出来：{}'.format(exc), file=sys.stderr)
+        main()
+        return
     if _child == 0:
         _end_with(_parent)
-        _journal = journal.Journal(_path)
-        journal.offer(_journal)
+        journal.offer(_journal.mine())
         _code = 1
         try:
             main()
@@ -134,9 +136,9 @@ def supervised(main: Callable[[], Any]) -> None:
         return
     try:
         _ended = _wait(_child)
-        _entries = journal.read(_path)
+        _entries = _journal.read()
     finally:
-        shutil.rmtree(_dir, ignore_errors=True)
+        _journal.close()
     _done = next((_e for _e in reversed(_entries) if _e.get('what') == 'done'), None)
     if _done is not None:
         # the code it ended with, and at least the one it meant to: os._exit(0) in an atexit hook is no verdict
