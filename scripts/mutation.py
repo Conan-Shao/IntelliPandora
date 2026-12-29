@@ -344,11 +344,13 @@ SUITES = {
     # mutant -- and those processes import the module unmutated.
     'runner': (
         ('core/runner/inventory.py', ' '.join((
+            'test/testrunner/test_unfinished.py::TestTheReport',
             'test/testrunner/test_judgements.py', 'test/testrunner/test_review_cr1.py',
             'test/testrunner/test_runner.py', 'test/testreport/test_verdict.py',
             'test/testrunner/test_inventory_mutants.py', 'test/testrunner/test_shared_fixtures.py '
             '--deselect=test/testrunner/test_shared_fixtures.py::TestAFailureExpected::test_the_terminal_lists_them'))),
         ('core/runner/result.py', ' '.join((
+            'test/testrunner/test_unfinished.py::TestTheReport', 'test/testrunner/test_unfinished.py::TestAsALibrary',
             'test/testrunner/test_runner.py', 'test/testrunner/test_judgements.py',
             'test/testrunner/test_review_cr1.py', 'test/testreport/test_verdict.py', 'test/testreport/test_report.py',
             'test/testreport/test_report_cr1.py', 'test/testreport/test_history.py', 'test/testreport/test_redact.py',
@@ -359,6 +361,7 @@ SUITES = {
             'test/testreport/test_report_cr1.py', 'test/testreport/test_history.py',
             'test/testreport/test_compare_mutants.py'))),
         ('core/report/merge.py', 'test/testreport/test_merge.py test/testreport/test_merge_mutants.py '
+                                 'test/testrunner/test_unfinished.py::TestTheReport '
                                  '--deselect=test/testreport/test_merge.py::TestTheCommand'),
         ('core/report/redact.py', ' '.join((
             'test/testreport/test_redact.py', 'test/testreport/test_redact_card.py', 'test/testreport/test_redact_cr1.py',
