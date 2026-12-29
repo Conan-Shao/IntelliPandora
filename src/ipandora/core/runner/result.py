@@ -137,6 +137,12 @@ class RunResult:
     """What changed in what the suite judges, vs the baseline. See inventory.py."""
     against_baseline: Dict[str, List[str]] = field(default_factory=dict)
     """This run's failures split by the baseline: see inventory.against. Empty: no baseline."""
+    # added after v1.13.0, so last: a call that passed the earlier fields by position still works
+    unfinished: Dict[str, Any] = field(default_factory=dict)
+    """
+    The run stopped before its last case: `why`, how many did `not_run`, the first of them (`cases`), and those
+    `running` when its process went (progress.py). Empty: every case that was collected has a result.
+    """
 
     @property
     def weakened(self) -> List[Dict[str, Any]]:
@@ -183,7 +189,7 @@ class RunResult:
 
     @property
     def ok(self) -> bool:
-        return not self.collect_error and self.failed == 0 and self.errors == 0
+        return not self.collect_error and not self.unfinished and self.failed == 0 and self.errors == 0
 
     @property
     def failures(self) -> List[CaseResult]:
@@ -202,6 +208,8 @@ class RunResult:
             _parts.append('{} with only gaps'.format(len(self.gap_only)))
         if self.missed_fault:
             _parts.append('{} whose fault was never hit'.format(len(self.missed_fault)))
+        if self.unfinished:
+            _parts.append('stopped before the end, {} did not run'.format(self.unfinished.get('not_run', 0)))
         return ', '.join(_parts) or 'no tests ran'
 
     def summary(self) -> Dict[str, Any]:
@@ -272,6 +280,10 @@ class RunResult:
             _out['unasserted_hint'] = (
                 'the case made these judgements and never asserted them, so they decided nothing -- '
                 'pass them to assert_all(), or drop the line')
+        if self.unfinished:
+            _out['unfinished'] = redact_text(self.unfinished.get('why', ''))[:SUMMARY_MESSAGE_CHARS]
+            _out['not_run'] = self.unfinished.get('not_run', 0)
+            _out['unfinished_hint'] = 'the run stopped before its last case: what did not run is neither passed nor failed'
         if self.collect_error:
             _out['collect_error'] = redact_text(self.collect_error)[:SUMMARY_MESSAGE_CHARS]
             return _out
@@ -301,6 +313,7 @@ class RunResult:
             'baseline': self.baseline,
             'judgement_changes': list(self.judgement_changes),
             'against_baseline': dict(self.against_baseline),
+            'unfinished': dict(self.unfinished),
             'totals': {'total': self.total, 'passed': self.passed,
                        'failed': self.failed, 'skipped': self.skipped,
                        'error': self.errors},
@@ -322,4 +335,5 @@ class RunResult:
             baseline=data.get('baseline', ''),
             judgement_changes=list(data.get('judgement_changes', []) or []),
             against_baseline=dict(data.get('against_baseline', {}) or {}),
+            unfinished=dict(data.get('unfinished', {}) or {}),
             cases=[CaseResult(**_c) for _c in data.get('cases', [])])

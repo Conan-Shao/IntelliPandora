@@ -174,11 +174,11 @@ def save(path: str, inventory: Dict[str, Any]) -> str:
 def full_scope_of(baseline: Dict[str, Any], result: RunResult) -> bool:
     """
     Whether this run covered everything the baseline did, so a case missing
-    from it is really gone. Same selector, and nothing narrowed further by a
-    `-k` or `-m` passed through to pytest.
+    from it is really gone. Same selector, nothing narrowed further by a
+    `-k` or `-m` passed through to pytest, and run to the end.
     """
     return (baseline.get('selector') or '') == (result.selector or '') \
-        and not getattr(result, 'narrowed', False)
+        and not getattr(result, 'narrowed', False) and not getattr(result, 'unfinished', None)
 
 
 class NotAcceptable(ValueError):
@@ -202,6 +202,8 @@ def updated(old: Optional[Dict[str, Any]], result: RunResult) -> Dict[str, Any]:
         raise NotAcceptable('这次运行没有正常完成（{}），不能作为基线'.format(
             result.collect_error.strip().splitlines()[0][:200] if result.collect_error.strip()
             else 'collection error'))
+    if getattr(result, 'unfinished', None):
+        raise NotAcceptable('这次运行没有跑完（{}），不能作为基线'.format(result.unfinished.get('why') or 'stopped'))
     _new = build(result)
     if not old:
         return _new

@@ -13,7 +13,7 @@ decides a category.
 """
 import re
 from dataclasses import asdict, dataclass, field
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 from ipandora.core.triage.category import (BLAMES_SYSTEM_UNDER_TEST, Category, Confidence,
                                            NEXT_STEP)
@@ -112,6 +112,9 @@ PERF_ERROR_PAGE_MARKER = '页面出错'                                  # core/
 PERF_THROTTLED = '限速 '                                            # ... while throttled, said in the message
 
 NOTHING_READ_MARKER = '每次都出错，没有读到值'                          # core/assertion/wait.py: every read of a wait raised
+EXIT_CALLED_MARKER = '会直接结束整个运行'                             # core/runner/plugin.py: os._exit() in a case
+PROCESS_ENDED = re.compile(r'这条用例运行的时候，进程(?:被 (?P<signal>\S+) 结束|以退出码 (?P<code>\d+) )')     # core/runner/progress.py
+WORKER_CRASHED = re.compile(r"^worker '[^']+' crashed while running ", re.MULTILINE)       # xdist, of the case it was running
 XPASS_MARKER = '[XPASS(strict)]'                                 # pytest: marked xfail(strict=True), and it passed
 
 # Playwright's own words for a browser that is not there, or cannot start for want of system libraries
@@ -168,6 +171,25 @@ def failed_check_sources(message: str) -> List[str]:
     return _seen
 
 
+def _process_finding(message: str) -> Optional[tuple]:
+    """Of a case whose process ended while it ran: (category, confidence, reason)."""
+    if EXIT_CALLED_MARKER in message and 'os._exit(' in message:
+        return Category.HARNESS, Confidence.MEDIUM, '用例或它调用的代码要结束运行用例的进程（os._exit）：放到子进程里测'
+    _ended = PROCESS_ENDED.search(message)
+    if _ended is None:
+        return (Category.UNKNOWN, Confidence.LOW, '运行它的 worker 进程没了：段错误、内存不足，或者有代码直接结束了进程'
+                ) if WORKER_CRASHED.search(message) else None
+    _signal = _ended.group('signal')
+    if _signal is None:
+        return Category.HARNESS, Confidence.MEDIUM, '有代码直接结束了运行用例的进程（退出码 {}）：放到子进程里测'.format(
+            _ended.group('code'))
+    if _signal in ('SIGKILL', 'SIGTERM', 'SIGHUP', 'SIGINT'):
+        return Category.ENVIRONMENT, Confidence.MEDIUM, '运行用例的进程被外面结束了（{}）{}'.format(
+            _signal, '，常见的原因是内存不足' if _signal == 'SIGKILL' else '')
+    return Category.UNKNOWN, Confidence.LOW, ('运行用例的进程崩溃了（{}），出在 C 代码里：是被测的库，就是它的缺陷；'
+                                              '是驱动或别的依赖，就不是'.format(_signal))
+
+
 def classify(nodeid: str, outcome: str, message: str, locator_failures=None, faults=None,
              app_events=None, perf=None) -> Finding:
     """
@@ -209,6 +231,9 @@ def classify(nodeid: str, outcome: str, message: str, locator_failures=None, fau
     if RESOURCE_WAIT_MARKER in _message:
         return _finding(Category.ENVIRONMENT, Confidence.HIGH,
                         '没有开始执行：它声明的共享资源在整个等待期间都被别的用例或运行占着')
+    _process = _process_finding(_message)
+    if _process and outcome != 'skipped':
+        return _finding(*_process)
     _injected = '、'.join(sorted({str(_f.get('description') or _f.get('kind')) for _f in faults or ()
                                  if _f.get('hit') is not False}))
     if CASE_TIMEOUT_MARKER in _message and 'pytest-timeout' in _message:

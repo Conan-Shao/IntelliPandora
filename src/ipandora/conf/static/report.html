@@ -56,6 +56,13 @@
       {%- if flaky %}<li>{{ flaky|length }} 条标记为不稳定，无论这次是否通过都列在下面。</li>{% endif %}
     </ul>
     {%- if collect_error %}<pre class="collect">{{ collect_error }}</pre>{% endif %}
+    {%- if unfinished %}<pre class="collect">{{ unfinished.why }}
+{%- for c in unfinished.running %}
+当时正在运行：{{ c }}{% endfor %}
+{%- for c in unfinished.cases %}
+没有运行：{{ c }}{% endfor %}
+{%- if unfinished.not_run > unfinished.cases|length %}
+……没有运行的共 {{ unfinished.not_run }} 条{% endif %}</pre>{% endif %}
   </div>
   <dl>
     <dt>对比基线</dt>

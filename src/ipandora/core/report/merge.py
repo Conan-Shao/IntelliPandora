@@ -155,6 +155,7 @@ def merge(shards: Sequence[Dict[str, Any]], sources: Sequence[str] = None,
         coverage=_unique(_axis for _r in _reports for _axis in _r.coverage),
         collect_error='\n'.join('[{}] {}'.format(_r.run_id or _src or '?', _r.collect_error)
                                 for _r, _src in zip(_reports, _sources) if _r.collect_error),
+        unfinished=_unfinished(_reports, _sources),
         baseline=' + '.join(_unique(_r.baseline for _r in _reports if _r.baseline)),
         judgement_changes=_unique(_c for _r in _reports for _c in _r.judgement_changes),
         shards=[{'run_id': _r.run_id, 'source': _src, 'selector': _r.selector, 'env': _r.env,
@@ -179,6 +180,17 @@ def merge(shards: Sequence[Dict[str, Any]], sources: Sequence[str] = None,
     if baseline:
         _merged.judgement_changes = _merged.judgement_changes + _missing(baseline, _merged)
     return _merged
+
+
+def _unfinished(reports: Sequence[ReportData], sources: Sequence[str]) -> Dict[str, Any]:
+    """Any shard that stopped before its end: the whole did not run."""
+    _all = [(_r, _src) for _r, _src in zip(reports, sources) if _r.unfinished]
+    if not _all:
+        return {}
+    return {'why': '\n'.join('[{}] {}'.format(_r.run_id or _src or '?', _r.unfinished.get('why', '')) for _r, _src in _all),
+            'not_run': sum(int(_r.unfinished.get('not_run') or 0) for _r, _ in _all),
+            'cases': [_c for _r, _ in _all for _c in _r.unfinished.get('cases') or []][:20],
+            'running': [_c for _r, _ in _all for _c in _r.unfinished.get('running') or []]}
 
 
 def merge_files(paths: Sequence[str], title: str = None, allow_mixed_env: bool = False,

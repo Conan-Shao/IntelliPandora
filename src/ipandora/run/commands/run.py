@@ -22,8 +22,8 @@ class Command(CommandBase):
     """
 
     def handle(self, options: Namespace):
-        from ipandora.core.report import build
-        from ipandora.core.report.history import archive
+        # what finish() needs, loaded before the run: during one, nothing compiled is kept (runner/api.py)
+        import ipandora.core.report.history  # noqa: F401
         from ipandora.core.runner import run
         from ipandora.core.schedule.runtime import Runtime
 
@@ -73,6 +73,16 @@ class Command(CommandBase):
             print('  ERROR  {}'.format(exc), file=sys.stderr)
             sys.exit(2)
 
+        self.finish(_result, options)
+
+    def finish(self, _result, options: Namespace):
+        """
+        The report of a run, its summary, and the exit code. By itself: also for a run whose process ended
+        before it was done, from what it had written down (ipandora/run/watch.py).
+        """
+        from ipandora.core.report import build
+        from ipandora.core.report.history import archive
+        from ipandora.core.runner import inventory
         _report = build(_result, title=options.title)
         _report.gate_weakened = bool(options.fail_on_weakened and not options.update_baseline)
         _report.gate_unverified = bool(options.fail_on_unverified)
@@ -210,6 +220,15 @@ class Command(CommandBase):
         if result.collect_error and HINT_PREFIX in result.collect_error:
             print('  ' + result.collect_error[result.collect_error.index(HINT_PREFIX):]
                   .replace('\n', '\n  '))
+        _left = report.unfinished
+        if _left:
+            print('  没有跑完：{}'.format(_left.get('why', '')))
+            for _what, _which in (('当时正在运行', _left.get('running') or []), ('没有运行', _left.get('cases') or [])):
+                for _node in _which[:5]:
+                    print('    {}  {}'.format(_what, _node))
+                _n = _left.get('not_run', 0) if _what == '没有运行' else len(_which)
+                if _n > 5:
+                    print('    … {}的共 {} 条'.format(_what, _n))
         _base = report.against_baseline
         if _base.get('newly_failing'):
             print('  基线里通过、这次失败：{}'.format(_names(_base['newly_failing'])))

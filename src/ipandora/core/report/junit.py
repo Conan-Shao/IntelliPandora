@@ -55,6 +55,7 @@ from typing import Dict, List
 from ipandora.core.report.model import ReportCase, ReportData, Status
 
 COLLECT_ERROR_CASE = 'collection'
+UNFINISHED_CASE = 'unfinished'
 """Name of the synthetic case that carries a collection failure."""
 
 # XML 1.0 forbids most C0 control characters outright -- they cannot be
@@ -214,6 +215,16 @@ def _collect_error_case(parent: ET.Element, report: ReportData) -> None:
         + (report.collect_error or ''))
 
 
+def _unfinished_case(parent: ET.Element, report: ReportData) -> None:
+    """The cases that did not run, as one that failed: the XML has no other place to say that some are missing."""
+    _node = ET.SubElement(parent, 'testcase', {'name': UNFINISHED_CASE, 'classname': 'ipandora', 'time': '0.000'})
+    _left = report.unfinished
+    _error = ET.SubElement(_node, 'error', {
+        'message': clean('没有跑完，还有 {} 条用例没有运行：{}'.format(_left.get('not_run', 0), _left.get('why', '')))[:1000],
+        'type': 'unfinished'})
+    _error.text = clean('\n'.join([str(_left.get('why', ''))] + ['没有运行：{}'.format(_c) for _c in _left.get('cases') or []]))
+
+
 def _tag(case: ReportCase) -> str:
     """The element a case is written as -- the same lookup _testcase uses."""
     return _OUTCOME.get(case.status, ('error', 'unknown'))[0]
@@ -249,7 +260,7 @@ def to_junit(report: ReportData, indent: bool = True) -> str:
     _root = ET.Element('testsuites', dict(
         name=clean(report.title or 'IntelliPandora'),
         time='{:.3f}'.format(report.duration or 0.0),
-        **_counts(report.cases, _collect_error)))
+        **_counts(report.cases, _collect_error or bool(report.unfinished))))
     if report.judgement_changes:
         # JUnit has nowhere to put "this pass is weaker than the last one";
         # a property keeps it in the artifact for anything that looks.
@@ -278,6 +289,10 @@ def to_junit(report: ReportData, indent: bool = True) -> str:
             name='ipandora.collection', tests='1', failures='0',
             errors='1', skipped='0', time='0.000'))
         _collect_error_case(_node, report)
+    elif report.unfinished:
+        _node = ET.SubElement(_root, 'testsuite', dict(
+            name='ipandora.run', tests='1', failures='0', errors='1', skipped='0', time='0.000'))
+        _unfinished_case(_node, report)
 
     if indent:
         ET.indent(_root, space='  ')

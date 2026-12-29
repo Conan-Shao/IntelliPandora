@@ -33,12 +33,14 @@ and warns in every run's output when the module was imported first -- which
 this one always is, by the runner itself. It has no asserts to rewrite.
 """
 import ast
+import contextlib
 import hashlib
 import json
 import logging
 import os
 import re
 import sys
+import threading
 import time
 
 import pytest
@@ -85,6 +87,7 @@ _LOCKS = pytest.StashKey[list]()
 _EXCLUDED = pytest.StashKey[bool]()
 _AUTH_DIR = pytest.StashKey[str]()
 _STARTED = pytest.StashKey[float]()
+_STOPPED = pytest.StashKey[object]()
 _RETURNED = pytest.StashKey[bool]()
 """The case's body returned: what it left unasserted, it left for good."""
 _PATCHED = {}
@@ -569,6 +572,50 @@ def _keep_device_evidence(item, excinfo=None) -> None:
             ios.keep_evidence(item.nodeid, _failure, lookup_failed=_lookup)
     except Exception as exc:  # noqa: BLE001 -- evidence must never break the run
         logger.warning('could not keep the device evidence of %s: %s', item.nodeid, exc)
+
+
+@contextlib.contextmanager
+def _no_process_exit():
+    """
+    os._exit() called by the case is its failure, and not the end of the run: that ended where it stood, and
+    with 0 the shell saw a success (docs/design/decisions/37 §A1). Only in the case's own thread, and in this
+    process: a child it forks leaves by os._exit(), and so do pytest-timeout and a worker told to stop, from
+    threads of their own. What ends the process past this is seen by run/watch.py.
+    """
+    _was, _process, _thread = os._exit, os.getpid(), threading.get_ident()
+
+    def _exit(status):
+        if os.getpid() != _process or threading.get_ident() != _thread:
+            _was(status)
+        raise pytest.fail.Exception('os._exit({}) 被调用：它会直接结束整个运行，后面的用例都不会跑，也没有报告。'
+                                    '被测代码要退出进程的，放到子进程里测（cli.run）'.format(status))
+    os._exit = _exit
+    try:
+        yield
+    finally:
+        os._exit = _was
+
+
+@pytest.hookimpl(hookwrapper=True)
+def pytest_runtest_protocol(item):
+    with _no_process_exit():
+        yield
+    if getattr(recorder.current(), 'nodeid', None) == item.nodeid:
+        item.config.stash[_STOPPED] = item              # pytest.exit(), Ctrl-C: its teardown was not run
+
+
+@pytest.hookimpl(hookwrapper=True)
+def pytest_sessionfinish(session):
+    """
+    The case a run was stopped in, closed: once its fixtures are torn down, which pytest does here. Left open, it
+    kept what it held -- the next run of this process, an MCP server's, waited five minutes for the account it
+    had -- and whatever the process did next was recorded as its evidence.
+    """
+    yield
+    _item = session.config.stash.get(_STOPPED, None)
+    if _item is not None:
+        _release_resources(_item)
+        recorder.end(_item.nodeid)
 
 
 def pytest_runtest_setup(item):
