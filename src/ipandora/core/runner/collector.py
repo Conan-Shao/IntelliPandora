@@ -12,6 +12,7 @@ import pytest
 
 from ipandora.core.assertion import made
 from ipandora.core.runner import plugin
+from ipandora.core.runner.progress import NO_RESULT
 from ipandora.core.runner.result import CaseResult, ERROR, FAILED, PASSED, SKIPPED
 
 # Kept importable from here: they moved to plugin.py, which is where a case
@@ -90,9 +91,14 @@ class ResultCollector:
         self._coverage = {}  # type: Dict[str, tuple]
         self.deselected = []  # type: List[str]
         self._called = set()
+        self._known = set()
         self.narrowed = False
         """`-k` or `-m` left cases out: a case missing from this run is not deleted."""
         self.rootdir = ''
+        self.collected = []  # type: List[str]
+        """Every case that was to run, in collection order: one with no result did not run (progress.py)."""
+        self.stopped = ''
+        """Why pytest stopped before the last case, in its words. Empty when it did not."""
 
     def _slot(self, nodeid: str) -> CaseResult:
         if nodeid not in self.cases:
@@ -225,6 +231,22 @@ class ResultCollector:
             if _nodeid not in self.deselected:
                 self.deselected.append(_nodeid)
 
+    def pytest_collection_finish(self, session):
+        if not session.config.getoption('collectonly', False):
+            self.add_collected(_i.nodeid for _i in session.items)
+
+    def add_collected(self, nodeids):
+        _new = [_n for _n in nodeids if _n not in self._known]
+        self._known.update(_new)
+        self.collected.extend(_new)
+
+    def pytest_keyboard_interrupt(self, excinfo):
+        self.stopped = str(excinfo.value) or excinfo.typename
+
+    @pytest.hookimpl(tryfirst=True)
+    def pytest_sessionfinish(self, session):
+        self.stopped = self.stopped or str(session.shouldfail or session.shouldstop or '')
+
     def pytest_collectreport(self, report):
         if report.outcome == FAILED:
             _text = getattr(report, 'longreprtext', '') or str(report.longrepr)
@@ -239,6 +261,15 @@ class ResultCollector:
         return [_axis for _at, _axes in sorted(self._coverage.values(), key=lambda v: v[0])
                 for _axis in _axes]
 
+    def outcome_of(self, case: CaseResult) -> str:
+        """
+        Setup passed and then nothing: the process died, or the run was
+        interrupted, before the test body reported. The default outcome is
+        PASSED so that a later teardown error can still mark a passed case;
+        left alone, a case that never ran would count as a pass.
+        """
+        return ERROR if case.outcome == PASSED and case.nodeid not in self._called else case.outcome
+
     def results(self) -> List[CaseResult]:
         """
         In collection order, whatever order they finished in.
@@ -251,15 +282,11 @@ class ResultCollector:
         """
         _arrival = {_n: _i for _i, _n in enumerate(self._order)}
         _late = len(_arrival) + max(self._index.values(), default=0) + 1
-        for _nodeid, _case in self.cases.items():
-            if _case.outcome == PASSED and _nodeid not in self._called:
-                # Setup passed and then nothing: the process died, or the run
-                # was interrupted, before the test body reported. The default
-                # outcome is PASSED so that a later teardown error can still
-                # mark a passed case; left alone here, a case that never ran
-                # would count as a pass.
-                _case.outcome = ERROR
-                _case.message = _case.message or '没有收到用例执行结果：进程在用例执行中退出，或运行被中断'
+        for _case in self.cases.values():
+            _outcome = self.outcome_of(_case)
+            if _outcome != _case.outcome:
+                _case.outcome = _outcome
+                _case.message = _case.message or NO_RESULT
         return [self.cases[_n] for _n in sorted(
             self._order, key=lambda n: (self._index.get(n, _late + _arrival[n])))]
 
@@ -269,6 +296,10 @@ class _WorkerOutput:
 
     def __init__(self, collector: ResultCollector):
         self._collector = collector
+
+    @pytest.hookimpl(optionalhook=True)
+    def pytest_xdist_node_collection_finished(self, node, ids):
+        self._collector.add_collected(ids)
 
     @pytest.hookimpl(optionalhook=True)
     def pytest_testnodedown(self, node, error):

@@ -15,10 +15,11 @@ from typing import List, Optional, Sequence, Union
 from ipandora.core.runner import plugin as _plugin
 from ipandora.core.runner.collector import ResultCollector
 from ipandora.core.runner.result import RunResult
-from ipandora.core.runner import inventory, store
+from ipandora.core.runner import inventory, progress, store
 from ipandora.core.schedule import config as _config
 from ipandora.core.schedule.runtime import Runtime
 from ipandora.core.triage import hooks, triage
+from ipandora.utils import journal
 from ipandora.utils.log import logger
 
 # Quiet, and no cache writes -- the caller gets structure from the collector,
@@ -257,6 +258,10 @@ def run(selector: Union[str, Sequence[str]] = '', env: str = '', extra_args: Seq
     if exclude_flaky:
         _args.append(_plugin.EXCLUDE_FLAKY_OPTION)
     _collector = ResultCollector()
+    _plugins, _journal = [_collector], journal.take()
+    if _journal is not None:
+        # after the collector: it writes down what that has made of the reports
+        _plugins.append(progress.Progress(_journal, _collector))
     _sink = io.StringIO()
     _prefix_before = sys.pycache_prefix
     _nowrite_before = sys.dont_write_bytecode
@@ -290,12 +295,15 @@ def run(selector: Union[str, Sequence[str]] = '', env: str = '', extra_args: Seq
         _environ = dict(_process_environment(env), **_image_environment(_run_id, update_goldens))
         _environ_before = {_k: os.environ.get(_k) for _k in _environ}
         os.environ.update(_environ)
+        if _journal is not None:
+            _journal.write('run', run_id=_run_id, selector=selector, env=env or '', started=time.time(),
+                           workers=bool(_workers_args(workers)))
         with web.nested_session():
             if quiet:
                 with redirect_stdout(_sink), redirect_stderr(_sink):
-                    _exit = pytest.main(list(_args), plugins=[_collector])
+                    _exit = pytest.main(list(_args), plugins=_plugins)
             else:
-                _exit = pytest.main(list(_args), plugins=[_collector])
+                _exit = pytest.main(list(_args), plugins=_plugins)
     finally:
         for _k, _v in _environ_before.items():
             if _v is None:
@@ -315,7 +323,11 @@ def run(selector: Union[str, Sequence[str]] = '', env: str = '', extra_args: Seq
         os.path.dirname(os.path.abspath(_targets[0].split('::', 1)[0]))
         if selector and looks_like_path(_targets[0]) else os.getcwd())
     _collect_error = local_import_hint('\n'.join(_collector.collect_errors), _start_dir)
-    if not _collect_error and int(_exit) in EXIT_CODE_REASONS:
+    _not_run, _unfinished = progress.left_out(_collector.collected, _collector.cases), {}
+    if not _collect_error and _collector.collected and (_not_run or int(_exit) in (2, 3)):
+        # stopped among the cases: they have results, and the ones after them have none
+        _unfinished = progress.unfinished(_collector.stopped or EXIT_CODE_REASONS.get(int(_exit), ''), _not_run)
+    if not _collect_error and not _unfinished and int(_exit) in EXIT_CODE_REASONS:
         # Asking to run something and having nothing run is a failed request,
         # not a clean run. Without this a typo'd selector or a missing file
         # reads as "everything passed".
@@ -337,7 +349,8 @@ def run(selector: Union[str, Sequence[str]] = '', env: str = '', extra_args: Seq
         coverage=list(_collector.coverage),
         deselected=list(_collector.deselected),
         narrowed=_collector.narrowed,
-        collect_error=_collect_error)
+        collect_error=_collect_error,
+        unfinished=_unfinished)
 
     _compare_with_baseline(_result, baseline)
     try:

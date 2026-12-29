@@ -2,8 +2,13 @@
 # @Author: SHAO
 # @File  : cmd.py
 # @Time  : 2024-04-17
-from ipandora.run.commandmanager import CommandManager
+from ipandora.run.watch import supervised
+
+
+def _main():
+    from ipandora.run.commandmanager import CommandManager
+    CommandManager().parse_args()
 
 
 def command_line():
-    CommandManager().parse_args()
+    supervised(_main)

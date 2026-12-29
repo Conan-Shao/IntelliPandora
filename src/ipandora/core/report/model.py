@@ -290,6 +290,8 @@ class ReportData:
     # added after v1.13.0, so last: a call that passed the earlier fields by position still works
     gate_unverified: bool = False
     """Whether a case that judged nothing fails this run, and a run without a conclusion (--fail-on-unverified)."""
+    unfinished: Dict[str, Any] = field(default_factory=dict)
+    """The run stopped before its last case: see RunResult.unfinished. For a merged report, of any shard."""
 
     @property
     def weakened(self) -> List[Dict[str, Any]]:
@@ -371,11 +373,15 @@ class ReportData:
             _status = 'error'
             _parts.append('收集用例时出错，这次没有得到任何结论')
             _reasons.append({'kind': 'collect_error', 'count': 1})
-        elif not self.cases:
+        elif not self.cases and not self.unfinished:
             _status = 'error'
             _parts.append('没有用例运行')
             _reasons.append({'kind': 'no_cases', 'count': 0})
         else:
+            if self.unfinished:
+                _n = self.unfinished.get('not_run', 0)
+                _parts.append('没有跑完{}'.format('，还有 {} 条用例没有运行'.format(_n) if _n else ''))
+                _reasons.append({'kind': 'unfinished', 'count': _n})
             if _bad:
                 _text = '{} 条用例失败'.format(len(_bad))
                 if _blames == len(_bad):
@@ -413,7 +419,7 @@ class ReportData:
                 _parts.append('没有一条用例给出结论')
                 _reasons.append({'kind': 'nothing_conclusive', 'count': 0, 'gated': self.gate_unverified})
 
-            if _bad or any(_r.get('gated') for _r in _reasons):
+            if _bad or self.unfinished or any(_r.get('gated') for _r in _reasons):
                 _status = 'fail'
             elif _reasons:
                 _status = 'review'
@@ -440,7 +446,7 @@ class ReportData:
 
     @property
     def ok(self) -> bool:
-        return not self.collect_error and not self._count(Status.FAIL) \
+        return not self.collect_error and not self.unfinished and not self._count(Status.FAIL) \
             and not self._count(Status.ERROR)
 
     @property
@@ -629,6 +635,7 @@ class ReportData:
             'gate_weakened': self.gate_weakened,
             'gate_unverified': self.gate_unverified,
             'collect_error': self.collect_error,
+            'unfinished': self.unfinished,
             'baseline': self.baseline,
             'judgement_changes': self.judgement_changes,
             'weakened': len(self.weakened),
