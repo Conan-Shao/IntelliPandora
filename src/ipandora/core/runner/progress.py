@@ -44,7 +44,8 @@ class Progress:
         _now = self._collector.collected
         if _now and len(_now) != self._told:
             self._told = len(_now)
-            self._journal.write('collected', cases=_now)
+            self._journal.write('collected', cases=_now, deselected=self._collector.deselected,
+                                narrowed=self._collector.narrowed)
 
     def pytest_runtest_logstart(self, nodeid):
         self._collected()
@@ -64,7 +65,8 @@ class Progress:
 def rebuild(entries: List[Dict[str, Any]], why: str) -> RunResult:
     """The run a journal tells of, whose process ended without finishing it: `why`, as a sentence."""
     _run = next(_e for _e in entries if _e.get('what') == 'run')
-    _collected = next((_e.get('cases') or [] for _e in reversed(entries) if _e.get('what') == 'collected'), [])
+    _told = next((_e for _e in reversed(entries) if _e.get('what') == 'collected'), {})
+    _collected = _told.get('cases') or []
     _cases = {}
     for _e in entries:
         if _e.get('what') == 'case':
@@ -80,7 +82,8 @@ def rebuild(entries: List[Dict[str, Any]], why: str) -> RunResult:
     _result = RunResult(
         run_id=_run.get('run_id', ''), selector=_run.get('selector', ''), env=_run.get('env', ''),
         duration=max(0.0, time.time() - float(_run.get('started') or 0.0)), exit_code=1,
-        cases=sorted(_cases.values(), key=lambda _c: _at.get(_c.nodeid, len(_at))))
+        cases=sorted(_cases.values(), key=lambda _c: _at.get(_c.nodeid, len(_at))),
+        deselected=list(_told.get('deselected') or []), narrowed=bool(_told.get('narrowed')))
     if _collected or _cases:
         _result.unfinished = unfinished(why, left_out(_collected, _cases), [_n for _n in _running if _n not in _cases])
     else:

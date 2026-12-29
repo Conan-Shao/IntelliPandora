@@ -14,6 +14,7 @@ import os
 import signal
 import subprocess
 import sys
+import tempfile
 import textwrap
 import threading
 import time
@@ -78,7 +79,7 @@ def suite(tmp_path):
         _p = _start(body, *options, **env)
         _out = _p.communicate(timeout=120)[0]
         _reports = sorted((tmp_path / 'reports').glob('run-*/report.json'))
-        assert not list((tmp_path / 'tmp').glob('ipandora-run-*'))           # the journal holds evidence: gone with the run
+        assert not list((tmp_path / 'tmp').glob('ipandora-run-*'))           # the journal holds evidence
         return _p.returncode, _out, json.loads(_reports[-1].read_text()) if _reports else None
     _run.start, _run.path = _start, tmp_path
     return _run
@@ -185,6 +186,23 @@ class TestTheCommand:
             assert time.monotonic() < _end
             time.sleep(0.05)
 
+    def test_what_was_excluded_is_still_named(self, suite):
+        """CR97: --exclude-flaky names what it left out, and a run that ended early had forgotten."""
+        _code, _out, _ = suite('def test_2():\n    ctypes.CDLL(None)._exit(0)\n\n\n@pytest.mark.flaky(reason="slow net")\ndef test_f():\n'
+                               '    pass\n', '--exclude-flaky')
+        assert _code == 1 and '1 条标记为不稳定、被 --exclude-flaky 排除，未进入本次判定：test_f' in _out and '还有 2 条用例没有运行' in _out
+
+    @pytest.mark.parametrize('what', ['tempfile.mkstemp', 'os.fork'])
+    def test_with_nowhere_to_write_or_no_process_to_be_had(self, suite, what):
+        """CR97: with no temporary directory that can be written, no case was run."""
+        (suite.path / 'tests' / 'test_a.py').write_text(HEAD)
+        _code = ('import os, sys, tempfile\ndef _no(*a, **k):\n    raise OSError(28, "No space left on device")\n{} = _no\n'
+                 'from ipandora.run import command_line\nsys.argv = ["ipandora", "run", "tests"]\ncommand_line()\n').format(what)
+        _env = dict(os.environ, HOME=str(suite.path / 'home'))
+        _env.pop(watch.OFF_VAR, None)
+        _done = subprocess.run([sys.executable, '-c', _code], cwd=str(suite.path), env=_env, capture_output=True, text=True, timeout=120)
+        assert _done.returncode == 0 and '可以放行：1 条用例全部通过' in _done.stdout and 'WARN  运行没有看护' in _done.stderr
+
     def test_not_watched_when_told_not_to(self, suite):
         _code, _out, _report = suite('def test_2():\n    ctypes.CDLL(None)._exit(0)\n', **{watch.OFF_VAR: '1'})
         assert _code == 0 and _report is None                # as it was: what the variable is for says so in the guide
@@ -283,48 +301,65 @@ class TestAsALibrary:
         _r = cases('@pytest.mark.xdist_group("g")\ndef test_2():\n    pass\n', workers=2, extra_args=['--dist=loadgroup'])
         assert _r.unfinished == {} and _r.ok
 
-    def test_a_run_inside_a_case_does_not_write_the_outer_ones_journal(self, cases, tmp_path):
-        _j = journal.Journal(str(tmp_path / 'journal'))
+    def test_a_run_inside_a_case_does_not_write_the_outer_ones_journal(self, cases):
+        _j = journal.Journal()
         journal.offer(_j)
         cases('')
         assert journal.take() is None
-        _before = (tmp_path / 'journal').read_text()
+        _before = _j.read()
         cases('')
-        assert (tmp_path / 'journal').read_text() == _before
-        _what = [_e['what'] for _e in journal.read(str(tmp_path / 'journal'))]
+        assert _j.read() == _before
+        _what = [_e['what'] for _e in _before]
         assert _what == ['run', 'collected', 'began', 'case', 'began', 'case', 'began', 'case', 'ran']
 
 
 class TestTheJournal:
 
-    def test_what_is_written_is_read(self, tmp_path):
-        _p = str(tmp_path / 'j')
-        _j = journal.Journal(_p)
+    def test_what_is_written_is_read(self):
+        _j = journal.Journal()
         _j.write('a', x='é\ud800', y=object)
-        _j.write('b', flush=False, n=1)
-        assert [_e['what'] for _e in journal.read(_p)] == ['a']
-        _j.write('c')
-        assert [_e['what'] for _e in journal.read(_p)] == ['a', 'b', 'c'] and os.stat(_p).st_mode & 0o777 == 0o600
-        with open(_p, 'a') as _f:
-            _f.write('[1]\n{"what": "half')
-        assert len(journal.read(_p)) == 3 and journal.read(str(tmp_path / 'none')) == []
+        _j.write('b', n=1)
+        assert [_e['what'] for _e in _j.read()] == ['a', 'b'] and _j.read()[1]['n'] == 1
+        _j._file.write('[1]\n{"what": "half')
+        assert len(_j.read()) == 2
+        _j.close()
+        assert _j.read() == []
 
-    def test_a_disk_that_is_full_does_not_stop_the_run(self, tmp_path):
-        _j = journal.Journal(str(tmp_path / 'no' / 'such' / 'place'))
+    def test_what_is_not_flushed_goes_with_the_next(self):
+        _j = journal.Journal()
+        _j.write('a', flush=False)
+        assert os.fstat(_j._file.fileno()).st_size == 0
+        _j.write('b')
+        assert os.pread(_j._file.fileno(), 999, 0) == b'{"what": "a"}\n{"what": "b"}\n'
+
+    def test_it_has_no_name(self, tmp_path, monkeypatch):
+        """CR97: killed together with the command, it was left in /tmp with the credentials of every request."""
+        monkeypatch.setattr(tempfile, 'tempdir', str(tmp_path))
+        _j = journal.Journal()
         _j.write('a')
-        assert _j.broken.startswith('FileNotFoundError')
+        assert list(tmp_path.iterdir()) == [] and len(_j.read()) == 1
+
+    def test_a_disk_that_is_full_does_not_stop_the_run(self):
+        _j = journal.Journal()
+
+        def _full(text):
+            raise OSError(28, 'No space left on device')
+        _j._file = SimpleNamespace(write=_full)
+        _j.write('a')
+        assert _j.broken.startswith('OSError: [Errno 28]')
         _j.write('b')
 
     @posix
-    def test_a_copy_in_a_child_writes_nothing(self, tmp_path):
-        _j = journal.Journal(str(tmp_path / 'j'))
+    def test_a_copy_in_a_child_writes_nothing_until_it_is_its_own(self):
+        _j = journal.Journal()
         _j.write('a')
         _pid = os.fork()
         if _pid == 0:
             _j.write('b')
+            _j.mine().write('c')
             os.kill(os.getpid(), signal.SIGKILL)
         os.waitpid(_pid, 0)
-        assert [_e['what'] for _e in journal.read(str(tmp_path / 'j'))] == ['a']
+        assert [_e['what'] for _e in _j.read()] == ['a', 'c']
 
 
 def _entries(*more, **run_):
@@ -365,6 +400,12 @@ class TestRebuilding:
     def test_before_the_first(self):
         _r = progress.rebuild(_entries()[:1], 'WHY')
         assert _r.collect_error == '还没有收集完用例，WHY' and _r.unfinished == {}
+
+    def test_what_was_left_out(self):
+        _e = _entries(_began('a'))
+        _e[1].update(deselected=['f'], narrowed=True)
+        _r = progress.rebuild(_e, 'WHY')
+        assert (_r.deselected, _r.narrowed) == (['f'], True)
 
     def test_the_first_twenty_are_named_and_all_are_counted(self):
         _u = progress.unfinished('w', [str(_i) for _i in range(30)])
