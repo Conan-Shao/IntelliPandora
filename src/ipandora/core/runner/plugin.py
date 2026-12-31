@@ -48,6 +48,7 @@ import pytest
 from ipandora.core.assertion import made
 from ipandora.core.assertion.check import Check, Source
 from ipandora.core.evidence import recorder
+from ipandora.core.runner import selection
 
 logger = logging.getLogger('ipandora.runner')
 
@@ -57,8 +58,8 @@ KEY = 'ipandora.evidence'
 DESELECTED_KEY = 'ipandora.deselected'
 """Worker output carrying the cases --exclude-flaky removed; xdist does not forward the hook."""
 
-NARROWED_KEY = 'ipandora.narrowed'
-"""Worker output: `-k` or `-m` left cases out of this run."""
+LEFT_OUT_KEY = 'ipandora.left_out'
+"""Worker output: what else was not run, and what left it out (selection.py)."""
 
 EXCLUDE_FLAKY_OPTION = '--ipandora-exclude-flaky'
 """What run(exclude_flaky=True) passes. See pytest_collection_modifyitems."""
@@ -245,6 +246,7 @@ def pytest_configure(config):
         'concurrent runs on one machine.')
     if config.pluginmanager.get_plugin('ipandora-known-credentials') is None:
         config.pluginmanager.register(_KnownCredentials(), 'ipandora-known-credentials')
+    selection.watch(config)
     if is_worker(config):
         _apply_worker_env()
     # Playwright, when installed: expect() as judgements, locators remembered
@@ -461,8 +463,6 @@ def pytest_deselected(items):
     if _config is not None and is_worker(_config):
         _config.workeroutput.setdefault(DESELECTED_KEY, []).extend(
             _i.nodeid for _i in items if excluded(_i))
-        if any(not excluded(_i) for _i in items):
-            _config.workeroutput[NARROWED_KEY] = True
 
 
 # -- per case ---------------------------------------------------------------

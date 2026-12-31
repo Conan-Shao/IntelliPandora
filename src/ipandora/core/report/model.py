@@ -7,6 +7,7 @@
 from dataclasses import asdict, dataclass, field
 from typing import Any, Dict, List, Optional, Tuple
 
+from ipandora.core.runner import left_out
 from ipandora.core.triage.category import BLAMES_SYSTEM_UNDER_TEST, LABEL, NEXT_STEP
 
 GROUP_ORDER = ('defect', 'contract', 'injected', 'unknown', 'environment', 'harness', 'data')
@@ -292,6 +293,8 @@ class ReportData:
     """Whether a case that judged nothing fails this run, and a run without a conclusion (--fail-on-unverified)."""
     unfinished: Dict[str, Any] = field(default_factory=dict)
     """The run stopped before its last case: see RunResult.unfinished. For a merged report, of any shard."""
+    left_out: List[Dict[str, Any]] = field(default_factory=list)
+    """What was there and did not run, and who left it out: see RunResult.left_out. Merged: what no shard ran."""
 
     @property
     def weakened(self) -> List[Dict[str, Any]]:
@@ -352,7 +355,15 @@ class ReportData:
                   ('gap', '未覆盖'), ('unverified', '未判定'))
         _left = self.pass_rate_basis['not_counted']
         _parts = ['{} {} 条'.format(_label, _left[_key]) for _key, _label in _names if _left.get(_key)]
-        return '不计入分母：' + '、'.join(_parts) if _parts else '所有用例都计入分母'
+        _not_run = left_out.amount(self.left_out)
+        if not _not_run:
+            return '不计入分母：' + '、'.join(_parts) if _parts else '所有用例都计入分母'
+        return ('不计入分母：' + '、'.join(_parts) + '；' if _parts else '') + '另有 {}没有运行'.format(_not_run)
+
+    @property
+    def set_aside(self) -> List[Dict[str, Any]]:
+        """What did not run without anyone asking for that on the command line, each with `who`: to be looked at."""
+        return [dict(_e, who=left_out.who(_e)) for _e in left_out.unasked(self.left_out)]
 
     @property
     def verdict(self) -> Dict[str, Any]:
@@ -427,6 +438,14 @@ class ReportData:
                 _status = 'pass'
                 _parts.append('{} 条用例全部通过{}'.format(
                     _passed, '，判定没有比基线弱' if self.baseline else ''))
+        _aside = self.set_aside
+        if _aside and not self.collect_error:
+            # said beside the conclusion, whatever that is: it was reached without these. Not one of the reasons
+            # for the status above -- a file skipped on this platform would leave no run without a person
+            _parts.append('另有 {}没有运行，不是命令行上选的（{}）'.format(
+                left_out.amount(_aside), _aside[0]['who'] + (' 等 {} 处'.format(len(_aside)) if len(_aside) > 1 else '')))
+            _reasons.append({'kind': 'left_out', 'count': left_out.count(_aside),
+                             'files': left_out.count(_aside, left_out.FILE)})
 
         return {'status': _status, 'label': VERDICT_LABEL[_status],
                 'releasable': _status in ('pass', 'review'),
@@ -636,6 +655,7 @@ class ReportData:
             'gate_unverified': self.gate_unverified,
             'collect_error': self.collect_error,
             'unfinished': self.unfinished,
+            'left_out': self.left_out,
             'baseline': self.baseline,
             'judgement_changes': self.judgement_changes,
             'weakened': len(self.weakened),

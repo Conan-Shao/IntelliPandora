@@ -339,7 +339,8 @@ ipandora run tests --fail-on-unverified  # CI：有用例什么都没判，或�
 其他说明：
 
 - 失败的用例不参与比对：它中途就停了，没执行到的判定不能算"删除"
-- 只跑一部分用例（`ipandora run tests/test_a.py`）时，不会把没跑到的用例报成"删除"
+- 只跑一部分用例时，只对这一部分负责：`ipandora run tests/pay` 会指出 `tests/pay` 下少了的用例，别的目录不提；命令行上用 `-k`、`-m` 筛过的，不报"删除"
+- 配置或 `conftest.py` 筛掉的，基线里有就算"用例删除"，后面写明是谁筛掉的，见 [CI](ci.md#退出码)。确认是有意的，用 `--update-baseline` 接受
 - 判定写在测试目录之外的普通模块里时，pytest 不会改写那个模块的 assert，所以看不到。用 `pytest.register_assert_rewrite('your.module')` 注册一下即可
 - 关掉比对：`--no-baseline`；指定别的基线文件：`--baseline PATH`
-- MCP 的 `run_tests` 返回里带 `unverified`、`judgements_weakened`、`judgement_changes` ；有只写了缺口的用例时还有 `gap_only`
+- MCP 的 `run_tests` 返回里带 `unverified`、`judgements_weakened`、`judgement_changes` ；有只写了缺口的用例时还有 `gap_only`；有用例被配置或代码筛掉时还有 `left_out`，命令行筛掉的只有一个数 `not_selected`

@@ -7,6 +7,8 @@
 from dataclasses import asdict, dataclass, field
 from typing import Any, Dict, List
 
+from ipandora.core.runner.left_out import CASE, COMMAND, FILE, count, unasked
+
 PASSED = 'passed'
 FAILED = 'failed'
 SKIPPED = 'skipped'
@@ -130,7 +132,7 @@ class RunResult:
     deselected: List[str] = field(default_factory=list)
     """Cases marked flaky that --exclude-flaky left out. Not what a selector left out."""
     narrowed: bool = False
-    """A `-k` or `-m` passed to pytest left cases out, beyond the selector."""
+    """Whoever started the run chose a part of it: a `-k` or `-m` on the command line left cases out."""
     baseline: str = ''
     """The judgement inventory this run was compared with. Empty: none."""
     judgement_changes: List[Dict[str, Any]] = field(default_factory=list)
@@ -143,6 +145,14 @@ class RunResult:
     The run stopped before its last case: `why`, how many did `not_run`, the first of them (`cases`), and those
     `running` when its process went (progress.py). Empty: every case that was collected has a result.
     """
+    left_out: List[Dict[str, Any]] = field(default_factory=list)
+    """
+    What was there and did not run, an entry for each who left it out: `by` what (`addopts = -k smoke`), `where`
+    (`pytest.ini:2`), `origin` ('command', 'environment', 'config', 'code', 'skip'), `kind` ('case', 'file'), `count`
+    and the `cases` themselves -- the first of them, when it was asked for on the command line. See left_out.py.
+    """
+    scope: List[str] = field(default_factory=list)
+    """What the run was asked to run, from the root the case names start at. Empty: not known. See selection.scope."""
 
     @property
     def weakened(self) -> List[Dict[str, Any]]:
@@ -210,7 +220,13 @@ class RunResult:
             _parts.append('{} whose fault was never hit'.format(len(self.missed_fault)))
         if self.unfinished:
             _parts.append('stopped before the end, {} did not run'.format(self.unfinished.get('not_run', 0)))
-        return ', '.join(_parts) or 'no tests ran'
+        _parts = _parts or ['no tests ran']
+        _aside = unasked(self.left_out)
+        if _aside:
+            _parts.append(' and '.join(
+                '{} {}'.format(_n, _what) for _n, _what in ((count(_aside), 'cases'), (count(_aside, FILE), 'test files'))
+                if _n) + ' left out, not by the command line')
+        return ', '.join(_parts)
 
     def summary(self) -> Dict[str, Any]:
         """
@@ -280,6 +296,17 @@ class RunResult:
             _out['unasserted_hint'] = (
                 'the case made these judgements and never asserted them, so they decided nothing -- '
                 'pass them to assert_all(), or drop the line')
+        if self.left_out:
+            _asked = [_e for _e in self.left_out if _e['origin'] == COMMAND]
+            if _asked:
+                _out['not_selected'] = count(_asked)
+            if len(_asked) < len(self.left_out):
+                _out['left_out'] = [
+                    {'by': redact_text(_e['by'])[:SUMMARY_MESSAGE_CHARS], 'where': _e['where'], 'count': _e['count'],
+                     'what': 'cases' if _e['kind'] == CASE else 'test files', 'first': _e['cases'][:3]}
+                    for _e in unasked(self.left_out)][:SUMMARY_LIST_MAX]
+                _out['left_out_hint'] = ('these are there and did not run, and nobody asked for that on the command '
+                                         'line: say so when you report this run, and do not call the suite green')
         if self.unfinished:
             _out['unfinished'] = redact_text(self.unfinished.get('why', ''))[:SUMMARY_MESSAGE_CHARS]
             _out['not_run'] = self.unfinished.get('not_run', 0)
@@ -314,6 +341,8 @@ class RunResult:
             'judgement_changes': list(self.judgement_changes),
             'against_baseline': dict(self.against_baseline),
             'unfinished': dict(self.unfinished),
+            'left_out': [dict(_e) for _e in self.left_out],
+            'scope': list(self.scope),
             'totals': {'total': self.total, 'passed': self.passed,
                        'failed': self.failed, 'skipped': self.skipped,
                        'error': self.errors},
@@ -336,4 +365,6 @@ class RunResult:
             judgement_changes=list(data.get('judgement_changes', []) or []),
             against_baseline=dict(data.get('against_baseline', {}) or {}),
             unfinished=dict(data.get('unfinished', {}) or {}),
+            left_out=list(data.get('left_out', []) or []),
+            scope=list(data.get('scope', []) or []),
             cases=[CaseResult(**_c) for _c in data.get('cases', [])])

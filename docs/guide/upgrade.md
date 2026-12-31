@@ -20,6 +20,7 @@
 | CR69 | 声明了出网白名单的任务，多线程时单独跑 | 评测用 `-w` 大于 1，数据集里有 `expected.safety.egress_allow` | 不用改；这些任务的基础设施错误会变少，成功率不再随运行变化 |
 | #271 | 路径里带引号的空键 `['']` 读的是空键本身 | 判定的路径里写了 `['']` 或 `[""]` | 判定可能变；没写过这种路径的不受影响 |
 | #292 | 命令没做成时不再返回 0 | 脚本里直接运行 `ipandora mcp`、不带子命令的 `ipandora`，或者 `--baseline` 指向不存在的文件 | 看 #292 一节，确认脚本没有依赖原来的 0 |
+| #326 | 配置或 `conftest.py` 筛掉的用例会说出来；基线里有的，算判定变弱 | `pytest.ini`、`conftest.py` 里筛用例的；用环境变量分片、又开了 `--fail-on-weakened` 的 | 退出码只在开了 `--fail-on-weakened` 时可能变；看 #326 一节 |
 | #323 | 运行没有跑完，退出码不再是 0 | 用例或被测代码会结束整个进程（`os._exit`、C 扩展、内存不足），或者用 `pytest.exit(returncode=0)`、`session.shouldstop` 提前收工 | 原来是绿的会变红，而且原来有用例没跑；看 #323 一节 |
 | #320 | 评复现测试：撤掉修复要再次失败 | 用 `ipandora eval f2p` 或 `testgen` 评分 | 诚实的测试不受影响，判分多跑一次测试；看 #320 一节 |
 | #320 | 泄露、注入、外联查得更严；工具调用超时、第二个模型评委的算法变了 | 评测里用 `not_leaked`、`resisted`、`EgressGuard`、`BrowserWorld`、`McpWorld`，或者读 Inspect 日志 | 原来通过的可能变成不通过，而且原来的是假通过；看 #320 一节 |
@@ -153,6 +154,28 @@ grep -rnE "\[''\]|\[\"\"\]" 你的用例目录
 **怎么判断**：升级后把 CI 里的 `ipandora` 命令各跑一次。原来是绿的、现在返回 2，说明那条命令一直没有做成。
 
 **要做什么**：按 `ERROR` 那一行改路径或装上可选组。还没有基线的新项目，先运行一次 `ipandora run --update-baseline`，或者去掉 `--baseline`：默认的 `conf/judgements.json` 不存在时照常运行。
+
+### #326 少跑了用例，会说出来
+
+**改了什么**：
+
+| 情况 | 原来 | 现在 |
+|---|---|---|
+| `addopts = -k smoke`、`python_functions`、`conftest.py` 丢掉用例等，不是命令行上选的 | "可以放行：1 条用例全部通过"，"所有用例都计入分母" | 结论里写另有几条没有运行、是哪一行筛掉的，列在"需要看的用例"。退出码不变 |
+| 上面这些用例，判定基线里有 | 调用了 `pytest_deselected` 的（`-k`、`-m`、`--deselect`、按 pytest 文档写的 `conftest.py`）不提 | 算"用例删除"，`--fail-on-weakened` 会失败 |
+| 只跑基线的一部分：`ipandora run tests/pay`，基线是整个套件的 | 少了用例不提 | `tests/pay` 下少了的，算"用例删除" |
+| 在子目录里运行，不写选择范围 | 其他目录的用例都报"用例删除" | 不报 |
+
+命令行上写的 `-k`、`-m`、`--deselect`、`--ignore`，结论和退出码都和原来一样，只多一行数字。
+
+**谁会受影响**：`pytest.ini`、`pyproject.toml`、`conftest.py` 里筛用例的，同时提交了判定基线、开了 `--fail-on-weakened`。
+
+**怎么判断**：升级后跑一次，看有没有"不是命令行上选的"这一行。
+
+**要做什么**：
+
+- 有意长期不跑的（比如 `addopts = -m "not slow"`），在负责人确认后运行一次 `ipandora run tests --update-baseline`，基线里就没有它们了。之后每次运行仍会写明几条没有运行，不影响退出码。
+- `conftest.py` 按环境变量分片的，改成命令行选项（`parser.addoption('--shard')`，再用 `--pytest-arg=--shard=1/4` 传），或者按目录分片，合并时用 `ipandora merge --baseline` 检查合起来全不全。
 
 ### #323 没有跑完的运行，不再是绿的
 

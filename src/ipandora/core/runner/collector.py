@@ -11,7 +11,7 @@ from typing import Dict, List
 import pytest
 
 from ipandora.core.assertion import made
-from ipandora.core.runner import plugin
+from ipandora.core.runner import left_out, plugin, selection
 from ipandora.core.runner.progress import NO_RESULT
 from ipandora.core.runner.result import CaseResult, ERROR, FAILED, PASSED, SKIPPED
 
@@ -92,8 +92,11 @@ class ResultCollector:
         self.deselected = []  # type: List[str]
         self._called = set()
         self._known = set()
-        self.narrowed = False
-        """`-k` or `-m` left cases out: a case missing from this run is not deleted."""
+        self.given = ()
+        """The arguments of the command line, without the framework's own: set by run()."""
+        self._noted = []  # type: List[list]
+        self._resolved = (-1, [])
+        self._config = None
         self.rootdir = ''
         self.collected = []  # type: List[str]
         """Every case that was to run, in collection order: one with no result did not run (progress.py)."""
@@ -108,6 +111,7 @@ class ResultCollector:
 
     def pytest_configure(self, config):
         self.rootdir = str(getattr(config, 'rootpath', '') or '')
+        self._config = config
         # xdist runs collection, and so deselection, in the workers and does
         # not forward pytest_deselected. Each worker reports what it removed
         # when it shuts down; the hook for that only exists when xdist does,
@@ -219,17 +223,40 @@ class ResultCollector:
         They are deselected, not forgotten.
 
         Only those: what `-k` or the user's own `-m` leaves out is outside the
-        run, not excluded from it (plugin.pytest_collection_modifyitems).
+        run, not excluded from it (plugin.pytest_collection_modifyitems), and
+        is in `left_out`.
         """
-        _items = list(items or ())
-        self.add_deselected(_i.nodeid for _i in _items if plugin.excluded(_i))
-        if any(not plugin.excluded(_i) for _i in _items):
-            self.narrowed = True
+        self.add_deselected(_i.nodeid for _i in items or () if plugin.excluded(_i))
 
     def add_deselected(self, nodeids):
         for _nodeid in nodeids:
             if _nodeid not in self.deselected:
                 self.deselected.append(_nodeid)
+
+    def add_left_out(self, noted):
+        self._noted.extend(noted)
+
+    @property
+    def left_out(self) -> List[Dict]:
+        """What was not run besides, and who left it out: RunResult.left_out."""
+        if self._config is None:
+            return []
+        _noted = selection.noted(self._config) + self._noted
+        _size = sum(len(_n[-1]) for _n in _noted)
+        if _size != self._resolved[0]:
+            self._resolved = (_size, selection.resolve(self._config, _noted, self.given))
+        _out = list(self._resolved[1])
+        if self.deselected:
+            _out.append(left_out.entry(left_out.EXCLUDE_FLAKY, '', left_out.COMMAND, left_out.CASE, self.deselected))
+        return _out
+
+    @property
+    def narrowed(self) -> bool:
+        return self._config is not None and selection.chosen(self._config, self.left_out, self.given)
+
+    @property
+    def scope(self) -> List[str]:
+        return selection.scope(self._config, self.given) if self._config is not None else []
 
     def pytest_collection_finish(self, session):
         if not session.config.getoption('collectonly', False):
@@ -254,6 +281,9 @@ class ResultCollector:
             # same broken module
             if _text not in self.collect_errors:
                 self.collect_errors.append(_text)
+        elif report.outcome == SKIPPED:
+            # skipped at the top of the file: none of its cases is anywhere in the run
+            self.add_left_out([[left_out.SKIP, skip_reason(report), '', left_out.FILE, [report.nodeid]]])
 
     @property
     def coverage(self) -> List[Dict]:
@@ -305,5 +335,4 @@ class _WorkerOutput:
     def pytest_testnodedown(self, node, error):
         _output = getattr(node, 'workeroutput', None) or {}
         self._collector.add_deselected(_output.get(plugin.DESELECTED_KEY) or ())
-        if _output.get(plugin.NARROWED_KEY):
-            self._collector.narrowed = True
+        self._collector.add_left_out(_output.get(plugin.LEFT_OUT_KEY) or ())

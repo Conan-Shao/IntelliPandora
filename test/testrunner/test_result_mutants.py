@@ -135,5 +135,5 @@ class TestWhatAnAgentReads:
         _d = _everything().to_dict()
         assert [_k for _k in _d] == ['run_id', 'selector', 'env', 'duration', 'exit_code', 'collect_error',
                                      'deselected', 'narrowed', 'coverage', 'baseline', 'judgement_changes',
-                                     'against_baseline', 'unfinished', 'totals', 'cases']
+                                     'against_baseline', 'unfinished', 'left_out', 'scope', 'totals', 'cases']
         assert _d['totals'] == {'total': 2, 'passed': 1, 'failed': 1, 'skipped': 0, 'error': 0}

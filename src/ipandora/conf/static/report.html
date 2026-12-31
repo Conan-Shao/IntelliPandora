@@ -204,10 +204,33 @@
 </section>
 {%- endif %}
 
-{%- if attention %}
+{%- if attention or set_aside %}
 <section class="card" id="attention" aria-labelledby="bycat">
   <div class="row"><h2 id="bycat">需要看的用例 · 按归因分组</h2><span class="sub">归因由规则判断，不经过 LLM；每条都写了依据</span></div>
   <div class="groups" style="margin-top:16px">
+    {%- if set_aside %}
+    <div class="group" data-category="left-out">
+      <div class="row">
+        <span class="badge untrusted">没有运行 · {{ set_aside|sum(attribute='count') }}</span>
+        <span class="sub">用例在，但这次没有运行，也不是命令行上选的。确认是有意筛掉的，否则改回来</span>
+      </div>
+      <div class="scroll">
+        <table class="t wide">
+          <thead><tr><th scope="col">谁筛掉的</th><th scope="col">多少</th><th scope="col">哪些</th></tr></thead>
+          <tbody>
+          {%- for e in set_aside %}
+          <tr>
+            <td><code>{{ e.who }}</code></td>
+            <td>{{ e.count }} {{ '条用例' if e.kind == 'case' else '个测试文件' }}</td>
+            <td class="fx">{% for c in e.cases[:20] %}<div>{{ c }}</div>{% endfor %}
+              {%- if e.count > 20 %}<div class="sub">共 {{ e.count }}，完整列表在 report.json 里</div>{% endif %}</td>
+          </tr>
+          {%- endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+    {%- endif %}
     {%- for g in attention %}
     <div class="group" data-category="{{ g.key }}">
       <div class="row">

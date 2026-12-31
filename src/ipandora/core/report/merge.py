@@ -26,11 +26,12 @@ report.
 """
 import json
 from datetime import datetime
-from typing import Any, Dict, List, Sequence, Tuple
+from typing import Any, Dict, List, Sequence, Set, Tuple
 
 from ipandora.core.report import compare
 from ipandora.core.report.builder import build_from_dict
 from ipandora.core.report.model import BLAMES_SYSTEM_UNDER_TEST, ReportData, Status
+from ipandora.core.runner import left_out
 from ipandora.utils.ids import new_id
 
 SEVERITY = (Status.FAIL, Status.ERROR, Status.UNVERIFIED, Status.BLOCKED, Status.GAP,
@@ -156,6 +157,7 @@ def merge(shards: Sequence[Dict[str, Any]], sources: Sequence[str] = None,
         collect_error='\n'.join('[{}] {}'.format(_r.run_id or _src or '?', _r.collect_error)
                                 for _r, _src in zip(_reports, _sources) if _r.collect_error),
         unfinished=_unfinished(_reports, _sources),
+        left_out=_left_out(_reports, set(_order)),
         baseline=' + '.join(_unique(_r.baseline for _r in _reports if _r.baseline)),
         judgement_changes=_unique(_c for _r in _reports for _c in _r.judgement_changes),
         shards=[{'run_id': _r.run_id, 'source': _src, 'selector': _r.selector, 'env': _r.env,
@@ -180,6 +182,23 @@ def merge(shards: Sequence[Dict[str, Any]], sources: Sequence[str] = None,
     if baseline:
         _merged.judgement_changes = _merged.judgement_changes + _missing(baseline, _merged)
     return _merged
+
+
+def _left_out(reports: Sequence[ReportData], ran: Set[str]) -> List[Dict[str, Any]]:
+    """
+    What a configuration or code left out and no shard ran, by who did it.
+
+    Not what the command lines left out: that is how a suite is divided into shards, and what one leaves out another
+    runs. Whether together they ran all of it, the baseline says (`_missing`).
+    """
+    _all = {}
+    for _report in reports:
+        for _e in left_out.unasked(_report.left_out):
+            _all.setdefault((_e['by'], _e['where'], _e['origin'], _e['kind']), {}).update(dict.fromkeys(_e['cases']))
+    # a case left out by its name without parameters ran under one with them
+    _ran = ran | {_n.split('[', 1)[0] for _n in ran} | {_n.split('::', 1)[0] for _n in ran}
+    _out = [left_out.entry(*_key, names=[_n for _n in _names if _n not in _ran]) for _key, _names in _all.items()]
+    return [_e for _e in _out if _e['count']]
 
 
 def _unfinished(reports: Sequence[ReportData], sources: Sequence[str]) -> Dict[str, Any]:

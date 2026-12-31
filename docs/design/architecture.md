@@ -46,7 +46,7 @@ run()
 | 目录 | 职责 |
 |---|---|
 | `core/assertion/` | 判定：`Check` 是值不是异常；`field()` / `that()` 用 Python 运算符严格比较；`assert_all` 一次报出全部失败；`require()` 是前置条件；`eventually()`（`wait.py`）在截止时间内反复读，判定最终一致；`visual.py` 做图像判定。写了却没有断言的判定由 `made.py` 发现：运行期间记下用例造出的每个 `Check`，用例结束时没被用过、对象也不在了的，就是丢了（决策 36） |
-| `core/runner/` | 执行：`api.py` 入口，`plugin.py` 在用例进程里记录，`collector.py` 在主进程组装，`inventory.py` 判定清单与基线，`store.py` 存档 |
+| `core/runner/` | 执行：`api.py` 入口，`plugin.py` 在用例进程里记录，`collector.py` 在主进程组装，`selection.py` 记下没有运行的用例和是谁筛掉的（`left_out.py` 读这份记录），`inventory.py` 判定清单与基线，`store.py` 存档 |
 | `core/evidence/` | 每条用例的证据槽，按线程区分；`concurrently()` 会把它绑定到自己启动的线程 |
 | `core/protocol/http/` | HTTP 层：传输策略（超时、重试、TLS）、响应解析 |
 | `core/rpc.py` | gRPC（D6）：grpcio 原样使用，`rpc.channel()` / `intercept()` 给通道装一个拦截器：每次调用开始时记进证据（`protocol: grpc`，状态码在 `reason`），消息经过时补上，结束时写状态码；带用例的 `traceparent`；`UNAVAILABLE` / `DEADLINE_EXCEEDED` 抛 `RpcUnavailableError` / `RpcTimeoutError`（仍是 `grpc.RpcError`，带当时生效的故障），归为环境或注入的故障，其他状态码原样抛出。可选组 `grpc` |

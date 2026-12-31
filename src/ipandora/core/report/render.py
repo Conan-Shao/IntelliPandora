@@ -166,6 +166,7 @@ def to_html(report: ReportData, template: str = TEMPLATE) -> str:
         'check_totals': report.check_totals,
         'by_source': report.by_source,
         'attention': report.attention,
+        'set_aside': report.set_aside,
         'weak_by_case': report.weakened_by_case,
         'case_by_id': {_c.nodeid: _c for _c in report.cases},
         'baseline_display': display_path(report.baseline),

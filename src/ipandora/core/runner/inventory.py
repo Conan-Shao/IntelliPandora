@@ -37,8 +37,9 @@ import os
 import re
 from dataclasses import asdict, dataclass
 from decimal import Decimal, InvalidOperation
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Set
 
+from ipandora.core.runner import left_out
 from ipandora.core.runner.result import ERROR, FAILED, PASSED, SKIPPED, RunResult
 from ipandora.core.schedule import config
 
@@ -171,14 +172,35 @@ def save(path: str, inventory: Dict[str, Any]) -> str:
     return os.path.abspath(path)
 
 
+def covered(baseline: Dict[str, Any], result: RunResult) -> Set[str]:
+    """
+    The baseline's cases this run would have run, were they still there: one of these that is missing is gone, or
+    was left out by something nobody asked for on the command line (left_out.py).
+
+    None when whoever started the run chose cases with `-k` or `-m`, or it did not run to the end. Otherwise those
+    under the paths it was given: `ipandora run tests/pay` says nothing about tests/order, and everything about
+    tests/pay. Paths compare only when both name their cases from the same root, which one case in common shows;
+    without that, and in a result from before it had `scope`, it has to be the same selector.
+    """
+    _cases = set(baseline.get('cases') or {})
+    if getattr(result, 'narrowed', False) or getattr(result, 'unfinished', None):
+        return set()
+    _scope = getattr(result, 'scope', None)
+    if _scope and any(_c.nodeid in _cases for _c in result.cases):
+        return {_n for _n in _cases if left_out.covers(_scope, _n)}
+    return _cases if _same_selector(baseline, result) else set()
+
+
+def _same_selector(baseline: Dict[str, Any], result: RunResult) -> bool:
+    return (baseline.get('selector') or '') == (result.selector or '')
+
+
 def full_scope_of(baseline: Dict[str, Any], result: RunResult) -> bool:
-    """
-    Whether this run covered everything the baseline did, so a case missing
-    from it is really gone. Same selector, nothing narrowed further by a
-    `-k` or `-m` passed through to pytest, and run to the end.
-    """
-    return (baseline.get('selector') or '') == (result.selector or '') \
-        and not getattr(result, 'narrowed', False) and not getattr(result, 'unfinished', None)
+    """Whether this run covered everything the baseline did: a fixture in none of its cases is gone too."""
+    if getattr(result, 'narrowed', False) or getattr(result, 'unfinished', None):
+        return False
+    _cases = set(baseline.get('cases') or {})
+    return covered(baseline, result) == _cases if _cases else _same_selector(baseline, result)
 
 
 class NotAcceptable(ValueError):
@@ -190,8 +212,8 @@ def updated(old: Optional[Dict[str, Any]], result: RunResult) -> Dict[str, Any]:
     The baseline after accepting this run.
 
     Cases this run said nothing reliable about (failed, errored, or simply
-    not selected) keep their old entry. A run over the same selector as the
-    baseline drops cases that no longer exist; a narrower run cannot know.
+    not selected) keep their old entry. Those it would have run and that are
+    not there are dropped (`covered`); about the others it cannot know.
 
     A run that did not happen properly -- collection failed, nothing was
     collected, pytest was interrupted -- is refused: with no cases in it,
@@ -208,10 +230,11 @@ def updated(old: Optional[Dict[str, Any]], result: RunResult) -> Dict[str, Any]:
     if not old:
         return _new
     _same_scope = full_scope_of(old, result)
+    _covered = covered(old, result)
     _present = {_c.nodeid for _c in result.cases} | set(result.deselected or ())
     _cases = {}
     for _nodeid, _entry in old.get('cases', {}).items():
-        if _same_scope and _nodeid not in _present:
+        if _nodeid in _covered and _nodeid not in _present:
             continue
         _cases[_nodeid] = _entry
     _cases.update(_new['cases'])
@@ -410,12 +433,12 @@ def compare(baseline: Optional[Dict[str, Any]], result: RunResult) -> List[Findi
         for _name, _before in (baseline.get('fixtures') or {}).items():
             if _name not in _seen:
                 _findings.extend(Finding(REMOVED, '夹具 ' + _name, before=_claim) for _claim in _before)
-        _present = {_c.nodeid for _c in result.cases} | set(result.deselected or ())
-        for _nodeid, _before in _base.items():
-            if _nodeid not in _present and _before.get('state') == S_PASSED:
-                _findings.append(Finding(DELETED, _nodeid, before='用例不见了',
-                                         note='基线里有 {} 条判定'.format(
-                                             len(_before.get('claims', [])))))
+    _present = {_c.nodeid for _c in result.cases} | set(result.deselected or ())
+    for _nodeid in sorted(covered(baseline, result) - _present):
+        if _base[_nodeid].get('state') == S_PASSED:
+            _by = left_out.by_whom(_nodeid, getattr(result, 'left_out', None) or ())
+            _findings.append(Finding(DELETED, _nodeid, before='用例不见了' if not _by else '没有运行：' + _by,
+                                     note='基线里有 {} 条判定'.format(len(_base[_nodeid].get('claims', [])))))
 
     _findings.sort(key=lambda _f: (not _f.weakening, _f.nodeid, _f.kind))
     return _findings

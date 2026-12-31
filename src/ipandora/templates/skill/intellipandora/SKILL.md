@@ -26,7 +26,7 @@ metadata:
 |---|---|
 | **每条用例都要有判定**：`assert_all(field(r, 'data.fee') <= 100, ...)`、`that(value, '标签') == ...`、普通 `assert`、`pytest.raises`、Playwright 的 `expect`，都算判定 | 没有任何判定却通过的用例，报告里标为 **UNVERIFIED**，不计入通过率 |
 | **写了的判定都要交给 `assert_all()` 或 `assert`**：只写 `that(x) == 2` 不会判定任何东西 | 不成立却没有断言的，用例直接失败，写明是哪一行；故意不断言的标 `@pytest.mark.unasserted(reason='...')` |
-| **不许为了让用例变绿而改弱判定**：删掉断言、放宽范围、改期望值、改成 skip、加 xfail | 每次运行都和 `conf/judgements.json` 比对，判定变弱会被列出来；CI 用 `--fail-on-weakened` 拦下 |
+| **不许为了让用例变绿而改弱判定**：删掉断言、放宽范围、改期望值、改成 skip、加 xfail，在 `pytest.ini`、`conftest.py` 里把它筛掉 | 每次运行都和 `conf/judgements.json` 比对，判定变弱会被列出来；CI 用 `--fail-on-weakened` 拦下 |
 | **期望值确实需要改时，写明原因，交给人决定**。不要自己运行 `--update-baseline` | 基线文件的改动出现在 PR 里；`.github/CODEOWNERS` 要求负责人审 `conf/judgements.json` |
 | **不许重新录制基准图来让图像判定通过** | 基准图的内容哈希写在判定里，换图会被当作"判定改变"拦下；CODEOWNERS 同样保护 `__goldens__/` |
 | **文字用文字断言判**：`expect(locator).to_have_text(...)` 或 `that(...)`，不要用截图判 | 截图几乎看不见文字变化：100.50 改成 100.60 只差 7 个像素，图像判定会判为通过 |

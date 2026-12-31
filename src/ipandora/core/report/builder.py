@@ -166,7 +166,8 @@ def build_from_run(result, title: str = None, include_triage: bool = True) -> Re
         # claims quote expected values, which can be anything a test compared
         judgement_changes=redact(list(getattr(result, 'judgement_changes', []) or [])),
         against_baseline=dict(getattr(result, 'against_baseline', {}) or {}),
-        unfinished=redact(dict(getattr(result, 'unfinished', {}) or {})))
+        unfinished=redact(dict(getattr(result, 'unfinished', {}) or {})),
+        left_out=redact(list(getattr(result, 'left_out', []) or [])))
 
 
 def build_from_dict(data: Dict[str, Any]) -> ReportData:
@@ -181,6 +182,7 @@ def build_from_dict(data: Dict[str, Any]) -> ReportData:
         triage=data.get('triage', {}),
         collect_error=data.get('collect_error', ''),
         unfinished=dict(data.get('unfinished', {}) or {}),
+        left_out=list(data.get('left_out', []) or []),
         baseline=data.get('baseline', ''),
         judgement_changes=list(data.get('judgement_changes', []) or []),
         against_baseline=dict(data.get('against_baseline', {}) or {}),

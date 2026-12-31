@@ -60,6 +60,8 @@ def comparable(result):
         'coverage': result.coverage,
         'deselected': result.deselected,
         'narrowed': result.narrowed,
+        'left_out': result.left_out,
+        'scope': result.scope,
         'collect_error': result.collect_error,
     }
 
