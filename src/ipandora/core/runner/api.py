@@ -258,6 +258,7 @@ def run(selector: Union[str, Sequence[str]] = '', env: str = '', extra_args: Seq
     if exclude_flaky:
         _args.append(_plugin.EXCLUDE_FLAKY_OPTION)
     _collector = ResultCollector()
+    _collector.given = ['-k' + _t for _t in _targets if _t and not looks_like_path(_t)] + list(extra_args or ())
     _plugins, _journal = [_collector], journal.take()
     if _journal is not None:
         # after the collector: it writes down what that has made of the reports
@@ -350,7 +351,9 @@ def run(selector: Union[str, Sequence[str]] = '', env: str = '', extra_args: Seq
         deselected=list(_collector.deselected),
         narrowed=_collector.narrowed,
         collect_error=_collect_error,
-        unfinished=_unfinished)
+        unfinished=_unfinished,
+        left_out=_collector.left_out,
+        scope=_collector.scope)
 
     _compare_with_baseline(_result, baseline)
     try:

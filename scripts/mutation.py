@@ -283,6 +283,8 @@ def score(counts_map: dict) -> float:
     return (100.0 * _killed / _total) if _total else 0.0
 
 
+LEFT_OUT_TESTS = ('test/testrunner/test_left_out.py --deselect=test/testrunner/test_left_out.py::test_the_command '
+                  '--deselect=test/testrunner/test_left_out.py::TestMore::test_in_parallel_it_is_the_same')
 ASSERTION_TESTS = 'test/testassertion test/testrunner/test_judgements.py test/testrunner/test_review_cr1.py'
 # test_made.py runs suites of its own, seconds a mutant: for the modules it guards
 FIELD_TESTS = ASSERTION_TESTS + ' --ignore=test/testassertion/test_made.py'
@@ -343,13 +345,17 @@ SUITES = {
     # test_merge.py's TestTheCommand: they start pytest or the CLI in other processes -- seconds to a minute a
     # mutant -- and those processes import the module unmutated.
     'runner': (
+        ('core/runner/left_out.py', LEFT_OUT_TESTS),
+        ('core/runner/selection.py', LEFT_OUT_TESTS),
         ('core/runner/inventory.py', ' '.join((
+            'test/testrunner/test_left_out.py::TestTheBaseline',
             'test/testrunner/test_unfinished.py::TestTheReport',
             'test/testrunner/test_judgements.py', 'test/testrunner/test_review_cr1.py',
             'test/testrunner/test_runner.py', 'test/testreport/test_verdict.py',
             'test/testrunner/test_inventory_mutants.py', 'test/testrunner/test_shared_fixtures.py '
             '--deselect=test/testrunner/test_shared_fixtures.py::TestAFailureExpected::test_the_terminal_lists_them'))),
         ('core/runner/result.py', ' '.join((
+            'test/testrunner/test_left_out.py::TestWhereItIsRead',
             'test/testrunner/test_unfinished.py::TestTheReport', 'test/testrunner/test_unfinished.py::TestAsALibrary',
             'test/testrunner/test_runner.py', 'test/testrunner/test_judgements.py',
             'test/testrunner/test_review_cr1.py', 'test/testreport/test_verdict.py', 'test/testreport/test_report.py',
@@ -362,6 +368,7 @@ SUITES = {
             'test/testreport/test_compare_mutants.py'))),
         ('core/report/merge.py', 'test/testreport/test_merge.py test/testreport/test_merge_mutants.py '
                                  'test/testrunner/test_unfinished.py::TestTheReport '
+                                 'test/testrunner/test_left_out.py::TestMerged '
                                  '--deselect=test/testreport/test_merge.py::TestTheCommand'),
         ('core/report/redact.py', ' '.join((
             'test/testreport/test_redact.py', 'test/testreport/test_redact_card.py', 'test/testreport/test_redact_cr1.py',

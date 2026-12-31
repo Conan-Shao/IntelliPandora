@@ -11,6 +11,8 @@ from typing import List
 
 SHOWN_PER_CATEGORY = 5
 """Failures of one category written out; the rest are counted, all are in the report."""
+NAMED_PER_ENTRY = 3
+"""Names shown of the cases one line of configuration, or one hook, left out."""
 WIDTH = 160
 NEVER_PASSED = '（从没通过过）'
 NO_BASELINE_HINT = ('  还没有判定基线，看不出哪些用例从没通过过。刚写的用例，期望值也可能写错了：'
@@ -52,6 +54,30 @@ def failure_lines(report, has_report: bool) -> List[str]:
         _lines.append(EXPECTATION_HINT)
     elif not report.baseline and any(_g['key'] == Category.DEFECT for _g in _groups):
         _lines.append(NO_BASELINE_HINT)
+    return _lines
+
+
+def left_out_lines(report, has_report: bool) -> List[str]:
+    """
+    How many there are, how many of them ran, and who left the others out. What the command line left out is a
+    number; the rest is named: one line in a configuration file, and a red suite is green (docs/design/decisions/37).
+    """
+    from ipandora.core.runner import left_out
+    if not report.left_out:
+        return []
+    _aside = [_e for _e in report.set_aside]
+    _asked = [_e for _e in report.left_out if _e.get('origin') == left_out.COMMAND]
+    _lines = ['  共有 {} 条用例，运行了 {} 条'.format(len(report.cases) + left_out.count(report.left_out), len(report.cases))
+              + ('；命令行筛掉 {}'.format(left_out.amount(_asked)) if _asked else '')]
+    if _aside:
+        _lines[0] += '；需要看：另有 {}没有运行，不是命令行上选的'.format(left_out.amount(_aside))
+    for _entry in _aside[:SHOWN_PER_CATEGORY]:
+        _lines.append('    {}  {}'.format(left_out.amount([_entry]), _clip(_entry['who'])))
+        _lines.extend('      {}'.format(_n) for _n in _entry['cases'][:NAMED_PER_ENTRY])
+        if _entry['count'] > NAMED_PER_ENTRY:
+            _lines.append('      … 共 {}{}'.format(_entry['count'], '，其余在报告里' if has_report else ''))
+    if len(_aside) > SHOWN_PER_CATEGORY:
+        _lines.append('    … 共 {} 处{}'.format(len(_aside), '，其余在报告里' if has_report else ''))
     return _lines
 
 

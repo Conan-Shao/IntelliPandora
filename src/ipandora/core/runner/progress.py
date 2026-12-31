@@ -45,7 +45,8 @@ class Progress:
         if _now and len(_now) != self._told:
             self._told = len(_now)
             self._journal.write('collected', cases=_now, deselected=self._collector.deselected,
-                                narrowed=self._collector.narrowed)
+                                narrowed=self._collector.narrowed,
+                                left_out=self._collector.left_out, scope=self._collector.scope)
 
     def pytest_runtest_logstart(self, nodeid):
         self._collected()
@@ -83,7 +84,8 @@ def rebuild(entries: List[Dict[str, Any]], why: str) -> RunResult:
         run_id=_run.get('run_id', ''), selector=_run.get('selector', ''), env=_run.get('env', ''),
         duration=max(0.0, time.time() - float(_run.get('started') or 0.0)), exit_code=1,
         cases=sorted(_cases.values(), key=lambda _c: _at.get(_c.nodeid, len(_at))),
-        deselected=list(_told.get('deselected') or []), narrowed=bool(_told.get('narrowed')))
+        deselected=list(_told.get('deselected') or []), narrowed=bool(_told.get('narrowed')),
+        left_out=list(_told.get('left_out') or []), scope=list(_told.get('scope') or []))
     if _collected or _cases:
         _result.unfinished = unfinished(why, left_out(_collected, _cases), [_n for _n in _running if _n not in _cases])
     else:

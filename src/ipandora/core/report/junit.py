@@ -261,10 +261,13 @@ def to_junit(report: ReportData, indent: bool = True) -> str:
         name=clean(report.title or 'IntelliPandora'),
         time='{:.3f}'.format(report.duration or 0.0),
         **_counts(report.cases, _collect_error or bool(report.unfinished))))
+    # JUnit has nowhere to put "this pass is weaker than the last one", or
+    # what did not run; a property keeps it in the artifact for anything that looks.
+    _props = ET.SubElement(_root, 'properties') if report.judgement_changes or report.left_out else None
+    for _name, _entries in (('ipandora.left_out', report.left_out), ('ipandora.left_out.not_asked_for', report.set_aside)):
+        if _entries:
+            ET.SubElement(_props, 'property', {'name': _name, 'value': str(sum(_e['count'] for _e in _entries))})
     if report.judgement_changes:
-        # JUnit has nowhere to put "this pass is weaker than the last one";
-        # a property keeps it in the artifact for anything that looks.
-        _props = ET.SubElement(_root, 'properties')
         ET.SubElement(_props, 'property', {
             'name': 'ipandora.judgements.weakened', 'value': str(len(report.weakened))})
         ET.SubElement(_props, 'property', {

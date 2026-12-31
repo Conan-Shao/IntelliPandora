@@ -244,7 +244,7 @@ class Command(CommandBase):
                 _checks['passed'], _checks['failed'],
                 ' · {} 未覆盖'.format(_checks['gap']) if _checks['gap'] else ''))
 
-        from ipandora.run.summary import failure_lines
+        from ipandora.run.summary import failure_lines, left_out_lines
         for _line in failure_lines(report, bool(paths.get('html'))):
             print(_line)
 
@@ -303,6 +303,9 @@ class Command(CommandBase):
                 print('    {}'.format(_change.get('line', '')))
             if len(_changes) > 12:
                 print('    … 共 {} 处，完整列表见报告'.format(len(_changes)))
+
+        for _line in left_out_lines(report, bool(paths.get('html'))):
+            print(_line)
 
         # Printed whether they passed or failed this time, and whether or not
         # they were excluded. A flaky marker that stops being mentioned is a
