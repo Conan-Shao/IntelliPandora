@@ -177,18 +177,25 @@ def covered(baseline: Dict[str, Any], result: RunResult) -> Set[str]:
     The baseline's cases this run would have run, were they still there: one of these that is missing is gone, or
     was left out by something nobody asked for on the command line (left_out.py).
 
-    None when whoever started the run chose cases with `-k` or `-m`, or it did not run to the end. Otherwise those
+    None when whoever started the run chose cases with `-k` or `-m`, or it was not collected or did not run to the
+    end. Otherwise those
     under the paths it was given: `ipandora run tests/pay` says nothing about tests/order, and everything about
     tests/pay. Paths compare only when both name their cases from the same root, which one case in common shows;
     without that, and in a result from before it had `scope`, it has to be the same selector.
     """
     _cases = set(baseline.get('cases') or {})
-    if getattr(result, 'narrowed', False) or getattr(result, 'unfinished', None):
+    if not _whole(result):
         return set()
     _scope = getattr(result, 'scope', None)
     if _scope and any(_c.nodeid in _cases for _c in result.cases):
         return {_n for _n in _cases if left_out.covers(_scope, _n)}
     return _cases if _same_selector(baseline, result) else set()
+
+
+def _whole(result: RunResult) -> bool:
+    """Nothing chosen, all of it collected, and run to the end. A file that cannot be imported removes no case."""
+    return not getattr(result, 'narrowed', False) and not getattr(result, 'unfinished', None) \
+        and not getattr(result, 'collect_error', '')
 
 
 def _same_selector(baseline: Dict[str, Any], result: RunResult) -> bool:
@@ -197,7 +204,7 @@ def _same_selector(baseline: Dict[str, Any], result: RunResult) -> bool:
 
 def full_scope_of(baseline: Dict[str, Any], result: RunResult) -> bool:
     """Whether this run covered everything the baseline did: a fixture in none of its cases is gone too."""
-    if getattr(result, 'narrowed', False) or getattr(result, 'unfinished', None):
+    if not _whole(result):
         return False
     _cases = set(baseline.get('cases') or {})
     return covered(baseline, result) == _cases if _cases else _same_selector(baseline, result)

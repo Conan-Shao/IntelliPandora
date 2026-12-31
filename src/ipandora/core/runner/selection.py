@@ -10,6 +10,7 @@ with nothing in the report to show for it. `Watcher` notes what was left out, in
 `resolve()`, in the main one, says where that was asked for: on the command line, in PYTEST_ADDOPTS, in pytest's
 configuration, or in code. Only the first is the ordinary way of running a part of a suite.
 """
+import ast
 import fnmatch
 import inspect
 import os
@@ -30,6 +31,8 @@ DEFAULT_FUNCTION, DEFAULT_CLASS = 'test', 'Test'
 DEFAULT_NORECURSE = ('*.egg', '.*', '_darcs', 'build', 'CVS', 'dist', 'node_modules', 'venv', '{arch}', '__pycache__')
 """What pytest takes for a test, and does not look into, when nothing is configured."""
 
+SAME_NAME = '后面有同名的用例，这条被盖掉了'
+
 _KEY = pytest.StashKey[Any]()
 _OPTIONS = {'-k': 'keyword', '-m': 'markexpr', '--deselect': 'deselect', '--ignore': 'ignore',
             '--ignore-glob': 'ignore_glob'}
@@ -41,6 +44,12 @@ _OURS = os.path.dirname(os.path.abspath(__file__)) + os.sep
 
 def _matches(name: str, patterns: Iterable[str]) -> bool:
     return any(fnmatch.fnmatch(name, _p) for _p in patterns)
+
+
+def _matches_path(path, patterns: Iterable[str]) -> bool:
+    """As pytest does it: a pattern with a `/` is of the end of the path, one without of the name."""
+    return any(fnmatch.fnmatch(str(path), '*{}{}'.format(os.sep, _p)) if '/' in _p else fnmatch.fnmatch(path.name, _p)
+               for _p in patterns)
 
 
 def _is_function(obj: Any) -> bool:
@@ -123,13 +132,20 @@ class Watcher:
     def pytest_collection_modifyitems(self, items):
         """What a hook dropped from the list and told nobody: pytest itself then says nothing at all."""
         _before = list(items)
-        _outcome = yield
-        if _outcome.excinfo is not None:
-            return
-        _after = {id(_i) for _i in items}
-        _gone = [_i.nodeid for _i in _before if id(_i) not in _after and id(_i) not in self._told]
+        yield
+        self._dropped('pytest_collection_modifyitems', _before, items)
+
+    @pytest.hookimpl(hookwrapper=True, tryfirst=True)
+    def pytest_collection_finish(self, session):
+        _before = list(session.items)
+        yield
+        self._dropped('pytest_collection_finish', _before, session.items)
+
+    def _dropped(self, hook: str, before: Sequence, after: Sequence) -> None:
+        _after = {id(_i) for _i in after}
+        _gone = [_i.nodeid for _i in before if id(_i) not in _after and id(_i) not in self._told]
         if _gone:
-            self._note('code', 'pytest_collection_modifyitems', self._who('pytest_collection_modifyitems'), CASE, _gone)
+            self._note('code', hook, self._who(hook), CASE, _gone)
 
     def _who(self, hook: str) -> str:
         """The implementations of a hook in the project, or else in installed plugins: one of these did it."""
@@ -167,6 +183,14 @@ class Watcher:
             self._note('code', 'pytest_pycollect_makeitem', self._who('pytest_pycollect_makeitem'), CASE, _nodes)
         else:
             self._note('ini', _key, '', CASE, _nodes)
+
+    def pytest_collectstart(self, collector):
+        """A second case of the same name takes the first one's place: Python keeps the last, and nobody says so."""
+        if isinstance(collector, pytest.Module):
+            for _line, _names in overwritten(_read(str(collector.path))):
+                if self._in_scope(collector.path, *_names):
+                    self._note('code', SAME_NAME, '{}:{}'.format(self._relative(collector.path), _line), CASE,
+                               ['{}（第 {} 行）'.format('::'.join([collector.nodeid] + _names), _line)])
 
     @pytest.hookimpl(hookwrapper=True)
     def pytest_collect_file(self, file_path):
@@ -210,7 +234,7 @@ class Watcher:
                 _full = os.path.normpath(os.path.join(str(self._config.invocation_params.dir), _given))
                 if str(path) == _full or (_option == '--ignore-glob' and fnmatch.fnmatch(str(path), _full)):
                     return 'option', '{} {}'.format(_option, _given), ''
-        if is_dir and _matches(path.name, self._config.getini('norecursedirs')):
+        if is_dir and _matches_path(path, self._config.getini('norecursedirs')):
             return 'ini', 'norecursedirs', ''
         for _parent in path.parents:
             _conftest = _parent / 'conftest.py'
@@ -228,6 +252,34 @@ class Watcher:
         from ipandora.core.runner import plugin
         if plugin.is_worker(self._config):
             self._config.workeroutput[plugin.LEFT_OUT_KEY] = self.raw
+
+
+def overwritten(source: str) -> List[tuple]:
+    """
+    (line, [class, ..., name]) of each test function another of its name follows, in the same class or module.
+
+    One in an `if` and one in its `else` are not: only one of them is ever made.
+    """
+    _heads = re.findall(r'^([ \t]*)(?:async[ \t]+)?def[ \t]+(test\w*)', source, re.M)
+    if len(set(_heads)) == len(_heads):
+        return []                       # nearly every file, and it need not be parsed again for this
+    try:
+        _tree = ast.parse(source)
+    except (SyntaxError, ValueError):
+        return []                       # pytest says that better
+    _out = []
+
+    def _look(body, inside):
+        _last = {}
+        for _node in body:
+            if isinstance(_node, (ast.FunctionDef, ast.AsyncFunctionDef)) and _node.name.startswith(DEFAULT_FUNCTION):
+                if _node.name in _last:
+                    _out.append((_last[_node.name], inside + [_node.name]))
+                _last[_node.name] = _node.lineno
+            elif isinstance(_node, ast.ClassDef):
+                _look(_node.body, inside + [_node.name])
+    _look(_tree.body, [])
+    return _out
 
 
 def watch(config) -> None:
@@ -261,13 +313,6 @@ def _parsed(config, args: Sequence[str]) -> Any:
         return None
 
 
-def _environment() -> List[str]:
-    try:
-        return shlex.split(os.environ.get('PYTEST_ADDOPTS') or '')
-    except ValueError:
-        return []
-
-
 def _where_in_ini(config, key: str) -> str:
     """`pytest.ini:3`: the line of the configuration file that sets `key`."""
     if config.inipath is None:
@@ -285,9 +330,9 @@ def _where_in_ini(config, key: str) -> str:
 class _Sources:
     """What was given on the command line, in the environment and in the configuration, each by itself."""
 
-    def __init__(self, config, given: Sequence[str]):
+    def __init__(self, config, given: Sequence[str], environment: Sequence[str]):
         self._config = config
-        self._args = {COMMAND: [str(_g) for _g in given], ENVIRONMENT: _environment()}
+        self._args = {COMMAND: [str(_g) for _g in given], ENVIRONMENT: list(environment)}
         self._read = {_k: _parsed(config, _v) for _k, _v in self._args.items()}
         self._read[CONFIG] = _parsed(config, config.getini('addopts') or [])
 
@@ -334,20 +379,29 @@ class _Sources:
         return CODE, what, place
 
 
-def resolve(config, noted_: Iterable[Sequence], given: Sequence[str] = ()) -> List[Dict[str, Any]]:
+def environment() -> List[str]:
+    """PYTEST_ADDOPTS, to be asked for before the run: a conftest.py may write to the environment as well."""
+    try:
+        return shlex.split(os.environ.get('PYTEST_ADDOPTS') or '')
+    except ValueError:
+        return []
+
+
+def resolve(config, noted_: Iterable[Sequence], given: Sequence[str] = (), given_env: Sequence[str] = ()) -> List[Dict[str, Any]]:
     """
     What was left out, for RunResult.left_out: one entry for each who did it.
 
     :param noted_: Watcher.raw, of this process or of the workers. Every worker collects the same: what several
                    of them tell is one thing.
     :param given:  the arguments of the command line, without those the framework adds itself.
+    :param given_env: those of the environment(), before the run.
     """
     _raw = {}
     for _how, _what, _place, _kind, _names in noted_:
         _raw.setdefault((_how, _what, _place, _kind), {}).update(dict.fromkeys(_names))
     if not _raw:
         return []
-    _sources, _out = _Sources(config, given), []
+    _sources, _out = _Sources(config, given, given_env), []
     for (_how, _what, _place, _kind), _names in _raw.items():
         _origin, _by, _where = (_sources.option(_what) if _how == 'option' else _sources.ini(_what) if _how == 'ini'
                                 else (SKIP, _what, '') if _how == 'skip' else _sources.code(_what, _place))
@@ -355,7 +409,7 @@ def resolve(config, noted_: Iterable[Sequence], given: Sequence[str] = ()) -> Li
     return _out
 
 
-def chosen(config, entries: Sequence[Dict[str, Any]], given: Sequence[str] = ()) -> bool:
+def chosen(config, entries: Sequence[Dict[str, Any]], given: Sequence[str] = (), given_env: Sequence[str] = ()) -> bool:
     """
     Whether whoever started the run chose a part of it: RunResult.narrowed.
 
@@ -364,7 +418,7 @@ def chosen(config, entries: Sequence[Dict[str, Any]], given: Sequence[str] = ())
     """
     if narrows(entries) or not unasked(entries):
         return narrows(entries)
-    _sources = [_parsed(config, _args) for _args in (given, _environment())]
+    _sources = [_parsed(config, _args) for _args in (given, given_env)]
     return any(getattr(_s, _dest, None) for _s in _sources for _dest in _OPTIONS.values())
 
 
@@ -389,4 +443,4 @@ def scope(config, given: Sequence[str] = ()) -> List[str]:
     return _out
 
 
-__all__ = ['Watcher', 'watch', 'noted', 'resolve', 'chosen', 'scope']
+__all__ = ['Watcher', 'watch', 'noted', 'environment', 'overwritten', 'resolve', 'chosen', 'scope']

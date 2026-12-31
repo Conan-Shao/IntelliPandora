@@ -94,6 +94,7 @@ class ResultCollector:
         self._known = set()
         self.given = ()
         """The arguments of the command line, without the framework's own: set by run()."""
+        self.given_env = selection.environment()
         self._noted = []  # type: List[list]
         self._resolved = (-1, [])
         self._config = None
@@ -244,7 +245,7 @@ class ResultCollector:
         _noted = selection.noted(self._config) + self._noted
         _size = sum(len(_n[-1]) for _n in _noted)
         if _size != self._resolved[0]:
-            self._resolved = (_size, selection.resolve(self._config, _noted, self.given))
+            self._resolved = (_size, selection.resolve(self._config, _noted, self.given, self.given_env))
         _out = list(self._resolved[1])
         if self.deselected:
             _out.append(left_out.entry(left_out.EXCLUDE_FLAKY, '', left_out.COMMAND, left_out.CASE, self.deselected))
@@ -252,7 +253,7 @@ class ResultCollector:
 
     @property
     def narrowed(self) -> bool:
-        return self._config is not None and selection.chosen(self._config, self.left_out, self.given)
+        return self._config is not None and selection.chosen(self._config, self.left_out, self.given, self.given_env)
 
     @property
     def scope(self) -> List[str]:

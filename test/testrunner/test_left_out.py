@@ -97,6 +97,11 @@ WAYS = {
     'conftest ignores it': ('', 'def pytest_ignore_collect(collection_path):\n'
                                 '    return True if collection_path.name == "test_b.py" else None\n',
                             ('code', 'tests/conftest.py', 'pytest_ignore_collect', 'file', ['tests/order/test_b.py'])),
+    'norecursedirs, a path': ('norecursedirs = tests/order', '',
+                              ('config', 'pytest.ini:2', 'norecursedirs = tests/order', 'file', ['tests/order/test_b.py'])),
+    'conftest drops them last': ('', 'def pytest_collection_finish(session):\n'
+                                     '    session.items[:] = [i for i in session.items if "pay" not in i.name]\n',
+                                 ('code', 'tests/conftest.py:1', 'pytest_collection_finish', 'case', [PAY])),
     'conftest sets -k': ('', 'def pytest_collection(session):\n    session.config.option.keyword = "smoke"\n',
                          ('code', 'conftest.py', '-k smoke', 'case', [ORDER, PAY])),
 }
@@ -247,6 +252,15 @@ def pytest_collection_modifyitems(config, items):
                                          'python_files = test_a.py test_*.py\naddopts = -k smoke\n', encoding='utf-8')
         assert _told(_run('tests'))[0][:3] == ('config', 'tox.ini:8', 'addopts = -k smoke')
 
+    def test_a_conftest_that_writes_the_environment(self, project, monkeypatch):
+        """It cannot pass for whoever started the run."""
+        monkeypatch.setenv('PYTEST_ADDOPTS', '')
+        (project / 'tests' / 'conftest.py').write_text(
+            'import os\n\nos.environ["PYTEST_ADDOPTS"] = "-k smoke"\n\n\ndef pytest_collection(session):\n'
+            '    session.config.option.keyword = "smoke"\n', encoding='utf-8')
+        _result = _run('tests')
+        assert _told(_result)[0][0] == 'code' and len(_result.weakened) == 2
+
     def test_an_option_in_the_environment(self, project, monkeypatch):
         (project / 'tests' / 'conftest.py').write_text(SHARD, encoding='utf-8')
         monkeypatch.setenv('PYTEST_ADDOPTS', '-q --shard-of=3')
@@ -310,6 +324,34 @@ def pytest_collection_modifyitems(config, items):
             (project / 'big' / _dir).mkdir(parents=True)
             (project / 'big' / _dir / 'test_x.py').write_text('', encoding='utf-8')
         assert len(selection.Watcher._tests_in(str(project / 'big'))) == 2
+
+
+class TestTheSameNameTwice:
+    """Python keeps the last one, and the first is not a case any more."""
+
+    TWICE = ('def test_pay():\n    assert 1 + 1 == 2\n\n\ndef test_other():\n    assert 1 + 1 == 2\n\n\n'
+             'def test_pay():\n    assert 2 + 2 == 4\n')
+
+    def test_it_is_said(self, project):
+        (project / 'tests' / 'test_a.py').write_text(self.TWICE, encoding='utf-8')
+        _result = _run('tests', baseline='')
+        assert _told(_result) == [('code', 'tests/test_a.py:1', selection.SAME_NAME, 'case', [PAY + '（第 1 行）'])]
+        assert len(_result.cases) == 3 and '另有 1 条用例没有运行' in build(_result).verdict['sentence']
+        assert _told(_run('tests/test_a.py::test_other', baseline='')) == []
+        assert len(_told(_run(PAY, baseline=''))) == 1
+        # a shard ran the one that is left, not this one
+        _shard = json.loads(to_json(build(_result)))
+        assert left_out.count(merge([_shard, dict(_shard, run_id='other')]).left_out) == 1
+
+    @pytest.mark.parametrize('source,expected', [
+        (TWICE, [(1, ['test_pay'])]),
+        ('class TestA:\n    async def test_x(self): pass\n    def helper(self): pass\n    def test_x(self): pass\n'
+         '    def test_x(self): pass\n', [(2, ['TestA', 'test_x']), (4, ['TestA', 'test_x'])]),
+        ('class TestA:\n    def test_x(self): pass\n\nclass TestB:\n    def test_x(self): pass\n', []),
+        ('if True:\n    def test_x(): pass\nelse:\n    def test_x(): pass\n', []),
+        ('def helper(): pass\ndef helper(): pass\n', []), ('def test_x(): pass\ndef test_x(:\n', []), ('', [])])
+    def test_what_counts(self, source, expected):
+        assert selection.overwritten(source) == expected
 
 
 class TestNoFalseAlarm:
@@ -389,6 +431,8 @@ class TestMore:
         _result = _run('tests')
         assert not _result.ok and _result.collect_error and left_out.count(_result.left_out) == 3
         assert _result.summary()['left_out'][0]['where'] == 'pytest.ini:2'
+        assert build(_result).verdict['sentence'].endswith(
+            '；另有 3 条用例没有运行，不是命令行上选的（pytest.ini:2  addopts = -k nothing_like_it）。')
 
     def test_in_pyproject(self, project):
         (project / 'pytest.ini').unlink()
@@ -420,6 +464,12 @@ class TestTheBaseline:
         # accepted, it is gone from the baseline, and the rest of it stays
         _new = inventory.updated(inventory.load('base.json'), _part)
         assert sorted(_new['cases']) == ['tests/order/test_c.py::test_c', PAY, SMOKE]
+
+    def test_a_file_that_cannot_be_imported(self, project):
+        """Nothing ran, and no case is gone: "3 用例删除" sent people looking for who removed them."""
+        (project / 'tests' / 'order' / 'test_b.py').write_text('import nothing_of_this_name\n', encoding='utf-8')
+        _result = _run('tests')
+        assert _result.collect_error and not _result.ok and _result.weakened == []
 
     def test_from_a_directory_below(self, project, monkeypatch):
         """The same empty selector, and another part of the suite."""
@@ -566,7 +616,8 @@ class TestWhereItIsRead:
         _entry = left_out.entry('addopts = -k ' + _secret, 'pytest.ini:2', left_out.CONFIG, left_out.CASE, ['t.py::b'])
         _report = self._report([_entry])
         assert _secret not in to_json(_report) + to_html(_report) + to_junit(_report)
-        assert _secret not in json.dumps(RunResult(run_id='r', left_out=[_entry]).summary())
+        _named = left_out.entry('x', 'c.py', left_out.CODE, left_out.CASE, ['t.py::test_a[{}]'.format(_secret)])
+        assert _secret not in json.dumps(RunResult(run_id='r', left_out=[_entry, _named]).summary())
 
     def test_read_back(self):
         _report = self._report()
@@ -598,6 +649,13 @@ class TestMerged:
                          self._shard('b', ['t.py::b'], self._entry(['t.py::c', 't.py::d']))])
         assert _merged.left_out == [self._entry(['t.py::c', 't.py::d'])]
         assert '另有 2 条用例没有运行' in _merged.verdict['sentence']
+
+    @pytest.mark.parametrize('ran', ['t.py::TestA::test_b[x[1]-a::b]', 't.py::TestA::test_b'])
+    def test_a_case_another_shard_ran_under_its_full_name(self, ran):
+        _merged = merge([self._shard('a', ['u.py::a'], self._entry(['t.py::TestA::test_b']),
+                                     self._entry(['t.py'], kind=left_out.FILE), self._entry(['v.py'], kind=left_out.FILE)),
+                         self._shard('b', [ran])])
+        assert _merged.left_out == [self._entry(['v.py'], kind=left_out.FILE)]
 
     def test_what_makes_a_shard_is_not_left_out(self):
         _merged = merge([self._shard('a', ['t.py::a'], self._entry(['t.py::b'], origin=left_out.COMMAND)),
