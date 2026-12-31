@@ -51,6 +51,7 @@ ipandora run tests --fail-on-weakened --junit-xml report.xml
 | 环境变量 `PYTEST_ADDOPTS` | 写进结论，列在"需要看的用例" | 不算 |
 | 配置：`addopts`、`python_files`、`python_classes`、`python_functions`、`norecursedirs` | 同上，写明哪一行 | 算 |
 | 代码：`conftest.py` 的钩子、`collect_ignore` | 同上，写明哪个文件哪一行 | 算 |
+| 同一个文件（或类）里有两个同名的用例函数：Python 只留后一个，前一个不会运行 | 同上，写明被盖掉的那条在第几行 | 看判定变没变：两条同名，基线里只有一份 |
 | 测试文件自己在开头跳过（`pytest.importorskip`、`skip(allow_module_level=True)`） | 同上，写明原因 | 算 |
 
 - 单凭这一点不改退出码：平台不支持的测试文件跳过是常有的事。要让 CI 拦下，用判定基线加 `--fail-on-weakened`，见[判定清单与基线](judgements.md#判定清单与基线这次通过可不可信)。

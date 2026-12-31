@@ -439,7 +439,7 @@ class ReportData:
                 _parts.append('{} 条用例全部通过{}'.format(
                     _passed, '，判定没有比基线弱' if self.baseline else ''))
         _aside = self.set_aside
-        if _aside and not self.collect_error:
+        if _aside:
             # said beside the conclusion, whatever that is: it was reached without these. Not one of the reasons
             # for the status above -- a file skipped on this platform would leave no run without a person
             _parts.append('另有 {}没有运行，不是命令行上选的（{}）'.format(

@@ -303,7 +303,7 @@ class RunResult:
             if len(_asked) < len(self.left_out):
                 _out['left_out'] = [
                     {'by': redact_text(_e['by'])[:SUMMARY_MESSAGE_CHARS], 'where': _e['where'], 'count': _e['count'],
-                     'what': 'cases' if _e['kind'] == CASE else 'test files', 'first': _e['cases'][:3]}
+                     'what': 'cases' if _e['kind'] == CASE else 'test files', 'first': [redact_text(_c) for _c in _e['cases'][:3]]}
                     for _e in unasked(self.left_out)][:SUMMARY_LIST_MAX]
                 _out['left_out_hint'] = ('these are there and did not run, and nobody asked for that on the command '
                                          'line: say so when you report this run, and do not call the suite green')
