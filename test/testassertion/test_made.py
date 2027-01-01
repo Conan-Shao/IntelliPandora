@@ -577,3 +577,26 @@ class TestWhatIsKept:
         assert not made.ours(_frame('ipandora.run.commands.eval')) and made.ours(_frame('ipandora.runner'))
         assert not made.ours(_frame('ipandora_plugin')) and not made.ours(_frame('test_x'))
         assert not made.ours(type('F', (), {'f_globals': {}}))
+
+
+class TestSwallowed:
+    """What a case asserted in vain: core/runner/plugin.py asks, test_what_the_author_can_do.py has whole runs."""
+
+    def _entry(self, ok, claim='x == 1', **kw):
+        return dict({'name': 'x', 'ok': ok, 'kind': 'assert', 'claim': claim}, **kw)
+
+    def test_each_that_did_not_hold_once(self):
+        assert made.swallowed([self._entry(False), self._entry(True, 'y == 1'), self._entry(False),
+                               self._entry(False, 'z == 1')]) == ['x == 1', 'z == 1']
+        assert made.swallowed([self._entry(False, '')]) == ['x'] and made.swallowed([]) == []
+
+    def test_not_one_that_held_in_the_end_or_was_meant(self):
+        assert made.swallowed([self._entry(False), self._entry(True)]) == []
+        assert made.swallowed([self._entry(False, ''), self._entry(True, '')]) == []
+        _entries = [self._entry(False), self._entry(True, 'y'), self._entry(False, 'z', kind='gap')]
+        made.meant(_entries)
+        assert [_e.get('expected') for _e in _entries] == [True, None, None] and made.swallowed(_entries) == []
+
+    def test_not_a_gap_and_not_a_shared_fixtures(self):
+        assert made.swallowed([self._entry(False, kind='gap'), self._entry(False, fixture='tests::env')]) == []
+        assert made.swallowed([self._entry(False), self._entry(True, fixture='tests::env')]) == ['x == 1']

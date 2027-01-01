@@ -148,6 +148,9 @@ def build_from_run(result, title: str = None, include_triage: bool = True) -> Re
             faults=redact(list(getattr(_case, 'faults', []) or [])),
             perf=redact(list(getattr(_case, 'perf', []) or [])),
             unasserted=redact(list(getattr(_case, 'unasserted', []) or [])),
+            overruled=redact(dict(getattr(_case, 'overruled', {}) or {})),
+            retried=int(getattr(_case, 'retried', 0) or 0),
+            swallowed=redact(list(getattr(_case, 'swallowed', []) or [])),
             trace_id=_trace(_case),
             trace_url=_trace_link(_case)))
 

@@ -42,6 +42,8 @@ import re
 import sys
 import threading
 import time
+import traceback
+import unittest
 
 import pytest
 
@@ -91,6 +93,11 @@ _STARTED = pytest.StashKey[float]()
 _STOPPED = pytest.StashKey[object]()
 _RETURNED = pytest.StashKey[bool]()
 """The case's body returned: what it left unasserted, it left for good."""
+_RAISED = pytest.StashKey[dict]()
+"""What this go at the case raised, by phase: see _note_raised."""
+_EARLIER = pytest.StashKey[int]()
+"""How many goes at the case failed before this one."""
+RAISED_CHARS = 2000
 _PATCHED = {}
 _SESSIONS = {'depth': 0}
 """How many pytest sessions in this process have this plugin configured.
@@ -147,12 +154,16 @@ class _Recording:
     def __init__(self, inner, claim: str):
         self._inner = inner
         self._claim = claim
+        self._before = 0
 
     def __enter__(self):
+        self._before = len(recorder.current_checks())
         return self._inner.__enter__()
 
     def __exit__(self, *exc):
         _handled = self._inner.__exit__(*exc)
+        if _handled:
+            made.meant(recorder.current_checks()[self._before:])
         if _handled or exc[0] is None:
             _record_judgement(self._claim)
         return _handled
@@ -175,7 +186,9 @@ def _recording(original, verb: str):
             _claim += ' match {!r}'.format(kwargs['match'])
         if args and callable(args[0]):
             # function form: pytest.raises(E, func, *args) -- returns only on success
+            _before = len(recorder.current_checks())
             _info = original(expected, *args, **kwargs)
+            made.meant(recorder.current_checks()[_before:])
             _record_judgement(_claim)
             return _info
         return _Recording(original(expected, *args, **kwargs), _claim)
@@ -244,9 +257,12 @@ def pytest_configure(config):
         '(a test account, a fixed order number). Cases naming the same '
         'resource never run at the same time, across workers and across '
         'concurrent runs on one machine.')
-    if config.pluginmanager.get_plugin('ipandora-known-credentials') is None:
-        config.pluginmanager.register(_KnownCredentials(), 'ipandora-known-credentials')
+    # without names: `-p no:NAME` in addopts turned one off
+    if not any(isinstance(_p, _KnownCredentials) for _p in config.pluginmanager.get_plugins()):
+        config.pluginmanager.register(_KnownCredentials())
     selection.watch(config)
+    if not any(isinstance(_p, _Raised) for _p in config.pluginmanager.get_plugins()):
+        config.pluginmanager.register(_Raised())
     if is_worker(config):
         _apply_worker_env()
     # Playwright, when installed: expect() as judgements, locators remembered
@@ -485,6 +501,65 @@ def pytest_assertion_pass(item, lineno, orig, expl):
     _record_judgement('assert {}'.format(orig), ok=True, expr=_expr)
 
 
+NOT_FAILURES = (pytest.skip.Exception, pytest.xfail.Exception, pytest.exit.Exception, unittest.SkipTest, KeyboardInterrupt)
+"""What a case may raise without having failed."""
+
+
+def _note_raised(item, when: str, excinfo) -> None:
+    """
+    That the case failed, kept apart from the report pytest makes of it: a hook may rewrite that, or swallow the
+    exception before there is one, and a red case is green (docs/design/decisions/37 §A3).
+    """
+    if excinfo is not None and not issubclass(excinfo[0], NOT_FAILURES):
+        _text = '\n'.join(traceback.format_exception_only(excinfo[0], excinfo[1])).strip()
+        # as pytest says it: a plain assert without the name of what it raises
+        item.stash.setdefault(_RAISED, {})[when] = re.sub(r'^AssertionError: (?=assert )', '', _text)[:RAISED_CHARS]
+
+
+def _begin_again(item, when: str = '') -> None:
+    """What an earlier go at the case raised does not count against this one: counted, as a retry."""
+    _raised = item.stash.get(_RAISED, {})
+    if _raised if not when else when in _raised:
+        item.stash[_EARLIER] = item.stash.get(_EARLIER, 0) + 1
+        item.stash[_RAISED] = {}
+
+
+class _Raised:
+    """Wrappers, which run whatever other implementations there are, and as close to the case as there is a hook."""
+
+    @pytest.hookimpl(hookwrapper=True, trylast=True)
+    def pytest_pyfunc_call(self, pyfuncitem):
+        _outcome = yield
+        _note_raised(pyfuncitem, 'call', _outcome.excinfo)
+
+    @pytest.hookimpl(hookwrapper=True, tryfirst=True)
+    def pytest_runtest_makereport(self, item, call):
+        # before the others: one of them may take it away, or run the case again
+        _before = call.excinfo
+        if _before is not None:
+            _note_raised(item, call.when, (_before.type, _before.value))
+        yield
+        if _before is None and call.excinfo is not None:
+            # a unittest case raises nothing: pytest's own hook puts its failure there
+            _note_raised(item, call.when, (call.excinfo.type, call.excinfo.value))
+        if call.when == 'teardown':
+            # the report has this same dict: it is sent on after this
+            _payload = next((_v for _k, _v in reversed(item.user_properties) if _k == KEY), None)
+            _raised = item.stash.get(_RAISED, {})
+            if _payload is not None and item.stash.get(_EARLIER, 0):
+                _payload['retried'] = item.stash[_EARLIER]
+            if _payload is not None and _raised:
+                from ipandora.core.report.redact import mask_known
+                _payload['raised'] = mask_known(dict(_raised))
+                _payload['raised_expected'] = item.get_closest_marker('xfail') is not None
+                _payload['hooks'] = selection.whose(item.config, *REWRITING)
+
+
+REWRITING = ('pytest_runtest_makereport', 'pytest_runtest_logreport', 'pytest_runtest_call', 'pytest_pyfunc_call',
+             'pytest_runtest_protocol')
+"""The hooks a failure can be turned into something else by."""
+
+
 def pytest_runtest_makereport(item, call):
     """
     A plain `assert` that failed. The pass hook only sees successes, so
@@ -627,6 +702,9 @@ def pytest_runtest_setup(item):
     exactly when someone wants to see what it asked for. And a fixture that
     logs in with the shared account is already using it.
     """
+    _begin_again(item)
+    # a go before this one sent its evidence with its own reports: these are of this one
+    item.user_properties[:] = [_p for _p in item.user_properties if _p[0] != KEY]
     _params = getattr(getattr(item, 'callspec', None), 'params', {}) or {}
     item.stash[_STARTED] = time.time()
     recorder.begin(item.nodeid, path=getattr(item, 'path', ''),
@@ -694,13 +772,15 @@ def pytest_runtest_call(item):
         _evidence = None                # an outer case's, which a run inside it must not judge
     if _evidence is not None:
         made.started(_evidence)
+    _begin_again(item, 'call')
     _outcome = yield
     if _outcome.excinfo is not None:
         return
     item.stash[_RETURNED] = True
     if _evidence is None or _may_drop(item):
         return
-    _fail_for_dropped(_outcome, made.dropped(_evidence))
+    if _fail_for_dropped(_outcome, made.dropped(_evidence)) is not None:
+        _note_raised(item, 'call', _outcome.excinfo)
 
 
 class _Dropped(pytest.fail.Exception):
@@ -851,6 +931,9 @@ def _pack(item):
             _left = [_m.to_dict() for _m in made.unused(_evidence)]
             if _left:
                 _payload['unasserted'] = _left
+            _swallowed = made.swallowed(_evidence.checks)
+            if _swallowed:
+                _payload['swallowed'] = _swallowed
         if _evidence.trace_shown and _evidence.trace_id:
             _payload['trace_id'] = _evidence.trace_id
     if _INDEX in item.stash:

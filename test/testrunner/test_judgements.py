@@ -309,7 +309,7 @@ class TestCompare:
 
     def test_gating_kinds(self):
         gating = {_k for _k in (REMOVED, LOOSENED, CHANGED, NOW_SKIPPED, NOW_EXCLUDED,
-                                UNVERIFIED, DELETED)}
+                                UNVERIFIED, DELETED, inventory.SWALLOWED)}
         assert gating == set(inventory.WEAKENING)
         assert not Finding(TIGHTENED, 'x').weakening and not Finding(ADDED, 'x').weakening
 

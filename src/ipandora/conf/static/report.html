@@ -251,6 +251,9 @@
                 {%- if c.status == 'GAP' %}<div>未覆盖：{% if c.missed_faults %}注入的故障没有打中{% else %}通过了，只有缺口，什么都没判{% endif %}</div>{% endif %}
                 {%- if c.flaky %}<div>标记为不稳定：{{ c.flaky }}</div>{% endif %}
                 {%- if weak_by_case.get(c.nodeid) %}<div>比基线弱 {{ weak_by_case[c.nodeid] }} 处</div>{% endif %}
+                {%- if c.overruled %}<div>失败了，被钩子改成{{ '跳过' if c.overruled.into == 'skipped' else '通过' }}：{{ c.overruled.by or '不知道是哪个' }}</div><div class="sub">{{ c.overruled.raised.splitlines()[0] if c.overruled.raised }}</div>{% endif %}
+                {%- for s in c.unheard %}<div>不成立，失败被吞掉了：{{ s }}</div>{% endfor %}
+                {%- if c.retried %}<div>失败 {{ c.retried }} 次以后才通过</div>{% endif %}
                 {%- if c.unasserted_failed %}<div>{{ c.unasserted_failed }} 处判定不成立，但没有断言</div>{% endif %}
                 {%- if c.gaps %}<div>声明了 {{ c.gaps|length }} 处缺口</div>{% endif %}
               {%- elif bad_checks %}

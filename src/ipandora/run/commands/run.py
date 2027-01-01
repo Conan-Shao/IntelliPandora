@@ -244,7 +244,7 @@ class Command(CommandBase):
                 _checks['passed'], _checks['failed'],
                 ' · {} 未覆盖'.format(_checks['gap']) if _checks['gap'] else ''))
 
-        from ipandora.run.summary import failure_lines, left_out_lines
+        from ipandora.run.summary import doubtful_lines, failure_lines, left_out_lines
         for _line in failure_lines(report, bool(paths.get('html'))):
             print(_line)
 
@@ -283,6 +283,9 @@ class Command(CommandBase):
             for _case in _missed[:5]:
                 _f = next(_x for _x in _case.faults if _x.get('missed'))
                 print('    {}  {}：{}'.format(_case.name, _f.get('description'), _f.get('hit_why')))
+
+        for _line in doubtful_lines(report):
+            print(_line)
 
         _left = sorted(((_c, _m) for _c in report.cases for _m in _c.unasserted), key=lambda _p: bool(_p[1].get('ok')))
         if _left:

@@ -56,7 +56,8 @@ class Progress:
         _case = self._collector.cases.get(nodeid)
         if _case is not None:
             # not asdict(): it copies every body of every exchange first
-            self._journal.write('case', flush=False, case=dict(vars(_case), outcome=self._collector.outcome_of(_case)))
+            self._collector.settle(_case)
+            self._journal.write('case', flush=False, case=dict(vars(_case)))
 
     @pytest.hookimpl(tryfirst=True)
     def pytest_sessionfinish(self):

@@ -53,9 +53,10 @@ S_PASSED, S_SKIPPED, S_EXCLUDED, S_UNVERIFIED = 'passed', 'skipped', 'excluded',
 REMOVED, LOOSENED, TIGHTENED, CHANGED, ADDED = 'removed', 'loosened', 'tightened', 'changed', 'added'
 NOW_SKIPPED, NOW_EXCLUDED, UNVERIFIED, DELETED, NEW_CASE = (
     'now_skipped', 'now_excluded', 'unverified', 'deleted', 'new_case')
+SWALLOWED = 'swallowed'
 
 WEAKENING = frozenset({REMOVED, LOOSENED, CHANGED, NOW_SKIPPED, NOW_EXCLUDED,
-                       UNVERIFIED, DELETED})
+                       UNVERIFIED, DELETED, SWALLOWED})
 """
 Kinds that fail --fail-on-weakened. CHANGED is in: `== 100` becoming `== 200`
 may be a spec change or may be the expected value bent to match a wrong
@@ -65,10 +66,10 @@ output, and only a person can tell. TIGHTENED, ADDED and NEW_CASE are not.
 # what a reader sees in front of each kind
 MARK = {REMOVED: '-', LOOSENED: '~', TIGHTENED: '+', CHANGED: '~', ADDED: '+',
         NOW_SKIPPED: '→', NOW_EXCLUDED: '→', UNVERIFIED: '○', DELETED: '-',
-        NEW_CASE: '+'}
+        NEW_CASE: '+', SWALLOWED: '○'}
 LABEL = {REMOVED: '删除', LOOSENED: '放宽', TIGHTENED: '收紧', CHANGED: '改变',
          ADDED: '新增', NOW_SKIPPED: '改为跳过', NOW_EXCLUDED: '被排除',
-         UNVERIFIED: '零判定', DELETED: '用例删除', NEW_CASE: '新用例'}
+         UNVERIFIED: '零判定', DELETED: '用例删除', NEW_CASE: '新用例', SWALLOWED: '失败被吞'}
 
 
 def default_path() -> str:
@@ -98,6 +99,10 @@ def _claims(case) -> List[str]:
     return _claims_of(case.own_checks)
 
 
+def _swallowed_by(case) -> List[str]:
+    return sorted({_clear(_s.get('claim')) for _s in getattr(case, 'swallowed', None) or ()} - {''})
+
+
 def _fixtures(result: RunResult) -> Dict[str, List[str]]:
     """
     What each shared fixture judged, whichever cases it ran in: in a parallel run every worker sets
@@ -123,7 +128,11 @@ def case_entry(case) -> Optional[Dict[str, Any]]:
     if case.outcome == PASSED:
         if case.unverified:
             return {'state': S_UNVERIFIED, 'claims': []}
-        return {'state': S_PASSED, 'claims': _claims(case)}
+        _entry = {'state': S_PASSED, 'claims': _claims(case)}
+        _swallowed = _swallowed_by(case)
+        if _swallowed:                  # almost no case has any: the file does not change
+            _entry['swallowed'] = _swallowed
+        return _entry
     if case.outcome == SKIPPED:
         return {'state': S_SKIPPED, 'claims': [], 'reason': _clear(case.message)}
     return None
@@ -429,6 +438,8 @@ def compare(baseline: Optional[Dict[str, Any]], result: RunResult) -> List[Findi
             # a baseline from before fixtures had entries of their own holds them under a case: not removed
             _old = [_c for _c in _before.get('claims', []) if _c in _entry['claims'] or _c not in _moved]
             _findings.extend(_diff_claims(_nodeid, _old, _entry['claims']))
+            _findings.extend(Finding(SWALLOWED, _nodeid, before=_c, note='不成立，但失败被吞掉了')
+                             for _c in _entry.get('swallowed') or () if _c in _old and _c not in _accepted(_before))
 
     for _name, _before in (baseline.get('fixtures') or {}).items():
         if _name in _shared:
@@ -449,6 +460,19 @@ def compare(baseline: Optional[Dict[str, Any]], result: RunResult) -> List[Findi
 
     _findings.sort(key=lambda _f: (not _f.weakening, _f.nodeid, _f.kind))
     return _findings
+
+
+def _accepted(entry: Dict[str, Any]) -> List[str]:
+    """The judgements of a case the baseline itself has as not holding: an `expect()` in a `try`, say."""
+    return list(entry.get('swallowed') or ()) if isinstance(entry, dict) else []
+
+
+def mark_accepted(baseline: Optional[Dict[str, Any]], result: RunResult) -> None:
+    """Say so in the cases: what someone accepted needs no second look at every run."""
+    for _case in result.cases:
+        _known = _accepted((baseline or {}).get('cases', {}).get(_case.nodeid) or {})
+        for _s in _case.swallowed:
+            _s['accepted'] = _clear(_s.get('claim')) in _known
 
 
 def against(baseline: Optional[Dict[str, Any]], result: RunResult) -> Dict[str, List[str]]:

@@ -68,6 +68,12 @@ What the first line of a report says. `pass` and `review` both exit 0;
 it -- a weaker judgement, a case that judged nothing, nothing conclusive.
 """
 
+
+def _by_hooks(cases) -> str:
+    """Where the hooks are that may have done it, each once."""
+    return '、'.join(dict.fromkeys(_c.overruled.get('by') or '不知道是哪个' for _c in cases))
+
+
 _AXIS_META = ('id', 'title', 'note')
 
 
@@ -184,6 +190,12 @@ class ReportCase:
     """Judgements the case made and never asserted (core/assertion/made.py): name, ok, expr, src, claim, at."""
     xfail: str = ''
     """Why it is expected to fail: it did (status SKIPPED), or passed after all."""
+    overruled: Dict[str, str] = field(default_factory=dict)
+    """It failed and a hook made something else of it (core/runner/result.py): into, by, raised."""
+    retried: int = 0
+    """How many goes at it failed before the one that counts."""
+    swallowed: List[Dict[str, Any]] = field(default_factory=list)
+    """Judgements asserted that did not hold, and it passed: claim, accepted (the baseline has it so)."""
 
     @property
     def traces(self) -> List[Dict[str, str]]:
@@ -224,6 +236,15 @@ class ReportCase:
     def unasserted_failed(self) -> int:
         """Judgements that do not hold and that the case never asserted: it passed all the same."""
         return sum(1 for _c in self.unasserted if not _c.get('ok')) if self.status not in (Status.FAIL, Status.ERROR) else 0
+
+    @property
+    def unheard(self) -> List[str]:
+        """The judgements that did not hold, were asserted and failed nothing, but for those the baseline has so."""
+        return [_s.get('claim', '') for _s in self.swallowed if not _s.get('accepted')] if self.status == Status.PASS else []
+
+    @property
+    def retried_to_pass(self) -> bool:
+        return bool(self.retried) and self.status not in (Status.FAIL, Status.ERROR, Status.SKIPPED)
 
     @property
     def slowest_exchange(self) -> Dict[str, Any]:
@@ -401,6 +422,9 @@ class ReportData:
                     _text += '，其中 {} 条指向被测系统'.format(_blames)
                 else:
                     _text += '，没有一条指向被测系统'
+                _turned = [_c for _c in _bad if _c.overruled]
+                if _turned:
+                    _text += '，其中 {} 条被钩子改成了通过（{}），按失败算'.format(len(_turned), _by_hooks(_turned))
                 _parts.append(_text)
                 _reasons.append({'kind': 'failed', 'count': len(_bad),
                                  'blames_system_under_test': _blames})
@@ -418,6 +442,14 @@ class ReportData:
             if _gap_only:
                 _parts.append('{} 条用例只有未覆盖的判定，什么都没判'.format(_gap_only))
                 _reasons.append({'kind': 'gap', 'count': _gap_only, 'gated': self.gate_unverified})
+            _turned = [_c for _c in self.cases if _c.overruled and _c.status == Status.SKIPPED]
+            if _turned:
+                _parts.append('{} 条用例失败了，被钩子改成跳过（{}）'.format(len(_turned), _by_hooks(_turned)))
+                _reasons.append({'kind': 'overruled', 'count': len(_turned)})
+            _unheard = sum(1 for _c in self.cases if _c.unheard)
+            if _unheard:
+                _parts.append('{} 条用例里有断言不成立，失败被吞掉了，用例照样通过'.format(_unheard))
+                _reasons.append({'kind': 'swallowed', 'count': _unheard})
             _dropped = sum(_c.unasserted_failed for _c in self.cases)
             if _dropped:
                 _parts.append('{} 处判定不成立，但用例没有断言'.format(_dropped))
@@ -438,6 +470,13 @@ class ReportData:
                 _status = 'pass'
                 _parts.append('{} 条用例全部通过{}'.format(
                     _passed, '，判定没有比基线弱' if self.baseline else ''))
+        _retried = sum(1 for _c in self.cases if _c.retried_to_pass)
+        if _retried:
+            _parts.append('{} 条用例重跑后才通过'.format(_retried))
+            _reasons.append({'kind': 'retried', 'count': _retried})
+        if self.gate_weakened and not self.baseline and not self.collect_error:
+            _parts.append('开了 --fail-on-weakened，但没有判定基线，没有东西可比')
+            _reasons.append({'kind': 'no_baseline', 'count': 0})
         _aside = self.set_aside
         if _aside:
             # said beside the conclusion, whatever that is: it was reached without these. Not one of the reasons
@@ -520,7 +559,9 @@ class ReportData:
         _weak = self.weakened_by_case
         _untrusted = [_c for _c in self.cases
                       if _c.status in (Status.UNVERIFIED, Status.GAP)
-                      or (_c.status == Status.PASS and (_c.flaky or _c.nodeid in _weak or _c.unasserted_failed))]
+                      or (_c.status == Status.PASS and (_c.flaky or _c.nodeid in _weak or _c.unasserted_failed
+                                                   or _c.unheard or _c.retried))
+                      or (_c.status == Status.SKIPPED and _c.overruled)]
         if _untrusted:
             _groups.append({'key': 'untrusted', 'label': '通过但不可信',
                             'next_step': '这些“通过”不该算进放行依据',

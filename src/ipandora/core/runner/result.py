@@ -67,6 +67,15 @@ class CaseResult:
     """Judgements the case made and never asserted, with where (core/assertion/made.py)."""
     xfail: str = ''
     """Why it is expected to fail (@pytest.mark.xfail), when it did -- outcome skipped -- or passed after all."""
+    overruled: Dict[str, str] = field(default_factory=dict)
+    """
+    It failed and a pytest hook made something else of it: `into` ('passed': it counts as failed all the same, or
+    'skipped'), `by` (where the hooks that can are), what it `raised`. Empty: nothing did.
+    """
+    retried: int = 0
+    """How many goes at it failed before the one that counts."""
+    swallowed: List[Dict[str, Any]] = field(default_factory=list)
+    """Judgements that did not hold, asserted, whose failure went no further -- and it passed: `claim`, and whether the baseline has it so."""
 
     @property
     def unverified(self) -> bool:
@@ -193,6 +202,16 @@ class RunResult:
         return [_c for _c in self.cases if _c.missed_faults]
 
     @property
+    def overruled(self) -> List[CaseResult]:
+        """Failed, and a hook of pytest's made something else of it: see CaseResult.overruled."""
+        return [_c for _c in self.cases if _c.overruled]
+
+    @property
+    def retried(self) -> List[CaseResult]:
+        """Passed, and not at the first go."""
+        return [_c for _c in self.cases if _c.retried and _c.outcome == PASSED]
+
+    @property
     def gap_only(self) -> List[CaseResult]:
         """Passed with nothing but gaps. Still counted in `passed` too."""
         return [_c for _c in self.cases if _c.gap_only]
@@ -216,6 +235,10 @@ class RunResult:
             _parts.append('{} unverified'.format(len(self.unverified)))
         if self.gap_only:
             _parts.append('{} with only gaps'.format(len(self.gap_only)))
+        if self.overruled:
+            _parts.append('{} failed and turned into something else by a hook'.format(len(self.overruled)))
+        if self.retried:
+            _parts.append('{} only after a retry'.format(len(self.retried)))
         if self.missed_fault:
             _parts.append('{} whose fault was never hit'.format(len(self.missed_fault)))
         if self.unfinished:
@@ -233,6 +256,9 @@ class RunResult:
         The agent-facing view: enough to decide what to do next, not the whole
         run log. Full detail stays behind `explain_failure(run_id)`.
         """
+        # what an agent reads goes on to a model provider: masked like the report,
+        # and masked before it is cut (a cut token no longer matches its shape)
+        from ipandora.core.report.redact import redact_text
         _out = {
             'run_id': self.run_id,
             'selector': self.selector,
@@ -257,6 +283,20 @@ class RunResult:
             _out['missed_fault'] = [_c.nodeid for _c in self.missed_fault][:SUMMARY_LIST_MAX]
             _out['missed_fault_hint'] = ('no traffic met the fault these injected: the system under test does not go '
                                          'through it. Not passes -- see `faults` in each case')
+        if self.overruled:
+            _out['overruled'] = [{'nodeid': redact_text(_c.nodeid), 'into': _c.overruled['into'],
+                                  'by': _c.overruled['by']} for _c in self.overruled][:SUMMARY_LIST_MAX]
+            _out['overruled_hint'] = ('these failed, and a pytest hook in the project reported them as something else. '
+                                      'Turned into a pass they count as failed: fix what failed, or the hook')
+        if self.retried:
+            _out['retried'] = [redact_text(_c.nodeid) for _c in self.retried][:SUMMARY_LIST_MAX]
+            _out['retried_hint'] = 'these failed first and passed when run again: say so, a retry hides what is unstable'
+        _swallowed = [(_c, _s) for _c in self.cases for _s in _c.swallowed if not _s['accepted']]
+        if _swallowed:
+            _out['swallowed'] = [redact_text('{}: {}'.format(_c.nodeid, _s['claim']))[:SUMMARY_MESSAGE_CHARS]
+                                 for _c, _s in _swallowed][:SUMMARY_LIST_MAX]
+            _out['swallowed_hint'] = ('asserted, did not hold, and the case passed: an `except` or a hook took the failure. '
+                                      'Nothing was judged there')
         if self.judgement_changes:
             _out['judgements_weakened'] = bool(self.weakened)
             _out['judgement_changes'] = [
@@ -279,9 +319,6 @@ class RunResult:
                 'the committed baseline never saw these pass -- most likely cases just written. '
                 'Triage cannot see a wrong expectation: check it against the requirement, not '
                 'against what the system returned')
-        # what an agent reads goes on to a model provider: masked like the report,
-        # and masked before it is cut (a cut token no longer matches its shape)
-        from ipandora.core.report.redact import redact_text
         if self.failures and not self.baseline:
             _out['no_baseline_hint'] = (
                 'no judgement baseline to tell which of these ever passed. Triage cannot see a wrong expectation: '

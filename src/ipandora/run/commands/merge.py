@@ -51,8 +51,10 @@ class Command(CommandBase):
         for _conflict in _report.merge_conflicts[:12]:
             print('  不一致  {}  {}'.format(_conflict['nodeid'], ' / '.join(
                 '{}={}'.format(_s['run_id'], _s['status']) for _s in _conflict['seen'])))
-        from ipandora.run.summary import failure_lines, left_out_lines
+        from ipandora.run.summary import doubtful_lines, failure_lines, left_out_lines
         for _line in failure_lines(_report, bool(_paths.get('html'))) + left_out_lines(_report, bool(_paths.get('html'))):
+            print(_line)
+        for _line in doubtful_lines(_report):
             print(_line)
         if _report.against_run:
             _run = _report.against_run
