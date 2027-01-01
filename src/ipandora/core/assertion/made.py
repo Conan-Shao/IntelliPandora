@@ -337,3 +337,25 @@ def report(dropped: List[Made]) -> str:
     _lines += ['', '  Pass it to assert_all(), or assert it. A case that means not to says why: '
                    '@pytest.mark.unasserted(reason=...)']
     return '\n'.join(_lines)
+
+
+def meant(entries: List[Dict[str, Any]]) -> None:
+    """
+    Judgements recorded inside a `pytest.raises` that held: one that did not hold is what the case expected --
+    it tests a check of its own, and swallowed nothing.
+    """
+    for _entry in entries:
+        if not _entry.get('ok') and _entry.get('kind') != 'gap':
+            _entry['expected'] = True
+
+
+def swallowed(entries: List[Dict[str, Any]]) -> List[str]:
+    """
+    The claims asserted that did not hold, for a case whose body returned all the same: an `except` took the
+    failure, or a hook did. Not one that held in the end: that is a case waiting for something.
+    """
+    _own = [_e for _e in entries if _e.get('kind') != 'gap' and not _e.get('fixture')]
+    _held = {_e.get('claim') or _e.get('name') for _e in _own if _e.get('ok')}
+    return list(dict.fromkeys(str(_e.get('claim') or _e.get('name')) for _e in _own
+                              if not _e.get('expected')
+                              and (_e.get('claim') or _e.get('name')) not in _held))

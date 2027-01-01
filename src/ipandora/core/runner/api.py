@@ -252,6 +252,7 @@ def run(selector: Union[str, Sequence[str]] = '', env: str = '', extra_args: Seq
         raise ValueError('several targets have to be paths or path::nodes; not one of these is: {}. A -k expression '
                          'is given alone'.format(', '.join(repr(_t) for _t in _targets if not looks_like_path(_t))))
     selector = ' '.join(_targets)           # as the report and the baseline name it
+    _baseline = _read_baseline(baseline)    # before the run: the suite's own code can write to the file, or move it
     _run_id = new_run_id()
     # validated before anything is changed, so a bad option leaves no trace
     _args = _build_args(_targets, extra_args) + _workers_args(workers) + _timeout_args(timeout)
@@ -355,7 +356,7 @@ def run(selector: Union[str, Sequence[str]] = '', env: str = '', extra_args: Seq
         left_out=_collector.left_out,
         scope=_collector.scope)
 
-    _compare_with_baseline(_result, baseline)
+    _compare_with_baseline(_result, *_baseline)
     try:
         web.remember(_result)
     except OSError as exc:
@@ -368,25 +369,33 @@ def run(selector: Union[str, Sequence[str]] = '', env: str = '', extra_args: Seq
     return _result
 
 
-def _compare_with_baseline(result: RunResult, baseline: Optional[str]) -> None:
-    _path = inventory.default_path() if baseline is None else baseline
+def _read_baseline(baseline: Optional[str]) -> tuple:
+    """(path, what is in it, why it cannot be read). ('', None, '') when there is none to compare with."""
+    _path = os.path.abspath(inventory.default_path()) if baseline is None else baseline
     if not _path:
-        return
+        return '', None, ''
     try:
         _base = inventory.load(_path)
     except (OSError, ValueError) as exc:
-        # an unreadable baseline must not pass for "nothing changed"
         logger.warning('judgement baseline %s unreadable: %s', _path, exc)
-        result.baseline = _path
+        return _path, None, str(exc)
+    if _base is None and baseline:
+        logger.warning('judgement baseline %s does not exist', _path)
+    return _path if _base is not None else '', _base, ''
+
+
+def _compare_with_baseline(result: RunResult, path: str, base: Optional[dict], unreadable: str) -> None:
+    if not path:
+        return
+    result.baseline = path
+    if unreadable:
+        # an unreadable baseline must not pass for "nothing changed"
         result.judgement_changes = [inventory.Finding(
-            inventory.CHANGED, '<baseline>', before=str(exc),
+            inventory.CHANGED, '<baseline>', before=unreadable,
             note='基线文件无法读取').to_dict()]
         return
-    if _base is None:
-        if baseline:
-            logger.warning('judgement baseline %s does not exist', _path)
-        return
-    result.baseline = _path
+    _base = base
+    inventory.mark_accepted(_base, result)
     result.judgement_changes = [_f.to_dict() for _f in inventory.compare(_base, result)]
     result.against_baseline = inventory.against(_base, result)
 

@@ -91,6 +91,7 @@ class ResultCollector:
         self._coverage = {}  # type: Dict[str, tuple]
         self.deselected = []  # type: List[str]
         self._called = set()
+        self._raised = {}  # type: Dict[str, dict]
         self._known = set()
         self.given = ()
         """The arguments of the command line, without the framework's own: set by run()."""
@@ -120,7 +121,7 @@ class ResultCollector:
         # hasattr(config.hook, ...) stopped working in pytest 9.2, which
         # answers yes for any name: without xdist installed, every run then
         # died with "unknown hook 'pytest_testnodedown'".)
-        config.pluginmanager.register(_WorkerOutput(self), 'ipandora-worker-output')
+        config.pluginmanager.register(_WorkerOutput(self))
 
     # -- what the case itself sent --------------------------------------------
 
@@ -157,6 +158,33 @@ class ResultCollector:
             if report.outcome == SKIPPED:
                 _case.message = '预期失败（xfail）：{}'.format(_case.xfail)
 
+    def settle(self, case: CaseResult) -> None:
+        """
+        What the case comes to, once all of its reports are here: a plugin that runs it again sends those of every go.
+
+        Setup passed and then nothing: the process died, or the run was interrupted, before the test body
+        reported. The default outcome is PASSED so that a later teardown error can still mark a passed case;
+        left alone, a case that never ran would count as a pass.
+
+        A case that failed has failed, whatever a hook made of its report (plugin._note_raised). Turned into a
+        pass it is red; into a skip it stays one -- "no environment here" is often written that way -- and is said.
+        """
+        _raised = self._raised.pop(case.nodeid, None)
+        if case.outcome == PASSED and case.nodeid not in self._called:
+            case.outcome, case.message = ERROR, case.message or NO_RESULT
+        if case.outcome in (FAILED, ERROR) or _raised:
+            case.swallowed = []                     # it was heard: here, or by what follows
+        if not _raised or case.outcome in (FAILED, ERROR):
+            return
+        if case.outcome == SKIPPED:
+            if not (_raised['expected'] and case.xfail):
+                case.overruled = {'into': SKIPPED, 'by': _raised['by'], 'raised': '\n'.join(_raised['what'].values())}
+                case.xfail, case.message = '', '失败了，被钩子改成跳过：{}'.format(case.overruled['raised'])
+            return
+        case.outcome = FAILED if 'call' in _raised['what'] else ERROR
+        case.overruled = {'into': PASSED, 'by': _raised['by'], 'raised': '\n'.join(_raised['what'].values())}
+        case.message = case.overruled['raised']
+
     def _take_evidence(self, case: CaseResult, report):
         """
         Move the plugin's entry out of the report into the case.
@@ -190,6 +218,12 @@ class ResultCollector:
             case.app_events.extend(_payload.get('app_events') or [])
             case.perf.extend(_payload.get('perf') or [])
             case.unasserted.extend(_payload.get('unasserted') or [])
+            case.swallowed = [{'claim': _c, 'accepted': False} for _c in _payload.get('swallowed') or []]
+            case.retried = int(_payload.get('retried') or 0)
+            self._raised.pop(case.nodeid, None)         # of a go before this one
+            if _payload.get('raised'):
+                self._raised[case.nodeid] = {'what': _payload['raised'], 'by': _payload.get('hooks') or '',
+                                             'expected': bool(_payload.get('raised_expected'))}
             if _payload.get('trace_id'):
                 case.trace_id = _payload['trace_id']
             for _artifact in _payload.get('artifacts') or []:
@@ -292,15 +326,6 @@ class ResultCollector:
         return [_axis for _at, _axes in sorted(self._coverage.values(), key=lambda v: v[0])
                 for _axis in _axes]
 
-    def outcome_of(self, case: CaseResult) -> str:
-        """
-        Setup passed and then nothing: the process died, or the run was
-        interrupted, before the test body reported. The default outcome is
-        PASSED so that a later teardown error can still mark a passed case;
-        left alone, a case that never ran would count as a pass.
-        """
-        return ERROR if case.outcome == PASSED and case.nodeid not in self._called else case.outcome
-
     def results(self) -> List[CaseResult]:
         """
         In collection order, whatever order they finished in.
@@ -314,10 +339,7 @@ class ResultCollector:
         _arrival = {_n: _i for _i, _n in enumerate(self._order)}
         _late = len(_arrival) + max(self._index.values(), default=0) + 1
         for _case in self.cases.values():
-            _outcome = self.outcome_of(_case)
-            if _outcome != _case.outcome:
-                _case.outcome = _outcome
-                _case.message = _case.message or NO_RESULT
+            self.settle(_case)
         return [self.cases[_n] for _n in sorted(
             self._order, key=lambda n: (self._index.get(n, _late + _arrival[n])))]
 

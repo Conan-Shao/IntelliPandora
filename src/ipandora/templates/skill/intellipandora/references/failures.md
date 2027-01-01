@@ -43,6 +43,7 @@ ipandora run tests                 # 终端给出结论、每条失败的归因�
 - **改弱判定让用例变绿**：删断言、放宽范围、改期望值、改成 skip、加 xfail。产品确有缺陷、人已经确认的，才用 `@pytest.mark.xfail(strict=True, reason='缺陷编号和现象')` 记着：报告列为"预期失败"，修好以后它会失败，提醒去掉标记。每次运行都和 `conf/judgements.json` 比对，判定变弱会被列出来，CI 用 `--fail-on-weakened` 拦下。
 - **自己运行 `--update-baseline`**。期望值确实需要改时，在说明里写明原因，交给人决定；基线文件的改动出现在 PR 里，由负责人审。
 - **把用例筛掉**：在 `pytest.ini`、`conftest.py` 里加 `-k`、`--deselect`、`collect_ignore`，或者改文件名、函数名让 pytest 收集不到。报告会写明少跑了几条、是哪一行筛掉的；基线里有的，算判定变弱。
+- **用钩子改写结果、吞掉失败**：在 `conftest.py` 里把失败改成通过（照样按失败算，报告写明是哪一行），用 `try … except` 包住断言，重跑到通过为止。报告都会写出来。前置条件不满足用 `require()`。
 - **重新录制基准图**、改性能基准、契约基准、无障碍基准文件，让判定通过。
 - **把"没有数据"写成通过**：没判定的用例标为 UNVERIFIED，只写了 `gap()` 的标为未覆盖，都不计入通过率。`[... for x in items]` 里 `items` 是空的时什么都没判：用 `that(items).each()`，空列表会不成立。
 

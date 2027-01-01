@@ -39,7 +39,7 @@ _OPTIONS = {'-k': 'keyword', '-m': 'markexpr', '--deselect': 'deselect', '--igno
 _BY_FUNCTION = {'deselect_by_keyword': '-k', 'deselect_by_mark': '-m'}
 _PLUGGY = os.path.dirname(os.path.abspath(sys.modules['pluggy'].__file__)) + os.sep
 _PYTEST = os.path.dirname(os.path.abspath(sys.modules['_pytest'].__file__)) + os.sep
-_OURS = os.path.dirname(os.path.abspath(__file__)) + os.sep
+_OURS = os.path.dirname(os.path.abspath(sys.modules['ipandora'].__file__)) + os.sep
 
 
 def _matches(name: str, patterns: Iterable[str]) -> bool:
@@ -58,6 +58,30 @@ def _is_function(obj: Any) -> bool:
 
 def _installed(path: str) -> bool:
     return bool({'site-packages', 'dist-packages'} & set(path.split(os.sep)))
+
+
+def relative(root: str, path) -> str:
+    try:
+        return os.path.relpath(str(path), root).replace(os.sep, '/')
+    except ValueError:              # another drive
+        return str(path)
+
+
+def place(root: str, path: str, line: int) -> str:
+    """`tests/conftest.py:3`, and an installed plugin by its package: `pytest_split/plugin.py:81`."""
+    return '{}:{}'.format('/'.join(path.split(os.sep)[-2:]) if _installed(path) else relative(root, path), line)
+
+
+def whose(config, *hooks: str) -> str:
+    """The implementations of these hooks in the project, or else in installed plugins: one of them did it."""
+    _own, _plugins = [], []
+    for _hook in hooks:
+        for _impl in getattr(config.hook, _hook).get_hookimpls():
+            _code = inspect.unwrap(_impl.function).__code__
+            if not _code.co_filename.startswith((_PLUGGY, _PYTEST, _OURS)):
+                (_plugins if _installed(_code.co_filename) else _own).append(
+                    place(str(config.rootpath), _code.co_filename, _code.co_firstlineno))
+    return '、'.join(sorted(_own or _plugins))
 
 
 class Watcher:
@@ -82,14 +106,10 @@ class Watcher:
         return [list(_key) + [list(_names)] for _key, _names in self._left.items()]
 
     def _relative(self, path) -> str:
-        try:
-            return os.path.relpath(str(path), self._root).replace(os.sep, '/')
-        except ValueError:              # another drive
-            return str(path)
+        return relative(self._root, path)
 
     def _place(self, path: str, line: int) -> str:
-        _path = '/'.join(path.split(os.sep)[-2:]) if _installed(path) else self._relative(path)
-        return '{}:{}'.format(_path, line)
+        return place(self._root, path, line)
 
     def _in_scope(self, path, *names: str) -> bool:
         """Whether what was asked for has this in it. Beside a file named on the command line, its siblings do not."""
@@ -148,14 +168,7 @@ class Watcher:
             self._note('code', hook, self._who(hook), CASE, _gone)
 
     def _who(self, hook: str) -> str:
-        """The implementations of a hook in the project, or else in installed plugins: one of these did it."""
-        _own, _plugins = [], []
-        for _impl in getattr(self._config.hook, hook).get_hookimpls():
-            _code = inspect.unwrap(_impl.function).__code__
-            if not _code.co_filename.startswith((_PLUGGY, _PYTEST, _OURS)):
-                (_plugins if _installed(_code.co_filename) else _own).append(
-                    self._place(_code.co_filename, _code.co_firstlineno))
-        return '、'.join(sorted(_own or _plugins))
+        return whose(self._config, hook)
 
     # -- cases and files that were not --------------------------------------------
 
@@ -286,7 +299,7 @@ def watch(config) -> None:
     """Have `config`'s run watched. For plugin.py, in each process."""
     if config.stash.get(_KEY, None) is None:
         config.stash[_KEY] = Watcher(config)
-        config.pluginmanager.register(config.stash[_KEY], 'ipandora-left-out')
+        config.pluginmanager.register(config.stash[_KEY])       # without a name: `-p no:NAME` in addopts turned it off
 
 
 def noted(config) -> List[list]:
@@ -443,4 +456,4 @@ def scope(config, given: Sequence[str] = ()) -> List[str]:
     return _out
 
 
-__all__ = ['Watcher', 'watch', 'noted', 'environment', 'overwritten', 'resolve', 'chosen', 'scope']
+__all__ = ['Watcher', 'watch', 'whose', 'noted', 'environment', 'overwritten', 'resolve', 'chosen', 'scope']

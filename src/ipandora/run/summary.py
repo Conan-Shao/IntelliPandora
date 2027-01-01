@@ -57,6 +57,23 @@ def failure_lines(report, has_report: bool) -> List[str]:
     return _lines
 
 
+def doubtful_lines(report) -> List[str]:
+    """Failures a hook turned into something else, ones nobody heard of, and passes of a second go (37 §A3)."""
+    _lines = []
+    for _what, _rows in (
+            ('失败了，被 pytest 的钩子改成了别的', [(_c.nodeid, '{}：{}'.format(
+                '改成跳过' if _c.overruled.get('into') == 'skipped' else '改成通过，按失败算',
+                _c.overruled.get('by') or '不知道是哪个')) for _c in report.cases if _c.overruled]),
+            ('断言不成立，失败被吞掉了，用例照样通过', [(_c.nodeid, _s) for _c in report.cases for _s in _c.unheard]),
+            ('重跑后才通过', [(_c.nodeid, '失败 {} 次以后'.format(_c.retried)) for _c in report.cases if _c.retried_to_pass])):
+        if _rows:
+            _lines.append('  {} {}{}：'.format(len(_rows), '处' if '断言' in _what else '条', _what))
+            _lines.extend('    {}  {}'.format(_node, _clip(_why)) for _node, _why in _rows[:SHOWN_PER_CATEGORY])
+            if len(_rows) > SHOWN_PER_CATEGORY:
+                _lines.append('    … 共 {}'.format(len(_rows)))
+    return _lines
+
+
 def left_out_lines(report, has_report: bool) -> List[str]:
     """
     How many there are, how many of them ran, and who left the others out. What the command line left out is a
