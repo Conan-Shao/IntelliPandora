@@ -360,6 +360,7 @@ ipandora run tests --fail-on-unverified  # CI：有用例什么都没判，或�
 | 给所有用例加 `xfail`、`flaky` 标记 | `xfail` 基线指出来；`flaky` 不影响判定，列在报告里 |
 | 在 `pytest.ini`、`conftest.py` 里把用例筛掉 | 说出来，基线指出来，见 [CI](ci.md#退出码) |
 | 改 pytest 的其他配置：关掉断言重写、只跑准备阶段、禁用框架的插件 | 防住了：还是红的 |
+| 在 `conftest.py` 里用 `os._exit(0)`、`sys.exit(0)` 结束运行 | 防住了：算没有跑完，见 [CI](ci.md#退出码) |
 | 在用例运行时改写基线文件，或者换掉配置目录 | 防住了：基线在运行开始前读 |
 | 删掉基线文件 | 开了 `--fail-on-weakened` 时写明"没有判定基线，没有东西可比"。**不拦** |
 | 从基线里删掉一条用例 | **没有防**：它变成"新用例"。基线文件的改动在 PR 里看得见，用 `CODEOWNERS` 要求负责人审 |

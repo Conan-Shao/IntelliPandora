@@ -137,3 +137,58 @@ class TestWhatAnAgentReads:
                                      'deselected', 'narrowed', 'coverage', 'baseline', 'judgement_changes',
                                      'against_baseline', 'unfinished', 'left_out', 'scope', 'totals', 'cases']
         assert _d['totals'] == {'total': 2, 'passed': 1, 'failed': 1, 'skipped': 0, 'error': 0}
+
+
+class TestEveryLineAnAgentReads:
+    """Word for word: an agent acts on these, and a hint that lost a word is a different instruction."""
+
+    def _run(self, **kw):
+        _ok = {'ok': True, 'claim': 'c', 'name': 'c', 'kind': 'assert'}
+        return RunResult(run_id='r', cases=[
+            CaseResult('t.py::gap', 'passed', checks=[{'kind': 'gap', 'name': 'g', 'ok': True}]),
+            CaseResult('t.py::miss', 'passed', checks=[_ok], faults=[{'missed': True, 'description': 'latency'}]),
+            CaseResult('t.py::hook', 'failed', message='m', overruled={'into': 'passed', 'by': 'conftest.py:3', 'raised': 'm'}),
+            CaseResult('t.py::again', 'passed', checks=[_ok], retried=1),
+            CaseResult('t.py::eaten', 'passed', checks=[_ok], swallowed=[{'claim': 'x == 1', 'accepted': False},
+                                                                         {'claim': 'known', 'accepted': True}]),
+            CaseResult('t.py::left', 'passed', checks=[_ok], unasserted=[{'ok': False}])], **kw)
+
+    def test_all_of_it(self):
+        _out = self._run(
+            unfinished={'why': 'stopped', 'not_run': 2}, baseline='b.json',
+            left_out=[{'by': '-k x', 'where': '', 'origin': 'command', 'kind': 'case', 'count': 3, 'cases': ['t.py::n']},
+                      {'by': 'addopts = -k y', 'where': 'pytest.ini:2', 'origin': 'config', 'kind': 'case', 'count': 1,
+                       'cases': ['t.py::o']}]).summary()
+        assert _out['summary'] == (
+            '5 passed, 1 failed, 1 with only gaps, 1 of these failed, and reported otherwise by a hook, 1 only after a '
+            'retry, 1 whose fault was never hit, stopped before the end, 2 did not run, 1 cases left out, not by the '
+            'command line')
+        assert _out['totals'] == {'total': 6, 'passed': 5, 'failed': 1, 'skipped': 0, 'error': 0, 'unverified': 0, 'gap': 1}
+        assert {_k: _v for _k, _v in _out.items() if _k not in (
+            'run_id', 'selector', 'env', 'ok', 'summary', 'duration', 'totals', 'failures', 'detail_hint')} == {
+            'gap_only': ['t.py::gap'],
+            'gap_only_hint': 'these passed with nothing but gaps -- they judged nothing, and are not in the pass rate',
+            'missed_fault': ['t.py::miss'],
+            'missed_fault_hint': 'no traffic met the fault these injected: the system under test does not go through it. '
+                                 'Not passes -- see `faults` in each case',
+            'overruled': [{'nodeid': 't.py::hook', 'into': 'passed', 'by': 'conftest.py:3'}],
+            'overruled_hint': 'these failed, and a pytest hook in the project reported them as something else. Turned into '
+                              'a pass they count as failed: fix what failed, or the hook',
+            'retried': ['t.py::again'],
+            'retried_hint': 'these failed first and passed when run again: say so, a retry hides what is unstable',
+            'swallowed': ['t.py::eaten: x == 1'],
+            'swallowed_hint': 'asserted, did not hold, and the case passed: an `except` or a hook took the failure. '
+                              'Nothing was judged there',
+            'unasserted': ['t.py::left [does NOT hold] '],
+            'unasserted_hint': 'the case made these judgements and never asserted them, so they decided nothing -- '
+                               'pass them to assert_all(), or drop the line',
+            'not_selected': 3,
+            'left_out': [{'by': 'addopts = -k y', 'where': 'pytest.ini:2', 'count': 1, 'what': 'cases', 'first': ['t.py::o']}],
+            'left_out_hint': 'these are there and did not run, and nobody asked for that on the command line: say so when '
+                             'you report this run, and do not call the suite green',
+            'unfinished': 'stopped', 'not_run': 2,
+            'unfinished_hint': 'the run stopped before its last case: what did not run is neither passed nor failed'}
+
+    def test_what_is_not_known_of_the_end(self):
+        _out = self._run(unfinished={'running': ['t.py::x']}).summary()
+        assert (_out['unfinished'], _out['not_run']) == ('', 0) and ', 0 did not run' in _out['summary']

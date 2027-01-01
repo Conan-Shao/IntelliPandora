@@ -183,7 +183,8 @@ class ResultCollector:
             return
         case.outcome = FAILED if 'call' in _raised['what'] else ERROR
         case.overruled = {'into': PASSED, 'by': _raised['by'], 'raised': '\n'.join(_raised['what'].values())}
-        case.message = case.overruled['raised']
+        # with the message, for whoever reads only that: JUnit, explain(). pytest's own lines say "passed"
+        case.message = '{}\n（钩子把这次失败改成了通过，按失败算：{}）'.format(case.overruled['raised'], _raised['by'] or '不知道是哪个')
 
     def _take_evidence(self, case: CaseResult, report):
         """

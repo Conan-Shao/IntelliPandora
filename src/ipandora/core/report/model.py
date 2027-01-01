@@ -424,7 +424,7 @@ class ReportData:
                     _text += '，没有一条指向被测系统'
                 _turned = [_c for _c in _bad if _c.overruled]
                 if _turned:
-                    _text += '，其中 {} 条被钩子改成了通过（{}），按失败算'.format(len(_turned), _by_hooks(_turned))
+                    _text += '（{} 条被钩子改成了通过：{}，按失败算）'.format(len(_turned), _by_hooks(_turned))
                 _parts.append(_text)
                 _reasons.append({'kind': 'failed', 'count': len(_bad),
                                  'blames_system_under_test': _blames})

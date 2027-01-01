@@ -51,6 +51,8 @@ from ipandora.utils.log import logger
 BASE_ARGS = ('-q', '--no-header', '-pno:cacheprovider', '--import-mode=importlib',
              '--override-ini=enable_assertion_pass_hook=true', '-pipandora.core.runner.plugin')
 
+EXITED = '有代码调用了 sys.exit({!r})，pytest 没有收尾：多半在 conftest.py 里，不在用例里'
+
 # pytest exit codes that mean the run did not happen properly. 0 (all passed)
 # and 1 (tests failed) are the two where the case results tell the story;
 # for the rest there is nothing to report per-case, so the run must not read
@@ -301,11 +303,16 @@ def run(selector: Union[str, Sequence[str]] = '', env: str = '', extra_args: Seq
             _journal.write('run', run_id=_run_id, selector=selector, env=env or '', started=time.time(),
                            workers=bool(_workers_args(workers)))
         with web.nested_session():
-            if quiet:
-                with redirect_stdout(_sink), redirect_stderr(_sink):
+            try:
+                if quiet:
+                    with redirect_stdout(_sink), redirect_stderr(_sink):
+                        _exit = pytest.main(list(_args), plugins=_plugins)
+                else:
                     _exit = pytest.main(list(_args), plugins=_plugins)
-            else:
-                _exit = pytest.main(list(_args), plugins=_plugins)
+            except SystemExit as exc:
+                # a conftest.py that calls sys.exit(0) while the run is set up or closed: it went past pytest,
+                # and past the report, and the shell saw a success
+                _exit, _collector.stopped = 3, EXITED.format(exc.code)
     finally:
         for _k, _v in _environ_before.items():
             if _v is None:
@@ -333,7 +340,7 @@ def run(selector: Union[str, Sequence[str]] = '', env: str = '', extra_args: Seq
         # Asking to run something and having nothing run is a failed request,
         # not a clean run. Without this a typo'd selector or a missing file
         # reads as "everything passed".
-        _reason = EXIT_CODE_REASONS[int(_exit)]
+        _reason = _collector.stopped or EXIT_CODE_REASONS[int(_exit)]
         _collect_error = ('{} (selector {!r})'.format(_reason, selector)
                           if selector else _reason)
         if int(_exit) in (3, 4):
