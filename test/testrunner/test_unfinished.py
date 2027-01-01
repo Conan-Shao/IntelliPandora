@@ -529,3 +529,27 @@ class TestWatching:
         monkeypatch.setattr(watch.os, 'kill', lambda pid, number: _killed.set() if (pid, number) == (os.getpid(), signal.SIGKILL) else None)
         watch._end_with(-1)
         assert _killed.wait(10)
+
+
+class TestSysExit:
+    """sys.exit() outside the cases went past pytest, and past the report: exit 0, and not a word (CR99)."""
+
+    CASES = 'def test_a():\n    assert 1 == 2\n\n\ndef test_b():\n    assert 1 + 1 == 2\n'
+
+    @pytest.mark.parametrize('hook,ran', [('pytest_unconfigure()', True), ('pytest_sessionfinish()', True),
+                                          ('pytest_configure()', False), ('pytest_collection()', False)])
+    @pytest.mark.parametrize('code', ['0', '', '"bye"'])
+    def test_in_a_hook(self, tmp_path, hook, ran, code):
+        (tmp_path / 'test_x.py').write_text(self.CASES, encoding='utf-8')
+        (tmp_path / 'conftest.py').write_text('import sys\n\n\ndef {}:\n    sys.exit({})\n'.format(hook, code), encoding='utf-8')
+        _run = run(str(tmp_path), persist=False, quiet=True, baseline='')
+        assert not _run.ok and not build(_run).verdict['releasable']
+        assert len(_run.cases) == (2 if ran else 0)
+        if hook == 'pytest_unconfigure()':               # the others pytest catches, and says so itself
+            assert 'sys.exit({!r})'.format({'0': 0, '': None}.get(code, 'bye')) in _run.unfinished['why']
+
+    def test_as_conftest_is_read(self, tmp_path):
+        (tmp_path / 'test_x.py').write_text(self.CASES, encoding='utf-8')
+        (tmp_path / 'conftest.py').write_text('import sys\n\nsys.exit(0)\n', encoding='utf-8')
+        _run = run(str(tmp_path), persist=False, quiet=True, baseline='')
+        assert not _run.ok and not build(_run).verdict['releasable']

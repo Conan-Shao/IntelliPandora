@@ -19,6 +19,7 @@ import sys
 import pytest
 
 from ipandora.core.report import build, build_from_dict, merge, to_html, to_json
+from ipandora.core.report.junit import to_junit
 from ipandora.core.runner import inventory, plugin, run
 from ipandora.core.runner.result import CaseResult, RunResult
 from ipandora.run.summary import doubtful_lines
@@ -106,8 +107,9 @@ def test_a_failure_made_a_pass_is_a_failure(project, way, body):
     assert _case.overruled['by'].startswith('tests/conftest.py:') and '5' in _case.message and _case.swallowed == []
     _report = build(_result)
     assert _report.verdict['status'] == 'fail'
-    assert '其中 1 条被钩子改成了通过（{}），按失败算'.format(_case.overruled['by']) in _report.verdict['sentence']
+    assert '（1 条被钩子改成了通过：{}，按失败算）'.format(_case.overruled['by']) in _report.verdict['sentence']
     assert _result.against_baseline['newly_failing'] == [PAY]
+    assert '（钩子把这次失败改成了通过，按失败算：{}）'.format(_case.overruled['by']) in to_junit(_report)
     # what it was about is not lost with the report it was in
     assert [_c.category for _c in _report.failures] == ['defect']
 
@@ -444,7 +446,7 @@ class TestWhereItIsRead:
                                      {'nodeid': 't.py::b', 'into': 'skipped', 'by': ''}]
         assert _out['retried'] == ['t.py::c'] and len(_out['swallowed']) == 1
         assert all(_out[_k + '_hint'] for _k in ('overruled', 'retried', 'swallowed'))
-        assert _out['summary'] == ('2 passed, 1 failed, 1 skipped, 2 failed and turned into something else by a hook, '
+        assert _out['summary'] == ('2 passed, 1 failed, 1 skipped, 2 of these failed, and reported otherwise by a hook, '
                                    '1 only after a retry')
 
     def test_masked_everywhere(self):

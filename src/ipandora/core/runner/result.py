@@ -236,7 +236,7 @@ class RunResult:
         if self.gap_only:
             _parts.append('{} with only gaps'.format(len(self.gap_only)))
         if self.overruled:
-            _parts.append('{} failed and turned into something else by a hook'.format(len(self.overruled)))
+            _parts.append('{} of these failed, and reported otherwise by a hook'.format(len(self.overruled)))
         if self.retried:
             _parts.append('{} only after a retry'.format(len(self.retried)))
         if self.missed_fault:
