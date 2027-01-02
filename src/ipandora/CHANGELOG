@@ -1,5 +1,7 @@
 Unreleased
 ==============
+* fix (CR100, runner, MCP): once a conftest.py could not be imported, every later run in the same process failed, an MCP server's above all: the fixtures were "not found" after it had been mended, in this project and in any other. What such a run imported is forgotten like any other's. And it says which import failed, where it said "check the selector".
+* fix (CR100, docs/design/reviews/100-CR100.md, runner; what #335 changed, completed): what pytest makes of an installed plugin, its asserts rewritten, is kept from one run to the next: 46 modules, 0.2 s a run where anyio is installed. A module of the suite has no bytecode read or written even while a plugin that loads it is.
 * fix (#335, runner): a run compiled every module it imported from source and threw the bytecode away, installed packages and the standard library too: 445 modules for one case where Playwright, Appium and uiautomator2 are installed. Only the suite's own code has to be: 1.9 s became 1.2 s. Each worker of a parallel run did the same.
 * dev (#335): `core/runner/bytecode.py` is in the `runner` mutation suite.
 * fix (CR99, docs/design/reviews/99-CR99.md, command line, runner; what #323 and #328 changed, completed -- verdicts can change): `sys.exit(0)` in a hook that runs as pytest closes ended `ipandora run` with exit code 0 and not a word: the run was not finished, and says so. A failure a hook turned into a pass names the hook in its message too, in JUnit and for an agent, where pytest's own output reads "passed".

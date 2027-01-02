@@ -125,6 +125,10 @@ def test_a_page_load_from_a_warm_cache(site, tab, other_browser):
     _load = perf.page_load(tab, site + '/shop.html', runs=2, cache='warm')
     _s = _load.series
     for _key in ('ttfb', 'fcp', 'lcp', 'load', 'transfer'):
+        if _key == 'ttfb' and _name == 'firefox' and _s[_key].median is None:
+            # once in some 30 loads from its cache, on a busy machine, it gives none: said, and not a zero
+            assert _s[_key].unavailable == '浏览器没有给出响应开始的时间（responseStart 是 0）'
+            continue
         assert _s[_key].unavailable == '' and _s[_key].median is not None, _key
     assert _s['fcp'].median <= _s['lcp'].median
     # neither browser gives the entries these are made of: said, not a zero

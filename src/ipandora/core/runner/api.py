@@ -7,6 +7,7 @@
 import importlib.util
 import io
 import os
+import re
 import sys
 import time
 from contextlib import redirect_stderr, redirect_stdout
@@ -107,14 +108,19 @@ def _forget_project_modules(before: set, rootdir: str) -> None:
     _shared = [os.path.abspath(_p) + os.sep for _p in (
         os.path.dirname(ipandora.__file__), os.path.dirname(pytest.__file__),
         sys.prefix, sys.base_prefix)]
-    for _name in set(sys.modules) - before:
-        _file = getattr(sys.modules.get(_name), '__file__', None)
-        if not _file:
-            continue
-        _path = os.path.abspath(_file)
-        if not _path.startswith(_root) or 'site-packages' in _path \
-                or any(_path.startswith(_s) for _s in _shared):
-            continue
+
+    def _of_the_project(name: str) -> bool:
+        _module = sys.modules.get(name)
+        # a directory without an __init__.py has no file, and is where its modules are looked for the next time. One
+        # shared with an installed package -- a company's namespace -- is not the project's to drop
+        _paths = [getattr(_module, '__file__', None)] if getattr(_module, '__file__', None) \
+            else list(getattr(_module, '__path__', None) or ())
+        return bool(_paths) and all(
+            os.path.abspath(_p).startswith(_root) and 'site-packages' not in os.path.abspath(_p)
+            and not any(os.path.abspath(_p).startswith(_s) for _s in _shared) for _p in _paths)
+
+    # all of them found before the first is dropped: where a directory's modules are is asked of its parent
+    for _name in [_n for _n in set(sys.modules) - before if _of_the_project(_n)]:
         sys.modules.pop(_name, None)
 
 
@@ -313,7 +319,7 @@ def run(selector: Union[str, Sequence[str]] = '', env: str = '', extra_args: Seq
                 os.environ[_k] = _v
         if _bytecode_before is not None:
             bytecode.restore(_bytecode_before)
-        _forget_project_modules(_modules_before, _collector.rootdir)
+        _forget_project_modules(_modules_before, _collector.root_for_imports)
         _duration = time.perf_counter() - _start
         Runtime.Option.env = _env_name_before
         if _env_file:
@@ -338,7 +344,8 @@ def run(selector: Union[str, Sequence[str]] = '', env: str = '', extra_args: Seq
         if int(_exit) in (3, 4):
             # a conftest.py that fails to import stops pytest before
             # collection: no collect report, only an exit code
-            _collect_error = local_import_hint(_collect_error, _start_dir, probe=True)
+            _said = _conftest_error(_sink.getvalue())
+            _collect_error = local_import_hint(_said or _collect_error, _start_dir, probe=not _said)
 
     _result = RunResult(
         run_id=_run_id,
@@ -366,6 +373,24 @@ def run(selector: Union[str, Sequence[str]] = '', env: str = '', extra_args: Seq
     if persist:
         store.save(_result)
     return _result
+
+
+def _conftest_error(output: str) -> str:
+    """
+    Why a conftest.py could not be imported, of what pytest printed in a quiet run: whoever asked for one -- an agent
+    on MCP -- read "check the selector", and nothing of the import that failed. '' when pytest said nothing of it.
+
+    What was raised comes first: a summary keeps the beginning, and with a long path that was all it kept.
+    """
+    _at = output.find('ImportError while loading conftest')
+    if _at < 0:
+        return ''
+    _said = output[_at:].strip()[:CONFTEST_ERROR_CHARS]
+    _raised = re.findall(r'^E   (?=\S)(.+)$', _said, re.M)
+    return '{}\n{}'.format(_raised[-1], _said) if _raised else _said
+
+
+CONFTEST_ERROR_CHARS = 2000
 
 
 def _read_baseline(baseline: Optional[str]) -> tuple:
@@ -423,7 +448,6 @@ def local_import_hint(error: str, rootdir: str, probe: bool = False) -> str:
     `pythonpath = .` in pytest.ini. The bare error sends people looking for a
     missing install.
     """
-    import re
     if not error or not rootdir:
         return error
     _missing = sorted({_m.split('.')[0] for _m in re.findall(r"No module named '([\w.]+)'", error)})
