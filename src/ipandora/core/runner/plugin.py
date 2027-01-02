@@ -50,7 +50,7 @@ import pytest
 from ipandora.core.assertion import made
 from ipandora.core.assertion.check import Check, Source
 from ipandora.core.evidence import recorder
-from ipandora.core.runner import selection
+from ipandora.core.runner import bytecode, selection
 
 logger = logging.getLogger('ipandora.runner')
 
@@ -215,8 +215,7 @@ def pytest_load_initial_conftests(early_config, parser, args):
     """
     _prefix = os.environ.get(PYCACHE_VAR)
     if _prefix:
-        sys.pycache_prefix = _prefix
-        sys.dont_write_bytecode = True
+        bytecode.redirect(_prefix)
 
 
 def pytest_addoption(parser):

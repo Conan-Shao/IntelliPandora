@@ -15,7 +15,7 @@ from typing import List, Optional, Sequence, Union
 from ipandora.core.runner import plugin as _plugin
 from ipandora.core.runner.collector import ResultCollector
 from ipandora.core.runner.result import RunResult
-from ipandora.core.runner import inventory, progress, store
+from ipandora.core.runner import bytecode, inventory, progress, store
 from ipandora.core.schedule import config as _config
 from ipandora.core.schedule.runtime import Runtime
 from ipandora.core.triage import hooks, triage
@@ -267,8 +267,7 @@ def run(selector: Union[str, Sequence[str]] = '', env: str = '', extra_args: Seq
         # after the collector: it writes down what that has made of the reports
         _plugins.append(progress.Progress(_journal, _collector))
     _sink = io.StringIO()
-    _prefix_before = sys.pycache_prefix
-    _nowrite_before = sys.dont_write_bytecode
+    _bytecode_before = None
     _modules_before = set(sys.modules)
     _env_name_before = getattr(Runtime.Option, 'env', '')
     _environ_before = {}
@@ -288,14 +287,7 @@ def run(selector: Union[str, Sequence[str]] = '', env: str = '', extra_args: Seq
         # after the env overlay: web.base_url is usually per environment
         _args += web.pytest_args(_args, web.artifacts_dir(_run_id))
         logger.info('run %s: pytest %s', _run_id, ' '.join(_args))
-        sys.pycache_prefix = _bytecode_cache()
-        # Nothing a run compiles is written back. A .pyc is trusted when the
-        # source's mtime (whole seconds) and size match, so a test edited within
-        # the same second without changing length -- `== 1` to `== 2` -- kept
-        # running its old bytecode. That is exactly what an agent fixing a test
-        # through the MCP server does. Test modules are small; recompiling them
-        # every run costs milliseconds, a stale verdict costs the whole loop.
-        sys.dont_write_bytecode = True
+        _bytecode_before = bytecode.redirect(_bytecode_cache())
         _environ = dict(_process_environment(env), **_image_environment(_run_id, update_goldens))
         _environ_before = {_k: os.environ.get(_k) for _k in _environ}
         os.environ.update(_environ)
@@ -319,8 +311,8 @@ def run(selector: Union[str, Sequence[str]] = '', env: str = '', extra_args: Seq
                 os.environ.pop(_k, None)
             else:
                 os.environ[_k] = _v
-        sys.pycache_prefix = _prefix_before
-        sys.dont_write_bytecode = _nowrite_before
+        if _bytecode_before is not None:
+            bytecode.restore(_bytecode_before)
         _forget_project_modules(_modules_before, _collector.rootdir)
         _duration = time.perf_counter() - _start
         Runtime.Option.env = _env_name_before
