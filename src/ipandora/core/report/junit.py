@@ -249,7 +249,7 @@ def write_to(report: ReportData, path: str) -> str:
     """Write the JUnit XML to an explicit path, creating its directory. For `--junit-xml`."""
     _path = os.path.abspath(path)
     os.makedirs(os.path.dirname(_path), exist_ok=True)
-    with open(_path, 'w', encoding='utf-8') as fh:
+    with open(_path, 'w', encoding='utf-8', errors='backslashreplace') as fh:
         fh.write(to_junit(report))
     return _path
 

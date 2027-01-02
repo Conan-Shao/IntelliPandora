@@ -306,16 +306,26 @@ class TestQuoting:
                                              ('\u200e', '\\u200e'), ('\u200f', '\\u200f'), ('\u2028', '\\u2028'), ('\u2029', '\\u2029'),
                                              ('\u202a', '\\u202a'), ('\u202e', '\\u202e'), ('\u2060', '\\u2060'), ('\u2064', '\\u2064'),
                                              ('\u2066', '\\u2066'), ('\u2069', '\\u2069'), ('\ufeff', '\\ufeff'),
-                                             ('\U000e0000', '\\U000e0000'), ('\U000e007f', '\\U000e007f')])
+                                             ('\U000e0000', '\\U000e0000'), ('\U000e007f', '\\U000e007f'),
+                                             ('\xad', '\\xad'), ('\u034f', '\\u034f'), ('\u115f', '\\u115f'), ('\u17b5', '\\u17b5'),
+                                             ('\u180e', '\\u180e'), ('\u206f', '\\u206f'), ('\u3164', '\\u3164'), ('\uffa0', '\\uffa0'),
+                                             ('\ufff9', '\\ufff9'), ('\ufffb', '\\ufffb'), ('\ud800', '\\ud800'), ('\udfff', '\\udfff'),
+                                             ('\U000e01f0', '\\U000e01f0'), ('\U000e0fff', '\\U000e0fff'),
+                                             ('\u200d', '\\u200d'), ('\U000e0100', '\\U000e0100'), ('\U000e01ef', '\\U000e01ef')])
     def test_what_cannot_be_seen_is_written_out(self, char, shown):
         assert visible('a' + char + 'b') == 'a' + shown + 'b'
         _document = json.dumps({'k': 'a' + char + 'b'}, ensure_ascii=False)
         assert json.loads(written_out(_document)) == {'k': 'a' + char + 'b'} and char not in written_out(_document)
 
     def test_what_can_be_seen_is_left(self):
-        # a joiner is part of how words are written in several languages, and of an emoji
-        _text = '\t中文 é 👨\u200d👩\u200d👧 می\u200cخواهم\n'
+        # a joiner, or a selector, is part of how words are written in several languages, of a name and of an emoji
+        _text = '\t中文 é 👨\u200d👩\u200d👧 می\u200cخواهم ❤\ufe0f 葛\U000e0100城 1\ufe0f\u20e3\n'
         assert visible(_text) == written_out(_text) == _text
+
+    def test_several_in_a_row_are_a_message(self):
+        assert visible('❤\ufe0f\ufe01\ufe02') == '❤\ufe0f\\ufe01\\ufe02'
+        assert visible('葛\U000e0100\U000e0101') == '葛\U000e0100\\U000e0101'
+        assert visible('م\u200c\u200d\u200c') == 'م\u200c\\u200d\\u200c'
 
     def test_line(self):
         assert line(' a\n\n  b\t\x1b[2Kc ') == 'a b \\x1b[2Kc'
@@ -343,6 +353,22 @@ class TestTheTerminalsLines:
         _say()
         _say.end()
         assert capsys.readouterr().out == '      ' + THEIRS + 'b\n\n' + QUOTED_HINT + '\n'
+
+
+def test_half_a_surrogate_pair_does_not_cost_the_report(tmp_path):
+    """JSON may hold one. Nothing could write it: no report, no JUnit, no archive, and the run ended with an error (CR101)."""
+    from ipandora.core.report import build, write
+    from ipandora.core.report.junit import write_to
+    from ipandora.core.runner.result import CaseResult, RunResult
+    _message = "assert '" + json.loads('"a\\ud800b"') + "' == 'x'"
+    _report = build(RunResult(run_id='r', cases=[CaseResult(nodeid='t::a', outcome='failed', message=_message)]))
+    _paths = write(_report, str(tmp_path / 'one'))
+    with open(_paths['json'], encoding='utf-8') as _f:
+        assert json.load(_f)['cases'][0]['message'] == _message
+    with open(_paths['html'], encoding='utf-8') as _f:
+        assert 'a\\ud800b' in _f.read()
+    with open(write_to(_report, str(tmp_path / 'j.xml')), encoding='utf-8') as _f:
+        assert 'a\\ud800b' in _f.read()
 
 
 class TestTheShape:

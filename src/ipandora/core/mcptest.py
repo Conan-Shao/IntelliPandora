@@ -71,6 +71,8 @@ from ipandora.core.assertion import made
 from ipandora.core.assertion.check import Check, Source
 from ipandora.core.assertion.field import Field, that
 from ipandora.core.assertion.jsonpath import MISSING, resolve
+from ipandora.core.report.redact import redact_text
+from ipandora.utils.quoted import said
 
 PROTOCOL = 'mcp'
 DEFAULT_TIMEOUT = 30.0
@@ -455,7 +457,6 @@ def connect(server, *, timeout: Optional[float] = DEFAULT_TIMEOUT, env: Optional
     elif isinstance(server, StdioServerParameters):
         _target = cli.shown_command([server.command] + list(server.args), _mask)
     elif isinstance(server, str):
-        from ipandora.core.report.redact import redact_text
         _target = cli._masked_text(redact_text(server), _mask)
     else:
         _target = type(server).__name__
@@ -522,7 +523,6 @@ def connect(server, *, timeout: Optional[float] = DEFAULT_TIMEOUT, env: Optional
                 elif _reachable_by == 'url' and isinstance(_cause, Exception):
                     # no server answered at that address: refused, no route, TLS. Whatever the HTTP
                     # client calls it, the server under test was not reached (CR36)
-                    from ipandora.core.report.redact import redact_text
                     _raised = McpUnreachableError('连不上 MCP 服务 {}：{}: {}{}'.format(
                         _target, type(_cause).__name__, cli._masked_text(redact_text(str(_cause)), _mask),
                         faults.during()))
@@ -585,7 +585,8 @@ def tool_ok(result: Any, name: str = None) -> Check:
     else:
         _expr = 'isError = {}'.format(bool(_flag))
         if _flag:
-            _expr += ': ' + ' | '.join(' '.join(_t.split()) for _t in _texts(result) or [])[:cli.STDERR_SHOWN]
+            # masked before it is cut, and quoted: what it says of a "ConnectionError" is the tool's account (CR101)
+            _expr += ': ' + said(redact_text(' | '.join(_texts(result) or [])), cli.STDERR_SHOWN)
     return Check(name=name or '工具调用成功（没有报错）', ok=_flag is False, expr=_expr,
                  src=Source.API, claim='tool result is not an error')
 

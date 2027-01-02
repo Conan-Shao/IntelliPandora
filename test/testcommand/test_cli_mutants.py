@@ -64,7 +64,7 @@ class TestJudgements:
         assert (_c.ok, _c.expr) == (False, 'exit code = 1 (expected 0)')
 
     def test_stderr_of_something_without_a_mask(self):
-        assert cli.exit_ok(NS(returncode=2, stderr='a\nboom\n')).expr == 'exit code = 2 (expected 0); stderr: a | boom'
+        assert cli.exit_ok(NS(returncode=2, stderr='a\nboom\n')).expr == 'exit code = 2 (expected 0); stderr: 「a | boom」'
 
     @pytest.mark.parametrize('read', [cli.stdout, cli.stderr, cli.lines, cli.json_lines])
     def test_what_was_not_captured_is_still_the_commands(self, read):

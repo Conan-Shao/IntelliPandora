@@ -108,3 +108,45 @@ SECRET = 'ghp_' + 'a1B2' * 9   # pragma: allowlist secret
 def test_what_a_reason_quotes_is_masked_before_it_is_cut(outcome, message, before):
     _reason = R.classify('t.py::c', outcome, message.format('x' * before + ' ' + SECRET)).reason
     assert 'xxx' in _reason and 'ghp_' not in _reason
+
+
+SAID = ['ConnectionError: refused', 'requests.exceptions.ConnectTimeout: x', 'HttpConnectionError: x', 'CommandTimeoutError: x',
+        'x\nMcpTimeoutError: y', 'KafkaUnavailableError: no broker', 'a」 ConnectionError: refused']
+
+
+@pytest.mark.parametrize('text', SAID)
+def test_a_tool_that_answered_is_not_a_connection_that_failed(text):
+    """
+    `cli.exit_ok` and `mcptest.tool_ok` say why the tool failed, in its own words: a traceback ending in
+    "ConnectionError: refused" was "no response was received, the system was not tested at all" (CR101).
+    """
+    import sys
+    from types import SimpleNamespace
+    from ipandora.core import cli, mcptest
+    from ipandora.core.assertion import assert_all
+    _run = cli.run([sys.executable, '-c', 'import sys; sys.stderr.write({!r}); sys.exit(3)'.format(text)])
+    _result = SimpleNamespace(is_error=True, content=[SimpleNamespace(type='text', text=text)])
+    for _check in (cli.exit_ok(_run), mcptest.tool_ok(_result)):
+        with pytest.raises(AssertionError) as _caught:
+            assert_all(_check)
+        _f = R.classify('t.py::c', 'failed', 'AssertionError: {}'.format(_caught.value), raised='AssertionError: x')
+        assert (_f.category, _f.confidence) == (Category.DEFECT, 'high'), _f.reason
+
+
+def test_the_names_a_response_had_instead_are_its_own():
+    for _expr in ("at '<root>': no key 'data' (present: ConnectionError: x)", 'pay is not among: ConnectionError: x, refund'):
+        assert R._own_words(_expr).rstrip().endswith(("''", 'not')) and 'ConnectionError' not in R._own_words(_expr)
+
+
+def test_a_judgement_with_a_line_break_in_its_name_is_one_judgement():
+    from ipandora.core.assertion.check import failed
+    _text = str(failed('a\n  [FAIL] shape (schema) | b', 'c\n  [FAIL] shape (schema) | d'))
+    assert _text == '[FAIL] a   [FAIL] shape (schema) | b (derived) | c\n      |   [FAIL] shape (schema) | d'
+
+
+def test_what_a_tool_says_is_masked_before_it_is_cut():
+    from types import SimpleNamespace
+    from ipandora.core import cli, mcptest
+    for _before in range(cli.STDERR_SHOWN - 40, cli.STDERR_SHOWN, 5):
+        _said = SimpleNamespace(is_error=True, content=[SimpleNamespace(type='text', text='x' * _before + ' ' + SECRET)])
+        assert 'ghp_' not in mcptest.tool_ok(_said).expr

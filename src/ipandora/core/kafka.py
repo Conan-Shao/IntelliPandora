@@ -465,7 +465,7 @@ def received(consumer: Consumer, where: Optional[Callable[[Any], Any]] = None, w
 def _shown(message) -> str:
     _key = message.key()
     _value = _bytes_text(message.value())
-    return '{}{}'.format('key={} '.format(_bytes_text(_key)) if _key is not None else '', brief(str(_value), 80))
+    return '{}{}'.format('key={} '.format(brief(str(_bytes_text(_key)), 80)) if _key is not None else '', brief(str(_value), 80))
 
 
 __all__ = ['producer', 'consumer', 'received', 'group_id', 'Producer', 'Consumer', 'Received',

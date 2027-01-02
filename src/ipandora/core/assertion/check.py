@@ -141,7 +141,7 @@ class Check:
         _mark = 'GAP' if self.is_gap else ('PASS' if self.ok else 'FAIL')
         # what it saw may have lines of its own, and none of them may pass for the next judgement's (triage reads these)
         _detail = ' | {}'.format(str(self.expr).replace('\n', '\n      | ')) if self.expr else ''
-        return '[{}] {} ({}){}'.format(_mark, self.name, self.src, _detail)
+        return '[{}] {} ({}){}'.format(_mark, str(self.name).replace('\n', ' '), self.src, _detail)
 
 
 MAX_VALUE_CHARS = 240
