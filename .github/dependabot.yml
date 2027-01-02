@@ -20,8 +20,9 @@ updates:
     open-pull-requests-limit: 5
     # Packages whose version another package decides, so that a PR for them alone
     # cannot be installed: aiobotocore allows a few patch versions of botocore
-    # (and boto3 follows it), httpx2 pins httpcore2. They took two of the five
-    # places every week. They move with `scripts/update_locks.py --upgrade`; an
+    # (and boto3 follows it), httpx2 pins httpcore2, inspect-ai caps fsspec and
+    # s3fs wants the fsspec of its own date. They took places among the five
+    # every week. They move with `scripts/update_locks.py --upgrade`; an
     # advisory in one of them still fails the daily scan.
     ignore:
       - dependency-name: boto3
@@ -35,6 +36,16 @@ updates:
           - version-update:semver-minor
           - version-update:semver-patch
       - dependency-name: httpcore2
+        update-types:
+          - version-update:semver-major
+          - version-update:semver-minor
+          - version-update:semver-patch
+      - dependency-name: s3fs
+        update-types:
+          - version-update:semver-major
+          - version-update:semver-minor
+          - version-update:semver-patch
+      - dependency-name: fsspec
         update-types:
           - version-update:semver-major
           - version-update:semver-minor

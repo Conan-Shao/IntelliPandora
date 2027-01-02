@@ -5,7 +5,7 @@
 >
 > 组件如何准入见 [`docs/design/decisions/15`](../design/decisions/15-第三方组件安全准入与漏洞扫描.md)，已准入的组件见 [组件登记表](components.md)，已登记的漏洞例外见 [例外登记](exceptions.md)。
 
-状态日期：2026-12-28
+状态日期：2027-01-02
 
 ## 结论
 
@@ -15,24 +15,36 @@
 | 依赖漏洞 | `requirements/ci-noai.txt`：框架 + 可选组 android、grpc、ios、kafka、mcp、parallel、test、visual、web，不含 AI 组 | 通过：75 个包，1 个已知漏洞（均已登记例外） |
 | 依赖漏洞 | `requirements/tools.txt`：构建与工具链（不安装到用户环境） | 通过：71 个包，0 个已知漏洞 |
 | 依赖漏洞 | `requirements/bench.txt`：Android 对比作业专用：框架的 android 组 + Appium 客户端（不安装到用户环境） | 通过：43 个包，1 个已知漏洞（均已登记例外） |
-| 依赖漏洞 | `bench/android/package-lock.json`：Android 对比作业专用：Appium 服务端与 UiAutomator2 驱动（npm，不安装到用户环境） | 通过：209 个包，0 个已知漏洞 |
-| 依赖漏洞 | `bench/ios/package-lock.json`：iOS 验收作业专用：Appium 服务端与 XCUITest 驱动（npm，不安装到用户环境） | 通过：218 个包，0 个已知漏洞 |
+| 依赖漏洞 | `bench/android/package-lock.json`：Android 对比作业专用：Appium 服务端与 UiAutomator2 驱动（npm，不安装到用户环境） | 通过：209 个包，4 个已知漏洞（均已登记例外） |
+| 依赖漏洞 | `bench/ios/package-lock.json`：iOS 验收作业专用：Appium 服务端与 XCUITest 驱动（npm，不安装到用户环境） | 通过：219 个包，8 个已知漏洞（均已登记例外） |
 | 自身代码 | `src/`，bandit 静态扫描 | 通过：0 个未处理问题，45 处经评估标注（理由见下） |
 | 许可证 | 运行环境 131 个分发包、工具链与对比作业 110 个（含间接依赖） | 通过：其余在白名单内，text-unidecode 经人工审查（见下） |
 | npm 锁文件 | 227 个包（含间接依赖）：哈希、来源、许可证 | 通过：全部来自 npm 官方仓库、带 sha512；许可证在白名单内，BlueOak-1.0.0、CC-BY-3.0、WTFPL 经人工审查（见下） |
 | 组件登记 | 41 个直接依赖与 CI 动作 | 通过：与代码声明一致 |
-| 漏洞例外 | 例外登记表 | 通过：4 条 |
+| 漏洞例外 | 例外登记表 | 通过：11 条 |
 
 ## 漏洞明细
 
 | 编号 | 组件 | 版本 | 修复版本 | 锁文件 | 处理 |
 |---|---|---|---|---|---|
-| CVE-2026-137940（GHSA-rr9w-vmjp-9cg9） | pillow | 13.0.0 | 暂无 | `requirements/bench.txt` | 已登记例外，2027-01-26 到期：2026-12-22 公告（GHSA-rr9w-vmjp-9cg9，中危）：`ImageMath` 对模式 `I` 的图像做整除或取模，`INT32_MIN` 除以 -1 时进程崩溃。没有修复版本，13.0.0 是最新版。框架只用 `Image`、`ImageChops`、`ImageDraw`、`ImageFilter`，不用 `ImageMath`；装进来的所有包里也没有别的地方用它（2026-12-26 逐个搜过）。用例自己对不可信的图像调用 `ImageMath` 才会碰到。pillow 出修复版后升级并删除本条。2026-12-26 评估 |
-| CVE-2026-137940（GHSA-rr9w-vmjp-9cg9） | pillow | 13.0.0 | 暂无 | `requirements/ci-noai.txt` | 已登记例外，2027-01-26 到期：2026-12-22 公告（GHSA-rr9w-vmjp-9cg9，中危）：`ImageMath` 对模式 `I` 的图像做整除或取模，`INT32_MIN` 除以 -1 时进程崩溃。没有修复版本，13.0.0 是最新版。框架只用 `Image`、`ImageChops`、`ImageDraw`、`ImageFilter`，不用 `ImageMath`；装进来的所有包里也没有别的地方用它（2026-12-26 逐个搜过）。用例自己对不可信的图像调用 `ImageMath` 才会碰到。pillow 出修复版后升级并删除本条。2026-12-26 评估 |
-| CVE-2026-137940（GHSA-rr9w-vmjp-9cg9） | pillow | 13.0.0 | 暂无 | `requirements/ci.txt` | 已登记例外，2027-01-26 到期：2026-12-22 公告（GHSA-rr9w-vmjp-9cg9，中危）：`ImageMath` 对模式 `I` 的图像做整除或取模，`INT32_MIN` 除以 -1 时进程崩溃。没有修复版本，13.0.0 是最新版。框架只用 `Image`、`ImageChops`、`ImageDraw`、`ImageFilter`，不用 `ImageMath`；装进来的所有包里也没有别的地方用它（2026-12-26 逐个搜过）。用例自己对不可信的图像调用 `ImageMath` 才会碰到。pillow 出修复版后升级并删除本条。2026-12-26 评估 |
+| GHSA-69rp-mmxg-f33g | @isaacs/nonrecursive-glob-match | 1.1.0 | 不在 >=1.0.1 <=1.1.10 内的版本 | `bench/ios/package-lock.json` | 已登记例外，2027-01-26 到期：缓存不淘汰，占用内存（中危）。打包在 appium-xcuitest-driver 13.9.4 里，只在 iOS 验收作业里（`bench/ios`），不分发给用户。匹配的模式来自驱动自己的代码和作业的配置，没有不可信的输入；最坏的结果是这个 CI 作业失败。13.17.11 不再带 minimatch（2027-01-01 发布），不满 14 天；2027-01-16 起升级并删除本条。2027-01-02 评估 |
+| GHSA-69rp-mmxg-f33g | minimatch | 11.0.12 | 不在 >=11.0.0 <=11.0.22 内的版本 | `bench/ios/package-lock.json` | 已登记例外，2027-01-26 到期：缓存不淘汰，占用内存（中危）。打包在 appium-xcuitest-driver 13.9.4 里，只在 iOS 验收作业里（`bench/ios`），不分发给用户。匹配的模式来自驱动自己的代码和作业的配置，没有不可信的输入；最坏的结果是这个 CI 作业失败。13.17.11 不再带 minimatch（2027-01-01 发布），不满 14 天；2027-01-16 起升级并删除本条。2027-01-02 评估 |
+| GHSA-p9q2-3w37-w9wr | minimatch | 11.0.12 | 不在 >=11.0.0 <11.0.25 内的版本 | `bench/ios/package-lock.json` | 已登记例外，2027-01-26 到期：编译特定模式耗时过长（中危）。打包在 appium-xcuitest-driver 13.9.4 里，只在 iOS 验收作业里（`bench/ios`），不分发给用户。匹配的模式来自驱动自己的代码和作业的配置，没有不可信的输入；最坏的结果是这个 CI 作业失败。13.17.11 不再带 minimatch（2027-01-01 发布），不满 14 天；2027-01-16 起升级并删除本条。2027-01-02 评估 |
+| GHSA-x3pc-7mcg-p4r2 | minimatch | 11.0.12 | 不在 >=11.0.8 <11.0.14 内的版本 | `bench/ios/package-lock.json` | 已登记例外，2027-01-26 到期：特定模式占用大量内存（中危）。打包在 appium-xcuitest-driver 13.9.4 里，只在 iOS 验收作业里（`bench/ios`），不分发给用户。匹配的模式来自驱动自己的代码和作业的配置，没有不可信的输入；最坏的结果是这个 CI 作业失败。13.17.11 不再带 minimatch（2027-01-01 发布），不满 14 天；2027-01-16 起升级并删除本条。2027-01-02 评估 |
+| CVE-2026-137940（GHSA-rr9w-vmjp-9cg9） | pillow | 13.0.0 | 暂无 | `requirements/bench.txt` | 已登记例外，2027-01-26 到期：2026-12-22 公告（GHSA-rr9w-vmjp-9cg9，中危）：`ImageMath` 对模式 `I` 的图像做整除或取模，`INT32_MIN` 除以 -1 时进程崩溃。修复版 13.1.0 在 2027-01-02 发布，同时修了另外几十个图像解析的问题（1 个严重、6 个高危）；2027-01-16 满 14 天冷静期后升级。锁文件只用在 CI 和开发环境，打开的是测试自己的图片；用户新装时得到的已经是 13.1.0。框架只用 `Image`、`ImageChops`、`ImageDraw`、`ImageFilter`，不用 `ImageMath`；装进来的所有包里也没有别的地方用它（2026-12-26 逐个搜过）。用例自己对不可信的图像调用 `ImageMath` 才会碰到。升级后删除本条。2027-01-02 重新评估 |
+| CVE-2026-137940（GHSA-rr9w-vmjp-9cg9） | pillow | 13.0.0 | 暂无 | `requirements/ci-noai.txt` | 已登记例外，2027-01-26 到期：2026-12-22 公告（GHSA-rr9w-vmjp-9cg9，中危）：`ImageMath` 对模式 `I` 的图像做整除或取模，`INT32_MIN` 除以 -1 时进程崩溃。修复版 13.1.0 在 2027-01-02 发布，同时修了另外几十个图像解析的问题（1 个严重、6 个高危）；2027-01-16 满 14 天冷静期后升级。锁文件只用在 CI 和开发环境，打开的是测试自己的图片；用户新装时得到的已经是 13.1.0。框架只用 `Image`、`ImageChops`、`ImageDraw`、`ImageFilter`，不用 `ImageMath`；装进来的所有包里也没有别的地方用它（2026-12-26 逐个搜过）。用例自己对不可信的图像调用 `ImageMath` 才会碰到。升级后删除本条。2027-01-02 重新评估 |
+| CVE-2026-137940（GHSA-rr9w-vmjp-9cg9） | pillow | 13.0.0 | 暂无 | `requirements/ci.txt` | 已登记例外，2027-01-26 到期：2026-12-22 公告（GHSA-rr9w-vmjp-9cg9，中危）：`ImageMath` 对模式 `I` 的图像做整除或取模，`INT32_MIN` 除以 -1 时进程崩溃。修复版 13.1.0 在 2027-01-02 发布，同时修了另外几十个图像解析的问题（1 个严重、6 个高危）；2027-01-16 满 14 天冷静期后升级。锁文件只用在 CI 和开发环境，打开的是测试自己的图片；用户新装时得到的已经是 13.1.0。框架只用 `Image`、`ImageChops`、`ImageDraw`、`ImageFilter`，不用 `ImageMath`；装进来的所有包里也没有别的地方用它（2026-12-26 逐个搜过）。用例自己对不可信的图像调用 `ImageMath` 才会碰到。升级后删除本条。2027-01-02 重新评估 |
 | CVE-2026-126190（GHSA-mmhr-3c5m-f64f） | soupsieve | 2.10 | 4.0.0 | `requirements/ci.txt` | 已登记例外，2027-03-06 到期：只在 Python 3.11.0–3.11.4 上（锁文件里 3.11.5 起是修复版 4.0；4.0 和 3.0.2 都要求 Python ≥ 3.11.5，这几个 3.11 补丁版本没有修复版可装）。只随可选组 `[inspect]` 装进来，由 inspect-ai 经 beautifulsoup4 使用；框架不导入 beautifulsoup4 / soupsieve，也不把不可信的 HTML 或 CSS 选择器交给它。公告：Soup Sieve: Polynomial-time denial of service in the descendant combinator（高危）。原来记在"已知但不在扫描范围内的"：扫描只按跑扫描的那个 Python 读锁文件，看不到这一行；2026-12-06 起锁文件的每个分支都扫描，它进了这张表。在这些 Python 版本上装 `[inspect]` 的，建议升级到 3.11.5 以上 |
 | CVE-2026-126191（GHSA-6655-6qjp-jx7x） | soupsieve | 2.10 | 3.0.2 | `requirements/ci.txt` | 已登记例外，2027-03-06 到期：只在 Python 3.11.0–3.11.4 上（锁文件里 3.11.5 起是修复版 4.0；4.0 和 3.0.2 都要求 Python ≥ 3.11.5，这几个 3.11 补丁版本没有修复版可装）。只随可选组 `[inspect]` 装进来，由 inspect-ai 经 beautifulsoup4 使用；框架不导入 beautifulsoup4 / soupsieve，也不把不可信的 HTML 或 CSS 选择器交给它。公告：Soup Sieve: Exponential ReDoS in selector compilation via \9-run in CSS_ESCAPES/IDENTIFIER（高危）。原来记在"已知但不在扫描范围内的"：扫描只按跑扫描的那个 Python 读锁文件，看不到这一行；2026-12-06 起锁文件的每个分支都扫描，它进了这张表。在这些 Python 版本上装 `[inspect]` 的，建议升级到 3.11.5 以上 |
 | CVE-2026-126193（GHSA-7g44-g9rc-x53w） | soupsieve | 2.10 | 3.0.2 | `requirements/ci.txt` | 已登记例外，2027-03-06 到期：只在 Python 3.11.0–3.11.4 上（锁文件里 3.11.5 起是修复版 4.0；4.0 和 3.0.2 都要求 Python ≥ 3.11.5，这几个 3.11 补丁版本没有修复版可装）。只随可选组 `[inspect]` 装进来，由 inspect-ai 经 beautifulsoup4 使用；框架不导入 beautifulsoup4 / soupsieve，也不把不可信的 HTML 或 CSS 选择器交给它。公告：Soup Sieve: Uncontrolled recursion in CSS parser lets nested pseudo-class selectors exhaust the Python call stack（中危）。原来记在"已知但不在扫描范围内的"：扫描只按跑扫描的那个 Python 读锁文件，看不到这一行；2026-12-06 起锁文件的每个分支都扫描，它进了这张表。在这些 Python 版本上装 `[inspect]` 的，建议升级到 3.11.5 以上 |
+| GHSA-25qv-j4h4-x525 | ws | 8.23.1 | 不在 >=8.0.0 <8.23.4 内的版本 | `bench/android/package-lock.json` | 已登记例外，2027-01-26 到期：解析帧时阻塞事件循环（高危）。只在 Appium 的两个 CI 作业里（`bench/android`、`bench/ios`），不分发给用户。Appium 服务端只监听 `127.0.0.1`，连它的只有作业自己起的客户端和它自己起的设备端服务，没有不可信的一方能发 WebSocket 帧；最坏的结果是这个 CI 作业失败。修复版 ws 8.23.4 由 appium 4.2.0、appium-uiautomator2-driver 10.13.4、appium-xcuitest-driver 13.17.11 带来（2026-12-29 到 2027-01-01 发布），都不满 14 天；2027-01-16 起升级这三个并删除本条。2027-01-02 评估 |
+| GHSA-25qv-j4h4-x525 | ws | 8.23.1, 8.23.2 | 不在 >=8.0.0 <8.23.4 内的版本 | `bench/ios/package-lock.json` | 已登记例外，2027-01-26 到期：解析帧时阻塞事件循环（高危）。只在 Appium 的两个 CI 作业里（`bench/android`、`bench/ios`），不分发给用户。Appium 服务端只监听 `127.0.0.1`，连它的只有作业自己起的客户端和它自己起的设备端服务，没有不可信的一方能发 WebSocket 帧；最坏的结果是这个 CI 作业失败。修复版 ws 8.23.4 由 appium 4.2.0、appium-uiautomator2-driver 10.13.4、appium-xcuitest-driver 13.17.11 带来（2026-12-29 到 2027-01-01 发布），都不满 14 天；2027-01-16 起升级这三个并删除本条。2027-01-02 评估 |
+| GHSA-8862-65x6-997w | ws | 8.23.1 | 不在 >=8.0.0 <8.23.4 内的版本 | `bench/android/package-lock.json` | 已登记例外，2027-01-26 到期：超过长度上限后没有停止解压（高危）。只在 Appium 的两个 CI 作业里（`bench/android`、`bench/ios`），不分发给用户。Appium 服务端只监听 `127.0.0.1`，连它的只有作业自己起的客户端和它自己起的设备端服务，没有不可信的一方能发 WebSocket 帧；最坏的结果是这个 CI 作业失败。修复版 ws 8.23.4 由 appium 4.2.0、appium-uiautomator2-driver 10.13.4、appium-xcuitest-driver 13.17.11 带来（2026-12-29 到 2027-01-01 发布），都不满 14 天；2027-01-16 起升级这三个并删除本条。2027-01-02 评估 |
+| GHSA-8862-65x6-997w | ws | 8.23.1, 8.23.2 | 不在 >=8.0.0 <8.23.4 内的版本 | `bench/ios/package-lock.json` | 已登记例外，2027-01-26 到期：超过长度上限后没有停止解压（高危）。只在 Appium 的两个 CI 作业里（`bench/android`、`bench/ios`），不分发给用户。Appium 服务端只监听 `127.0.0.1`，连它的只有作业自己起的客户端和它自己起的设备端服务，没有不可信的一方能发 WebSocket 帧；最坏的结果是这个 CI 作业失败。修复版 ws 8.23.4 由 appium 4.2.0、appium-uiautomator2-driver 10.13.4、appium-xcuitest-driver 13.17.11 带来（2026-12-29 到 2027-01-01 发布），都不满 14 天；2027-01-16 起升级这三个并删除本条。2027-01-02 评估 |
+| GHSA-rx28-c24h-x234 | ws | 8.23.1 | 不在 >=8.0.0 <8.23.2 内的版本 | `bench/android/package-lock.json` | 已登记例外，2027-01-26 到期：保留缓冲区导致内存耗尽（高危）。只在 Appium 的两个 CI 作业里（`bench/android`、`bench/ios`），不分发给用户。Appium 服务端只监听 `127.0.0.1`，连它的只有作业自己起的客户端和它自己起的设备端服务，没有不可信的一方能发 WebSocket 帧；最坏的结果是这个 CI 作业失败。修复版 ws 8.23.4 由 appium 4.2.0、appium-uiautomator2-driver 10.13.4、appium-xcuitest-driver 13.17.11 带来（2026-12-29 到 2027-01-01 发布），都不满 14 天；2027-01-16 起升级这三个并删除本条。2027-01-02 评估 |
+| GHSA-rx28-c24h-x234 | ws | 8.23.1, 8.23.2 | 不在 >=8.0.0 <8.23.2 内的版本 | `bench/ios/package-lock.json` | 已登记例外，2027-01-26 到期：保留缓冲区导致内存耗尽（高危）。只在 Appium 的两个 CI 作业里（`bench/android`、`bench/ios`），不分发给用户。Appium 服务端只监听 `127.0.0.1`，连它的只有作业自己起的客户端和它自己起的设备端服务，没有不可信的一方能发 WebSocket 帧；最坏的结果是这个 CI 作业失败。修复版 ws 8.23.4 由 appium 4.2.0、appium-uiautomator2-driver 10.13.4、appium-xcuitest-driver 13.17.11 带来（2026-12-29 到 2027-01-01 发布），都不满 14 天；2027-01-16 起升级这三个并删除本条。2027-01-02 评估 |
+| GHSA-w7p6-25gg-jppr | ws | 8.23.1 | 不在 >=8.0.0 <8.23.2 内的版本 | `bench/android/package-lock.json` | 已登记例外，2027-01-26 到期：解析帧时未捕获的 TypeError 让进程退出（高危）。只在 Appium 的两个 CI 作业里（`bench/android`、`bench/ios`），不分发给用户。Appium 服务端只监听 `127.0.0.1`，连它的只有作业自己起的客户端和它自己起的设备端服务，没有不可信的一方能发 WebSocket 帧；最坏的结果是这个 CI 作业失败。修复版 ws 8.23.4 由 appium 4.2.0、appium-uiautomator2-driver 10.13.4、appium-xcuitest-driver 13.17.11 带来（2026-12-29 到 2027-01-01 发布），都不满 14 天；2027-01-16 起升级这三个并删除本条。2027-01-02 评估 |
+| GHSA-w7p6-25gg-jppr | ws | 8.23.1, 8.23.2 | 不在 >=8.0.0 <8.23.2 内的版本 | `bench/ios/package-lock.json` | 已登记例外，2027-01-26 到期：解析帧时未捕获的 TypeError 让进程退出（高危）。只在 Appium 的两个 CI 作业里（`bench/android`、`bench/ios`），不分发给用户。Appium 服务端只监听 `127.0.0.1`，连它的只有作业自己起的客户端和它自己起的设备端服务，没有不可信的一方能发 WebSocket 帧；最坏的结果是这个 CI 作业失败。修复版 ws 8.23.4 由 appium 4.2.0、appium-uiautomator2-driver 10.13.4、appium-xcuitest-driver 13.17.11 带来（2026-12-29 到 2027-01-01 发布），都不满 14 天；2027-01-16 起升级这三个并删除本条。2027-01-02 评估 |
 
 ## 自身代码的标注
 
@@ -101,11 +113,11 @@ bandit 报出、经评估不构成问题的地方，在源码里标注 `# nosec`
 | aiohttp | 3.14.5 | Apache-2.0 AND MIT | 通过 |
 | aioitertools | 0.13.0 | MIT | 通过 |
 | aiosignal | 1.4.0 | Apache Software License | 通过 |
-| annotated-doc | 0.0.5 | MIT | 通过 |
+| annotated-doc | 0.0.7 | MIT | 通过 |
 | annotated-types | 0.8.0 | MIT | 通过 |
 | anthropic | 2.3.0 | Apache Software License | 通过 |
 | anyio | 4.15.1 | MIT | 通过 |
-| appium-python-client | 6.1.5 | Apache-2.0 | 通过 |
+| appium-python-client | 6.7.10 | Apache-2.0 | 通过 |
 | attrs | 26.1.0 | MIT | 通过 |
 | beautifulsoup4 | 4.15.0 | MIT License | 通过 |
 | boto3 | 1.43.117 | Apache-2.0 | 通过 |
@@ -203,7 +215,7 @@ bandit 报出、经评估不构成问题的地方，在源码里标注 `# nosec`
 | sortedcontainers | 2.4.0 | Apache Software License | 通过 |
 | soupsieve | 4.0 | MIT | 通过 |
 | sse-starlette | 3.7.2 | BSD-3-Clause | 通过 |
-| starlette | 1.9.0 | BSD-3-Clause | 通过 |
+| starlette | 1.11.1 | BSD-3-Clause | 通过 |
 | tenacity | 9.2.1 | Apache-2.0 | 通过 |
 | text-unidecode | 1.3 | Artistic-1.0 OR GPL-2.0-or-later (used under Artistic-1.0) | 通过（人工审查：only with the optional [web] group, via pytest-playwright -&gt; python-slugify, which uses it to transliterate test ids into artifact folder names. Dual licensed; we take the Artistic License, not the GPL. Reviewed 2026-11-05） |
 | textual | 8.2.8 | MIT License | 通过 |
@@ -309,7 +321,7 @@ bandit 报出、经评估不构成问题的地方，在源码里标注 `# nosec`
 | 分发包 | 版本 | 许可证 | 结果 |
 |---|---|---|---|
 | adbutils | 2.12.0 | MIT | 通过 |
-| appium-python-client | 6.1.5 | Apache-2.0 | 通过 |
+| appium-python-client | 6.7.10 | Apache-2.0 | 通过 |
 | attrs | 26.1.0 | MIT | 通过 |
 | certifi | 2026.10.23 | Mozilla Public License 2.0 (MPL 2.0) | 通过 |
 | charset-normalizer | 3.5.2 | MIT | 通过 |

@@ -8,7 +8,7 @@
 pip install 'intellipandora[android]'
 ```
 
-uiautomator2 带来 adbutils，adbutils 的 wheel 里自带 `adb`；也会用 PATH 里的 adb。设备可以是真机（打开 USB 调试，见 [在真机上跑](devices.md#android-真机)），也可以是模拟器。第一次连接时，uiautomator2 会把它自带的设备端服务（`u2.jar`）推到设备上运行。
+uiautomator2 带来 adbutils，adbutils 的 wheel 里自带 `adb`；也会用 PATH 里的 adb。设备可以是真机（打开 USB 调试，见 [在真机上跑](devices.md#android-真机)），也可以是模拟器。第一次连接时，uiautomator2 会把它自带的设备端服务（`u2.jar`，3.9 起是 `u2.apk`）推到设备上运行。
 
 ## 配置
 
