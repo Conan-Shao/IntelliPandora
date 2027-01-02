@@ -208,7 +208,7 @@ class TestTheCommand:
         _at = next(_i for _i, _l in enumerate(_lines) if 'test_web.py::test_web_other' in _l)
         assert _lines[_at - 1] == '  产品缺陷（1）：对照需求核对实际值，确认后提缺陷'
         assert _lines[_at].endswith('test_web.py::test_web_other  高置信 · api 上的判定不成立：被测系统返回的值与判定不符')
-        assert _lines[_at + 1] == '      金额一致：got 3, want 5'
+        assert _lines[_at + 1] == '      │ 金额一致：got 3, want 5'
         assert not any('test_api' in _l for _l in _lines)
 
     def test_only_the_green_shard_exits_zero(self, tmp_path, shards):

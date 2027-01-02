@@ -230,9 +230,9 @@ class TestAFailureExpected:
                                env=dict(os.environ, IPANDORA_REPORTS_DIR=str(tmp_path / 'reports')))
         _lines = [_l.strip() for _l in _done.stdout.splitlines()]
         _at = _lines.index('2 条预期失败（xfail），不计入通过率：')
-        assert _lines[_at + 1].endswith('::test_known  #12: answers 500')
+        assert _lines[_at + 1].endswith('::test_known  「#12: answers 500」')
         _at = _lines.index('1 条标了 xfail 却通过了：缺陷可能已经修好，去掉标记：')
-        assert _lines[_at + 1].endswith('::test_fixed  #13')
+        assert _lines[_at + 1].endswith('::test_fixed  「#13」')
         assert '1 条什么都没测到，不计入通过率' in _lines
 
 

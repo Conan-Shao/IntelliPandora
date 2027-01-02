@@ -21,6 +21,7 @@
 | #271 | 路径里带引号的空键 `['']` 读的是空键本身 | 判定的路径里写了 `['']` 或 `[""]` | 判定可能变；没写过这种路径的不受影响 |
 | #292 | 命令没做成时不再返回 0 | 脚本里直接运行 `ipandora mcp`、不带子命令的 `ipandora`，或者 `--baseline` 指向不存在的文件 | 看 #292 一节，确认脚本没有依赖原来的 0 |
 | CR99 | `conftest.py` 里调用 `sys.exit()`，不再返回 0 | 在收尾的钩子（`pytest_unconfigure`）里调用 `sys.exit(0)` 的 | 去掉它；要改退出码的，在调用 `ipandora run` 的脚本里改。看 #323 一节 |
+| #337 | 交给 agent 的内容标明是谁说的；归因不再被响应里的字样带偏 | 读 MCP 返回里 `message`、`detail` 等字段的程序；解析终端输出的脚本；按归因类别统计的 | MCP 的这些字段从字符串变成 `{"from", "quoted"}`；归因类别可能变，通过与否不变；看 #337 一节 |
 | #328 | 钩子改写了失败、吞掉了失败，会说出来 | `conftest.py` 里改写用例结果的；用例里用 `try … except` 包住 `assert_all`、`expect()` 的；用重跑插件的 | 原来通过的可能变成不通过，而且原来的是假通过；看 #328 一节 |
 | #326 | 配置或 `conftest.py` 筛掉的用例会说出来；基线里有的，算判定变弱 | `pytest.ini`、`conftest.py` 里筛用例的；用环境变量分片、又开了 `--fail-on-weakened` 的 | 退出码只在开了 `--fail-on-weakened` 时可能变；看 #326 一节 |
 | #323 | 运行没有跑完，退出码不再是 0 | 用例或被测代码会结束整个进程（`os._exit`、C 扩展、内存不足），或者用 `pytest.exit(returncode=0)`、`session.shouldstop` 提前收工 | 原来是绿的会变红，而且原来有用例没跑；看 #323 一节 |
@@ -156,6 +157,21 @@ grep -rnE "\[''\]|\[\"\"\]" 你的用例目录
 **怎么判断**：升级后把 CI 里的 `ipandora` 命令各跑一次。原来是绿的、现在返回 2，说明那条命令一直没有做成。
 
 **要做什么**：按 `ERROR` 那一行改路径或装上可选组。还没有基线的新项目，先运行一次 `ipandora run --update-baseline`，或者去掉 `--baseline`：默认的 `conf/judgements.json` 不存在时照常运行。
+
+### #337 交给 agent 的内容标明是谁说的
+
+**改了什么**：
+
+- MCP 的 `run_tests`、`explain_failure` 里，被测系统和用例说的话不再是普通字符串，写成 `{"from": 谁说的, "quoted": 原话}`：`message`、`detail`、`collect_error`、`unasserted`、`swallowed`、`judgement_changes`、`triage.analysis`。`pages[]` 里的 `snapshot` 改名为 `quoted`，另有 `from`。`detail` 超过 20000 字符、`explain_failure` 的 `message` 超过 4000 字符时去掉中间。
+- 终端汇总里，不成立的判定那一行前面多了 `│ `；xfail 的原因、没有断言的判定、跳过的原因用「」括着。不可见的控制字符写成转义。
+- `report.json` 顶层多了 `quoted`，原有字段不变；不可见的字符写成 JSON 转义，读出来的数据相同。
+- 归因不再在整段失败信息里找标记。原来响应里写着 `ConnectionError: refused`、`ipandora: login failed` 这类字样，值不对也会归为环境或数据问题；现在归为产品缺陷。试过 17 种这样的响应，原来有 11 种会归错。
+
+**谁会受影响**：自己写了程序读 MCP 返回的；用脚本解析终端输出的；按归因类别统计或告警的。通过还是失败、退出码都不变。
+
+**怎么判断**：在代码里搜 `run_tests`、`explain_failure` 返回值的用法，看有没有把上面那些字段当字符串。归因的变化，用 `ipandora run --compare-with` 对照前后两份报告里同一条用例的 `category`。
+
+**要做什么**：读 `message` 的地方改读 `message["quoted"]`，读 `pages[i]["snapshot"]` 的改读 `pages[i]["quoted"]`。库函数 `RunResult.summary()`、`runner.explain()` 的返回没有变，程序直接用它们更合适。解析终端输出的，改读 `report.json`。
 
 ### #328 失败被改写、被吞掉，会说出来
 

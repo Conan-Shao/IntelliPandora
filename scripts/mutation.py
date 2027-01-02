@@ -292,6 +292,10 @@ FIELD_TESTS = ASSERTION_TESTS + ' --ignore=test/testassertion/test_made.py'
 NOTHING_TO_JUDGE = 'test/testassertion/test_nothing_to_judge.py'
 """Every judgement of core/ with nothing to judge (docs/design/decisions/36 §A3)."""
 
+WHO_IS_SPEAKING = ' '.join('test/testmcp/test_who_is_speaking.py::' + _c
+                           for _c in ('TestQuoting', 'TestTheTerminalsLines', 'TestTheShape'))
+"""Without the ones that run a suite and ask every output: minutes a mutant, and in processes of their own."""
+
 SUITES = {
     # what decides an evaluation's verdict (docs/design/decisions/31 §A2): each
     # module with the tests that guard it. The browser and MCP world tests are
@@ -386,7 +390,9 @@ SUITES = {
         # core/triage/category.py is left out: constants only, which mutmut does not mutate
         ('core/triage/rules.py', ' '.join((
             'test/testtriage/test_triage.py', 'test/testai/test_ai_triage.py', 'test/testskill/test_skill.py',
-            'test/testtriage/test_rules_mutants.py'))),
+            'test/testtriage/test_rules_mutants.py', 'test/testtriage/test_forged_markers.py'))),
+        ('utils/quoted.py', WHO_IS_SPEAKING),
+        ('core/mcp/marked.py', WHO_IS_SPEAKING),
     ),
     # the judgement primitives every case is decided by (docs/design/decisions/33 §A5): a check and its
     # recording, reading a field, a JSONPath, waiting for a condition, the HTTP judgements.

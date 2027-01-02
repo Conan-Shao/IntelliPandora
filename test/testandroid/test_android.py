@@ -206,7 +206,7 @@ class TestTheVerdict:
                       locator_failures=[{'selector': 'Selector [text=Pay]', 'platform': 'android', 'verdict': 'unknown'}],
                       app_events=[{'kind': 'crash', 'package': PACKAGE, 'detail': 'java.lang.NullPointerException'}])
         assert (_f.category, _f.confidence) == ('defect', 'high')
-        assert _f.reason.startswith('App 崩溃：com.example.shop（java.lang.NullPointerException）')
+        assert _f.reason.startswith('App 崩溃：com.example.shop（「java.lang.NullPointerException」）')
         _anr = classify('t', 'failed', 'x', app_events=[{'kind': 'anr', 'package': PACKAGE, 'detail': ''}])
         assert _anr.reason.startswith('App 无响应（ANR）：com.example.shop。')
 
@@ -214,7 +214,7 @@ class TestTheVerdict:
         _f = classify('t', 'failed', "UiObjectNotFoundError: Selector [text='Login']", locator_failures=[
             {'selector': "Selector [text='Login']", 'platform': 'android', 'verdict': 'stale_selector',
              'identity': {'role': 'Button', 'name': 'Login'}}])
-        assert (_f.category, _f.confidence) == ('harness', 'medium') and '同名控件 Button "Login"' in _f.reason
+        assert (_f.category, _f.confidence) == ('harness', 'medium') and '同名控件 Button 「Login」' in _f.reason
 
     def test_none_of_that_name_is_to_be_confirmed(self):
         _f = classify('t', 'failed', "UiObjectNotFoundError: Selector [text='Gone']", locator_failures=[

@@ -40,31 +40,33 @@ class Command(CommandBase):
             from ipandora.core.report.junit import write_to
             _paths['junit'] = write_to(_report, options.junit_xml)
 
+        from ipandora.run.summary import Printer, doubtful_lines, failure_lines, left_out_lines
+        _say = Printer()
         _verdict = _report.verdict
         _basis = _report.pass_rate_basis
-        print('')
-        print('  {}：{}'.format(_verdict['label'], _verdict['sentence']))
-        print('  合并 {} 个分片 · {} 条用例{} · 通过率 {}（{} / {}）'.format(
+        _say('')
+        _say('  {}：{}'.format(_verdict['label'], _verdict['sentence']))
+        _say('  合并 {} 个分片 · {} 条用例{} · 通过率 {}（{} / {}）'.format(
             len(_report.shards), len(_report.cases),
             '（去掉重复 {} 条）'.format(_report.duplicates) if _report.duplicates else '',
             _report.pass_rate, _basis['passed'], _basis['denominator']))
         for _conflict in _report.merge_conflicts[:12]:
-            print('  不一致  {}  {}'.format(_conflict['nodeid'], ' / '.join(
+            _say('  不一致  {}  {}'.format(_conflict['nodeid'], ' / '.join(
                 '{}={}'.format(_s['run_id'], _s['status']) for _s in _conflict['seen'])))
-        from ipandora.run.summary import doubtful_lines, failure_lines, left_out_lines
         for _line in failure_lines(_report, bool(_paths.get('html'))) + left_out_lines(_report, bool(_paths.get('html'))):
-            print(_line)
+            _say(_line)
         for _line in doubtful_lines(_report):
-            print(_line)
+            _say(_line)
         if _report.against_run:
             _run = _report.against_run
-            print('  对比 {}：新失败 {} · 仍失败 {} · 恢复 {}'.format(
+            _say('  对比 {}：新失败 {} · 仍失败 {} · 恢复 {}'.format(
                 _run['run_id'] or '?', len(_run['newly_failing']),
                 len(_run['still_failing']), len(_run['recovered'])))
         if _report.unjudged:
-            print('  FAIL  --fail-on-unverified：{}'.format(_report.unjudged))
-        print('  报告  {}'.format(_paths.get('html')))
-        print('')
+            _say('  FAIL  --fail-on-unverified：{}'.format(_report.unjudged))
+        _say.end()
+        _say('  报告  {}'.format(_paths.get('html')))
+        _say('')
         sys.exit(0 if _verdict['releasable'] else 1)
 
     @property

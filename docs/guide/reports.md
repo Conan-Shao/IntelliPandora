@@ -67,7 +67,7 @@ import ipandora.ai
 ipandora.ai.enable()
 ```
 
-开启后 `explain_failure(run_id)` 的返回里会多一个 `triage.analysis` 字段。
+开启后 `explain_failure(run_id)` 的返回里会多一个 `triage.analysis` 字段，写成 `{"from", "quoted"}`：它是模型的猜测，不是框架的结论。
 
 - **默认关闭**，`pip install intellipandora` 连 LLM SDK 都不装（要装：`pip install intellipandora[ai]`）
 - **它不决定类别**，只在规则分类之上补一句自然语言

@@ -402,7 +402,7 @@ class TestTriage:
 
     @staticmethod
     def _message(*checks):
-        return 'AssertionError: \n' + '\n'.join(str(_c) for _c in checks)
+        return 'AssertionError: Assertion failed ({0}/{0} checks failed)\n\n'.format(len(checks)) + '\n'.join(str(_c) for _c in checks)
 
     def test_a_stable_regression_on_a_device_is_the_products(self):
         _s = _samples([800, 805, 810])

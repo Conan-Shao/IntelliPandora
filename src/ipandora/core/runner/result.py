@@ -74,6 +74,8 @@ class CaseResult:
     """
     retried: int = 0
     """How many goes at it failed before the one that counts."""
+    raised: str = ''
+    """The exception that ended it, type first, as Python writes it: who is speaking is known by that (core/triage/rules.py)."""
     swallowed: List[Dict[str, Any]] = field(default_factory=list)
     """Judgements that did not hold, asserted, whose failure went no further -- and it passed: `claim`, and whether the baseline has it so."""
 
