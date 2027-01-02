@@ -347,6 +347,10 @@ SUITES = {
     'runner': (
         ('core/runner/left_out.py', LEFT_OUT_TESTS),
         ('core/runner/selection.py', LEFT_OUT_TESTS),
+        # without the one in workers and the one in a process of its own
+        ('core/runner/bytecode.py', 'test/testrunner/test_bytecode.py '
+                                    '--deselect=test/testrunner/test_bytecode.py::test_who_is_compiled_again_in_workers '
+                                    '--deselect=test/testrunner/test_bytecode.py::test_a_small_run_compiles_next_to_nothing'),
         ('core/runner/inventory.py', ' '.join((
             'test/testrunner/test_left_out.py::TestTheBaseline',
             'test/testrunner/test_what_the_author_can_do.py::test_an_except_around_the_assertion',
