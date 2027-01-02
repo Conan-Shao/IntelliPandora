@@ -17,11 +17,12 @@ from typing import Any, Dict, List, Optional
 
 from ipandora.core.triage.category import (BLAMES_SYSTEM_UNDER_TEST, Category, Confidence,
                                            NEXT_STEP)
+from ipandora.utils.quoted import said
 
 # Assertion sources, emitted by the assertion layer as "[FAIL] name (src) | expr"
 # Horizontal space only after '|': with \s, a check with an empty expr took
 # the next line of the message as its expr. And the expr part is optional.
-CHECK_LINE = re.compile(r'\[FAIL\][ \t]*(?P<name>.*?)[ \t]*\((?P<src>\w+)\)(?:[ \t]*\|[ \t]*(?P<expr>.*))?$',
+CHECK_LINE = re.compile(r'^[ \t]*(?:E[ \t]+)?\[FAIL\][ \t]*(?P<name>.*?)[ \t]*\((?P<src>\w+)\)(?:[ \t]*\|[ \t]*(?P<expr>.*))?$',
                         re.MULTILINE)
 
 UNREADABLE = re.compile(r"^at '[^']*': (?:no key '[^']*'|expected an? (?:object|list), found (?!NoneType\b)\w+)")
@@ -113,13 +114,14 @@ PERF_THROTTLED = '限速 '                                            # ... whil
 
 NOTHING_READ_MARKER = '每次都出错，没有读到值'                          # core/assertion/wait.py: every read of a wait raised
 EXIT_CALLED_MARKER = '会直接结束整个运行'                             # core/runner/plugin.py: os._exit() in a case
-PROCESS_ENDED = re.compile(r'这条用例运行的时候，进程(?:被 (?P<signal>\S+) 结束|以退出码 (?P<code>\d+) )')     # core/runner/progress.py
+PROCESS_ENDED = re.compile(r'^(?:E\s+)?这条用例运行的时候，进程(?:被 (?P<signal>\S+) 结束|以退出码 (?P<code>\d+) )', re.MULTILINE)     # core/runner/progress.py
 WORKER_CRASHED = re.compile(r"^worker '[^']+' crashed while running ", re.MULTILINE)       # xdist, of the case it was running
 XPASS_MARKER = '[XPASS(strict)]'                                 # pytest: marked xfail(strict=True), and it passed
 
 # Playwright's own words for a browser that is not there, or cannot start for want of system libraries
 BROWSER_MISSING = "Executable doesn't exist at"
 BROWSER_LIBRARIES = 'Host system is missing dependencies'
+BROWSER_BOX = re.compile(r'^(?:E\s+)?(?:[\w.]+: )*[║\s]*' + BROWSER_LIBRARIES, re.MULTILINE)      # in a frame of its own
 PLAYWRIGHT_EXPECT = re.compile(r'^(?:E\s+)?AssertionError: (?:Locator|Page|Response) (?:expected|not expected)', re.MULTILINE)
 PLAYWRIGHT_TIMEOUT = re.compile(r'TimeoutError: ([\w.]+): Timeout (\d+)ms exceeded')
 
@@ -171,9 +173,38 @@ def failed_check_sources(message: str) -> List[str]:
     return _seen
 
 
+# A message of a judgement: from here on it is names, and what the system said. An assert, assert_all(), require() and
+# pytest.raises all begin with one of these.
+_JUDGED = re.compile(r'\s*(?:E\s+)?(?:assert\b|(?:[\w.]+\.)?AssertionError\b|Assertion failed \(|Precondition not met \(|'
+                     r'(?:Failed: )?DID NOT RAISE)')
+_HEADER = re.compile(r'\s*(?:E\s+)?(?:\[FAIL\]|(?:[\w.]+: )?(?:Assertion failed\b|Precondition not met|'
+                     r'Judgement made and never asserted))')
+_LITERAL = re.compile(r"""(?<![\w])(?:b?'(?:[^'\\]|\\.)*(?:'|$)|b?"(?:[^"\\]|\\.)*(?:"|$))""")
+
+
+def _said(text: str, limit: int = 200) -> str:
+    """Quoted, and masked before it is cut: half a token no longer matches its shape, and the report masks no more."""
+    from ipandora.core.report.redact import redact_text
+    return said(redact_text(str(text)), limit)
+
+
+def _begins(message: str, marker: str) -> bool:
+    """
+    Whether the framework, or pytest, said this: a line of what was raised that begins with it, behind the exception's
+    name at most. Anywhere in the message, a service that answered `ipandora: login failed` had its defect put down
+    to the account, and 11 of 17 such answers changed the verdict on whose fault it was (37 §A4).
+    """
+    return re.search(r'^(?:E\s+)?(?:[\w.]+: )*' + re.escape(marker), message, re.MULTILINE) is not None
+
+
+def _own_words(expr: str) -> str:
+    """What a judgement says it saw, without the values: they are quoted, and are the system's."""
+    return _LITERAL.sub("''", expr or '')
+
+
 def _process_finding(message: str) -> Optional[tuple]:
     """Of a case whose process ended while it ran: (category, confidence, reason)."""
-    if EXIT_CALLED_MARKER in message and 'os._exit(' in message:
+    if re.search(r'^(?:E\s+)?(?:Failed: )?os\._exit\([^\n]*' + EXIT_CALLED_MARKER, message, re.MULTILINE):
         return Category.HARNESS, Confidence.MEDIUM, '用例或它调用的代码要结束运行用例的进程（os._exit）：放到子进程里测'
     _ended = PROCESS_ENDED.search(message)
     if _ended is None:
@@ -191,16 +222,22 @@ def _process_finding(message: str) -> Optional[tuple]:
 
 
 def classify(nodeid: str, outcome: str, message: str, locator_failures=None, faults=None,
-             app_events=None, perf=None) -> Finding:
+             app_events=None, perf=None, raised: str = '') -> Finding:
     """
     Classify one case. Pure function of its outcome, its message and, for web
     and Android cases, what core/web.py and core/android.py found out about
     selectors that matched nothing; `faults` are the faults the case injected
     itself (core/faults.py); `app_events` the crashes, ANRs and watchdog kills
     of the mobile app under test while it ran (core/android.py, core/ios.py);
-    `perf` the performance series it measured (core/perf.py).
+    `perf` the performance series it measured (core/perf.py); `raised` the exception that ended it, as Python
+    names it (core/runner/plugin.py). By that, and not by what the message goes on to say, it is known who is
+    speaking; without it -- a run stored by an earlier version -- the message has to do.
     """
     _message = message or ''
+    # of a judgement nothing is the framework's but how it is laid out: no marker is looked for in it
+    _judged = bool(_JUDGED.match(raised or _message))
+    _raised_text = '' if _judged else raised or _message
+    _head = _raised_text.split('\n', 1)[0] if raised else _raised_text
     # what met nothing (core/faults.py) broke nothing: a transport error meanwhile is not its doing
     _missed = [_f for _f in faults or () if _f.get('hit') is False]
     _unhit = bool(_missed) and len(_missed) == len(faults)
@@ -213,7 +250,7 @@ def classify(nodeid: str, outcome: str, message: str, locator_failures=None, fau
                        reason=reason, next_step=NEXT_STEP.get(category, ''),
                        check_sources=sources or [])
 
-    if LOGIN_MARKER in _message:
+    if _begins(_head, LOGIN_MARKER):
         # the provider could not log in: the login endpoint is down, or the
         # account is wrong -- either way the system under test was not tested
         if TRANSPORT_TYPE.search(_message) or any(_t in _message for _t in TRANSPORT_MARKERS):
@@ -221,22 +258,23 @@ def classify(nodeid: str, outcome: str, message: str, locator_failures=None, fau
                             '登录没有完成：登录接口连不上，用例没有执行到被测系统')
         return _finding(Category.DATA, Confidence.HIGH,
                         '登录没有完成：账号、口令或登录流程不对（见失败信息），不是被测系统的缺陷')
-    if STACK_MARKER in _message:
+    if _begins(_head, STACK_MARKER):
         # compose up --wait failed: a service is unhealthy, an image did not pull,
         # a port is taken -- nothing of the system under test was exercised
         _first = next((_l for _l in _message.splitlines() if STACK_MARKER in _l), '')
         return _finding(Category.ENVIRONMENT, Confidence.HIGH,
                         '依赖环境没有起来（{}）：用例没有执行到被测系统'.format(
-                            _first.split(STACK_MARKER, 1)[1].lstrip(': ')[:200] or 'docker compose'))
-    if RESOURCE_WAIT_MARKER in _message:
+                            _said(_first.split(STACK_MARKER, 1)[1].lstrip(': ')) if _first.split(STACK_MARKER, 1)[1].strip(': ')
+                            else 'docker compose'))
+    if _begins(_head, RESOURCE_WAIT_MARKER):
         return _finding(Category.ENVIRONMENT, Confidence.HIGH,
                         '没有开始执行：它声明的共享资源在整个等待期间都被别的用例或运行占着')
-    _process = _process_finding(_message)
+    _process = _process_finding(_raised_text)
     if _process and outcome != 'skipped':
         return _finding(*_process)
     _injected = '、'.join(sorted({str(_f.get('description') or _f.get('kind')) for _f in faults or ()
                                  if _f.get('hit') is not False}))
-    if CASE_TIMEOUT_MARKER in _message and 'pytest-timeout' in _message:
+    if _begins(_head, CASE_TIMEOUT_MARKER) and 'pytest-timeout' in _message:
         if _injected:
             return _finding(Category.INJECTED, Confidence.MEDIUM,
                             '用例超时，而它自己注入了故障（{}）：被测系统在这个故障下没有按时返回'.format(_injected))
@@ -249,81 +287,82 @@ def classify(nodeid: str, outcome: str, message: str, locator_failures=None, fau
         _e = app_events[0]
         _what = {'crash': 'App 崩溃', 'hang': 'App 无响应，被系统看门狗终止'}.get(_e.get('kind'), 'App 无响应（ANR）')
         # what died and why, when the event says: without either, no empty "：" before the full stop
-        _which = '{}{}'.format(_e.get('package') or '', '（{}）'.format(_e['detail'][:160]) if _e.get('detail') else '')
+        _which = '{}{}'.format(_e.get('package') or '', '（{}）'.format(_said(_e['detail'], 160)) if _e.get('detail') else '')
         return _finding(Category.DEFECT, Confidence.HIGH,
                         '{}{}。用例执行期间被测 App 自己出了问题，是产品缺陷'.format(
                             _what, '：' + _which if _which else ''))
 
-    if BROWSER_LIBRARIES in _message or BROWSER_MISSING in _message:
+    if BROWSER_BOX.search(_raised_text) or _begins(_head, BROWSER_MISSING):
         _which = next((_b for _b in ('firefox', 'webkit') if _b + '-' in _message), 'chromium')
         return _finding(Category.ENVIRONMENT, Confidence.HIGH,
                         '浏览器没有装好，用例没有执行。在运行用例的环境里执行 python -m playwright install {}{}（浏览器的版本'
                         '跟着 Playwright 走，升级以后要重新装）'.format('--with-deps ' if BROWSER_LIBRARIES in _message else '', _which))
 
-    if XPASS_MARKER in _message:
+    if _begins(_head, XPASS_MARKER):
         return _finding(Category.HARNESS, Confidence.MEDIUM,
                         '标了 xfail(strict=True) 的用例通过了：它记着的缺陷可能已经修好，核对后去掉标记')
 
-    if UNASSERTED_MARKER in _message and outcome != 'skipped':
+    if _begins(_head, UNASSERTED_MARKER) and outcome != 'skipped':
         # the case dropped a judgement that does not hold: what it says of the system is known once asserted
         return _finding(Category.HARNESS, Confidence.HIGH,
                         '用例写了判定却没有断言，而且判定不成立：先把它交给 assert_all()，再看被测系统对不对')
 
-    if PERF_FAILED_MARKER in _message and outcome != 'skipped':
+    if _begins(_head, PERF_FAILED_MARKER) and outcome != 'skipped':
         # a measurement could not be taken (the app crashed: app_events, above)
         _first = next((_l for _l in _message.splitlines() if PERF_FAILED_MARKER in _l), '')
         _what = _first.split(PERF_FAILED_MARKER, 1)[1].lstrip('：: ')
         if _what.startswith(PERF_LOAD_MARKER):
             # core/perf_web.py: a load did not finish in time (CR44). Throttled, that is the page being too
             # slow on that CPU and network -- held loosely: a server that does not answer looks the same
-            _detail = _what[len(PERF_LOAD_MARKER):].lstrip('：: ')[:240]
+            _detail = _what[len(PERF_LOAD_MARKER):].lstrip('：: ')
             if PERF_THROTTLED in _detail:
                 return _finding(Category.DEFECT, Confidence.LOW,
                                 '限速下页面没有在时限内加载完（{}）：在这个 CPU 和网络下太慢。'
-                                '不限速也加载不完的话，是服务没有应答，那是环境问题'.format(_detail))
+                                '不限速也加载不完的话，是服务没有应答，那是环境问题'.format(_said(_detail, 240)))
             return _finding(Category.ENVIRONMENT, Confidence.MEDIUM,
-                            '页面没有在时限内加载完（{}）：服务没有应答，或者慢得反常'.format(_detail))
+                            '页面没有在时限内加载完（{}）：服务没有应答，或者慢得反常'.format(_said(_detail, 240)))
         if _what.startswith(PERF_ERROR_PAGE_MARKER):
-            _detail = _what[len(PERF_ERROR_PAGE_MARKER):].lstrip('：: ')[:240]
+            _detail = _what[len(PERF_ERROR_PAGE_MARKER):].lstrip('：: ')
             if re.search(r'返回 5\d\d', _detail):
-                return _finding(Category.DEFECT, Confidence.MEDIUM, '被测页面返回服务端错误（{}）'.format(_detail))
+                return _finding(Category.DEFECT, Confidence.MEDIUM, '被测页面返回服务端错误（{}）'.format(_said(_detail, 240)))
             return _finding(Category.HARNESS, Confidence.LOW,
-                            '页面没有打开（{}）：多半是用例给的地址不对，或者没有登录'.format(_detail))
+                            '页面没有打开（{}）：多半是用例给的地址不对，或者没有登录'.format(_said(_detail, 240)))
         if _what.startswith(PERF_BROWSER_MARKER):
             # core/perf_web.py: the page did not answer, or the action left it
             return _finding(Category.ENVIRONMENT, Confidence.MEDIUM,
                             '性能没有测成（{}）：浏览器没有给出性能条目。页面不应答（常见原因是对话框开着），'
-                            '或者动作让页面跳走了'.format(_what[len(PERF_BROWSER_MARKER):].lstrip('：: ')[:200]))
+                            '或者动作让页面跳走了'.format(_said(_what[len(PERF_BROWSER_MARKER):].lstrip('：: '))))
         return _finding(Category.ENVIRONMENT, Confidence.MEDIUM,
                         '性能没有测成（{}）：设备上的命令没有给出应有的输出。也可能是用例给的 Activity 或包名不对'.format(
-                            _what[:200]))
+                            _said(_what)))
 
-    if A11Y_FAILED_MARKER in _message and outcome != 'skipped':
+    if _begins(_head, A11Y_FAILED_MARKER) and outcome != 'skipped':
         # axe-core could not run on the page: nothing about the page's accessibility was learnt
         _first = next((_l for _l in _message.splitlines() if A11Y_FAILED_MARKER in _l), '')
-        _what = _first.split(A11Y_FAILED_MARKER, 1)[1].lstrip('：: ')[:240]
+        _what = _first.split(A11Y_FAILED_MARKER, 1)[1].lstrip('：: ')
         if _what.startswith('include= 的选择器'):
             return _finding(Category.HARNESS, Confidence.MEDIUM,
-                            '无障碍检查没有运行（{}）：用例的问题。页面确实没有这一块的话，那是产品的问题'.format(_what))
+                            '无障碍检查没有运行（{}）：用例的问题。页面确实没有这一块的话，那是产品的问题'.format(_said(_what, 240)))
         if _what.startswith(('没有规则可跑', '页面是空的')):
             return _finding(Category.HARNESS, Confidence.MEDIUM,
-                            '无障碍检查没有运行（{}）：用例的问题。页面一直是空的话，那是产品的问题'.format(_what))
+                            '无障碍检查没有运行（{}）：用例的问题。页面一直是空的话，那是产品的问题'.format(_said(_what, 240)))
         if '不是准入的 axe-core' in _what or '读不到随包分发的 axe-core' in _what:
             return _finding(Category.ENVIRONMENT, Confidence.HIGH,
-                            '无障碍检查没有运行（{}）：框架安装里的 axe-core 不对，重装框架'.format(_what))
+                            '无障碍检查没有运行（{}）：框架安装里的 axe-core 不对，重装框架'.format(_said(_what, 240)))
         return _finding(Category.ENVIRONMENT, Confidence.MEDIUM,
-                        '无障碍检查没有运行（{}）：页面没有应答，什么都没有查到'.format(_what))
+                        '无障碍检查没有运行（{}）：页面没有应答，什么都没有查到'.format(_said(_what, 240)))
 
-    _failed_checks = list(CHECK_LINE.finditer(_message))
+    _failed_checks = list(CHECK_LINE.finditer(_message)) if _HEADER.match(_message) else []
     # pytest.raises that caught nothing names the type it waited for: a judgement that
     # failed, not that error being raised -- `DID NOT RAISE <class '...ConnectionError'>`
     # was "the environment is down" (CR35)
     _not_raised = DID_NOT_RAISE.search(_message)
-    _asserted = bool(_failed_checks) or 'AssertionError' in _message or bool(_not_raised) \
-        or any(_l.lstrip().startswith('assert ') for _l in _message.splitlines())
+    _asserted = bool(_failed_checks) or bool(_not_raised) or (_judged if raised else (
+        'AssertionError' in _message or any(_l.lstrip().startswith('assert ') for _l in _message.splitlines())))
 
     # a wait whose every read raised judged nothing: what it is about is the error
-    _nothing_read = bool(_failed_checks) and all(NOTHING_READ_MARKER in (_m.group('expr') or '') for _m in _failed_checks)
+    _nothing_read = bool(_failed_checks) and all(
+        NOTHING_READ_MARKER in _own_words(_m.group('expr')) for _m in _failed_checks)
     _locator = _locator_finding(locator_failures, _message, _asserted and not _nothing_read)
     if _locator:
         return _finding(*_locator)
@@ -335,18 +374,18 @@ def classify(nodeid: str, outcome: str, message: str, locator_failures=None, fau
     # such message blamed the environment and hid a real defect. A check
     # whose every read was itself a transport error -- eventually() against
     # a node that never answered -- is still the environment.
-    _exprs = [(_m.group('expr') or '') for _m in _failed_checks]
-    _raised = RAISED_TRANSPORT.search(_message)
-    _grpc = GRPC_ANSWER.search(_message)
+    _exprs = [_own_words(_m.group('expr')) for _m in _failed_checks]
+    _raised = RAISED_TRANSPORT.search(_head if raised else _message)
+    _grpc = GRPC_ANSWER.search(_raised_text)
     _answered = _grpc.group(1) if _grpc and _grpc.group(1) not in GRPC_NO_ANSWER and not _raised else ''
     # check=True and a non-zero exit code: the tool answered, and what its stderr says --
     # "upstream timed out" -- is its own account, as a gRPC status's details are (CR35)
-    _exited = bool(CLI_FAILED.search(_message)) and not _raised
+    _exited = bool(CLI_FAILED.search(_head)) and not _raised
     # an MCP server that went away, or answered with an error: what its stderr or its
     # message says ("timed out") is its own account too. The SDK's own two errors for
     # no answer -- not translated when the test drives the SDK itself -- are not answers
-    _gone = MCP_GONE.search(_message) if not _raised else None
-    _mcp_answer = MCP_ANSWER.search(_message) if not _raised else None
+    _gone = MCP_GONE.search(_head) if not _raised else None
+    _mcp_answer = MCP_ANSWER.search(_head) if not _raised else None
     _mcp_silent = ''
     if _mcp_answer and MCP_NO_ANSWER.match(_mcp_answer.group('what')):
         _mcp_silent, _mcp_answer = _mcp_answer.group('what'), None
@@ -367,7 +406,7 @@ def classify(nodeid: str, outcome: str, message: str, locator_failures=None, fau
                             '{}（{}），发生在用例自己注入的故障（{}）期间：不是环境问题'.format(
                                 '命令没有按时结束' if _transport == CLI_TIMEOUT else (
                                     'MCP 服务没有按时应答' if _transport == MCP_TIMEOUT else '传输失败'),
-                                _transport, _marked.group(1)))
+                                _transport, _said(_marked.group(1))))
         if _transport in CLI_NOT_STARTED:
             return _finding(Category.ENVIRONMENT, Confidence.HIGH,
                             '命令没有启动（{}）：可执行文件不存在或不能执行，被测的命令行工具实际上没有运行'.format(_transport))
@@ -394,7 +433,7 @@ def classify(nodeid: str, outcome: str, message: str, locator_failures=None, fau
     if outcome == 'skipped':
         return _finding(Category.DATA, Confidence.HIGH,
                         '前置条件不满足，用例没有执行：{}'.format(
-                            _message.strip().splitlines()[0] if _message.strip() else 'skipped'))
+                            _said(_message.strip().splitlines()[0]) if _message.strip() else 'skipped'))
 
     # Setup or teardown blew up: the harness is broken, not the product.
     if outcome == 'error':
@@ -408,12 +447,12 @@ def classify(nodeid: str, outcome: str, message: str, locator_failures=None, fau
         _code = CODE_ERROR.search(_error.replace(' → ', '\n'))
         if _code:
             return _finding(Category.HARNESS, Confidence.MEDIUM,
-                            '等待期间每次读取都因为用例自己的代码出错（{}），没有判定到被测系统'.format(_code.group(1)[:200]))
+                            '等待期间每次读取都因为用例自己的代码出错（{}），没有判定到被测系统'.format(_said(_code.group(1))))
         return _finding(Category.UNKNOWN, Confidence.LOW,
                         '待确认：等待期间每次读取都出错（{}），没有读到值，谈不上对不对。'
-                        '先看读取为什么出错'.format(_error[:200]))
+                        '先看读取为什么出错'.format(_said(_error)))
 
-    _sources = failed_check_sources(_message)
+    _sources = failed_check_sources(_message) if _failed_checks else []
     if _sources:
         # Only schema checks failed -> the shape changed, not the value.
         if set(_sources) == {'schema'}:
@@ -437,7 +476,7 @@ def classify(nodeid: str, outcome: str, message: str, locator_failures=None, fau
             return _finding(Category.CONTRACT, Confidence.MEDIUM,
                             '判定读的 {} 在响应里读不到（{}）：接口去掉、改名或改了这个字段的结构；'
                             '也可能是用例的字段路径写错了，新写的用例先核对路径{}'.format(
-                                _path, (_lines[0].group('expr') or '').strip()[:160],
+                                _path, _said((_lines[0].group('expr') or '').strip(), 160),
                                 '（共 {} 条判定读不到）'.format(len(_lines)) if len(_lines) > 1 else ''), _sources)
         return _finding(Category.DEFECT, Confidence.HIGH,
                         '{} 上的判定不成立：被测系统返回的值与判定不符'.format('/'.join(_sources)), _sources)
@@ -447,25 +486,25 @@ def classify(nodeid: str, outcome: str, message: str, locator_failures=None, fau
         if _marked:
             return _finding(Category.INJECTED, Confidence.HIGH,
                             'MCP 服务在调用期间断开，发生在用例自己注入的故障（{}）期间：不是环境问题'.format(
-                                _marked.group(1)))
+                                _said(_marked.group(1))))
         if MCP_GONE_BEFORE_MARKER in _gone.group('what'):
             # the session's server went away in an earlier case: that one is the defect, this one was not run
             return _finding(Category.ENVIRONMENT, Confidence.HIGH,
-                            '这条用例没有测到：{}。先看那一次调用所在的用例'.format(_gone.group('what')[:200]))
+                            '这条用例没有测到：{}。先看那一次调用所在的用例'.format(_said(_gone.group('what'))))
         if MCP_EXITED_MARKER in _gone.group('what'):
             return _finding(Category.DEFECT, Confidence.HIGH,
                             'MCP 服务进程在调用期间退出：被测服务自己崩溃了，是产品缺陷（{}）'.format(
-                                _gone.group('what')[:200]))
+                                _said(_gone.group('what'))))
         return _finding(Category.ENVIRONMENT, Confidence.MEDIUM,
                         'MCP 服务的连接在调用期间关闭：服务不在本次运行启动的进程里，分不清是它崩溃还是网络断开')
     if _mcp_silent and not _failed_checks:
         return _finding(Category.ENVIRONMENT, Confidence.MEDIUM,
                         'MCP 服务没有应答（{}）：超时或连接关闭。如果服务是本次运行启动的而它自己退出了，那是缺陷'.format(
-                            _mcp_silent[:120]))
+                            _said(_mcp_silent, 120)))
     if _mcp_answer and not _failed_checks:
         return _finding(Category.DEFECT, Confidence.MEDIUM,
                         'MCP 服务返回了错误（{}）：这是服务的应答，不是传输失败；用例没有预期这个错误'.format(
-                            _mcp_answer.group('what')[:200]))
+                            _said(_mcp_answer.group('what'))))
 
     if _not_raised and not _failed_checks:
         return _finding(Category.DEFECT, Confidence.MEDIUM,
@@ -479,26 +518,26 @@ def classify(nodeid: str, outcome: str, message: str, locator_failures=None, fau
         return _finding(Category.DEFECT, Confidence.MEDIUM,
                         'gRPC 服务返回了 {}：这是服务的应答，不是传输失败；用例没有预期这个状态码'.format(_answered))
 
-    if PLAYWRIGHT_EXPECT.search(_message):
+    if PLAYWRIGHT_EXPECT.match(_message.lstrip()):
         return _finding(Category.DEFECT, Confidence.MEDIUM,
                         '页面上的不是用例期望的（Playwright 的 expect 不成立）：对照失败时的页面快照和截图看实际是什么')
 
     # pytest writes "AssertionError:" only before an explanation of more than one line:
     # `assert total == 3` failing reads "assert 2 == 3", and was "no recognisable sign" (CR29)
-    if 'AssertionError' in _message or _asserted:
+    if _asserted:
         return _finding(Category.DEFECT, Confidence.MEDIUM,
                         '一条普通 assert 不成立；改用 assert_all，失败时会带上实际值和请求证据')
 
-    _missing = FIELD_NOT_THERE.search(_message)
+    _missing = FIELD_NOT_THERE.search(_head or _message)
     if _missing:
         return _finding(Category.CONTRACT, Confidence.MEDIUM,
                         '用例读的字段在响应里不存在（{}）：接口去掉、改名或改了这个字段的结构；'
-                        '也可能是用例写错了字段名，新写的用例先核对'.format(_missing.group(1)[:200]))
-    _code = CODE_ERROR.search(_message)
+                        '也可能是用例写错了字段名，新写的用例先核对'.format(_said(_missing.group(1))))
+    _code = CODE_ERROR.search(_head or _message)
     if _code:
         return _finding(Category.HARNESS, Confidence.MEDIUM,
-                        '用例自己的代码出错（{}），没有走到判定'.format(_code.group(1)[:200]))
-    _waited = PLAYWRIGHT_TIMEOUT.search(_message)
+                        '用例自己的代码出错（{}），没有走到判定'.format(_said(_code.group(1))))
+    _waited = PLAYWRIGHT_TIMEOUT.search(_head or _message)
     if _waited:
         return _finding(Category.UNKNOWN, Confidence.LOW,
                         '待确认：{} 等了 {:g} s 没有等到：页面没有走到用例等的那一步，也可能是用例等错了东西。'
@@ -576,7 +615,7 @@ def _locator_finding(failures, message: str = '', asserted: bool = False):
         return None
     _selector = _f.get('selector', '?')
     _identity = _f.get('identity') or {}
-    _what = '{} "{}"'.format(_identity.get('role', '?'), _identity.get('name', '?'))
+    _what = '{} {}'.format(_identity.get('role', '?'), _said(_identity.get('name', '?')))
     if _f.get('platform') in ('android', 'ios'):
         # core/android.py, core/ios.py: looked for by name in the element tree at the moment of failure --
         # or, for a lookup made inside an app's web view or a website in Safari (core/ios.py), in the page's HTML
@@ -667,5 +706,5 @@ def triage(result, include_skipped: bool = False) -> TriageReport:
                  locator_failures=getattr(_c, 'locator_failures', None),
                  faults=getattr(_c, 'faults', None),
                  app_events=getattr(_c, 'app_events', None),
-                 perf=getattr(_c, 'perf', None))
+                 perf=getattr(_c, 'perf', None), raised=getattr(_c, 'raised', '') or '')
         for _c in _cases])

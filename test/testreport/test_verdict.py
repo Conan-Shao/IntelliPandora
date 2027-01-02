@@ -389,8 +389,8 @@ class TestTheCommand:
         assert _done.returncode == 0, _done.stdout + _done.stderr
         _lines = [_l.strip() for _l in _done.stdout.splitlines()]
         _at = _lines.index('7 处判定写了但没有断言：')
-        assert _lines[_at + 1].endswith('test_left.py:7  total == 2（不成立）')
-        assert _lines[_at + 2].endswith('test_left.py:6  n == 0（成立）')
+        assert _lines[_at + 1].endswith('test_left.py:7  「total == 2」（不成立）')
+        assert _lines[_at + 2].endswith('test_left.py:6  「n == 0」（成立）')
         assert _lines[_at + 6] == '… 共 7 处，完整列表见报告'
         assert '1 处判定不成立，但用例没有断言' in _done.stdout
 

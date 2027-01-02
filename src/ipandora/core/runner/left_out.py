@@ -8,6 +8,8 @@ report, the verdict and the baseline read from them (docs/design/decisions/37 §
 """
 from typing import Any, Dict, Iterable, List, Sequence
 
+from ipandora.utils.quoted import said
+
 COMMAND, ENVIRONMENT, CONFIG, CODE, SKIP = 'command', 'environment', 'config', 'code', 'skip'
 """Where leaving something out was asked for. `skip`: the test file says so itself, for all of it."""
 
@@ -51,7 +53,9 @@ def amount(entries: Sequence[Dict[str, Any]]) -> str:
 def who(one: Dict[str, Any]) -> str:
     """`pytest.ini:2  addopts = -k smoke`"""
     _where = {COMMAND: '命令行', SKIP: '测试文件自己写了跳过'}.get(one.get('origin'), '')
-    return '  '.join(_t for _t in (_where or one.get('where'), one.get('by')) if _t)
+    # what the command line and a file say is configuration; a skip's reason is a sentence the test code wrote
+    _by = said(one['by']) if one.get('origin') == SKIP and one.get('by') else one.get('by')
+    return '  '.join(_t for _t in (_where or one.get('where'), _by) if _t)
 
 
 def by_whom(nodeid: str, entries: Iterable[Dict[str, Any]]) -> str:

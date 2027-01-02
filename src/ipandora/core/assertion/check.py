@@ -139,7 +139,8 @@ class Check:
         if not made.ours(sys._getframe(1)):
             made.use(self)
         _mark = 'GAP' if self.is_gap else ('PASS' if self.ok else 'FAIL')
-        _detail = ' | {}'.format(self.expr) if self.expr else ''
+        # what it saw may have lines of its own, and none of them may pass for the next judgement's (triage reads these)
+        _detail = ' | {}'.format(str(self.expr).replace('\n', '\n      | ')) if self.expr else ''
         return '[{}] {} ({}){}'.format(_mark, self.name, self.src, _detail)
 
 

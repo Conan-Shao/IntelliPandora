@@ -416,7 +416,7 @@ class TestMore:
                          'def test_order():\n    assert 3 + 3 == 6\n', encoding='utf-8')
         _result = _run('tests')
         assert _told(_result) == [('skip', '', 'no gateway here', 'file', ['tests/order/test_b.py'])]
-        assert '测试文件自己写了跳过  no gateway here' in build(_result).verdict['sentence']
+        assert '测试文件自己写了跳过  「no gateway here」' in build(_result).verdict['sentence']
         assert [_c['nodeid'] for _c in _result.weakened] == [ORDER]
 
     def test_testpaths_is_not_the_scope(self, project):
@@ -541,7 +541,7 @@ class TestTheEntries:
         _entries = [left_out.entry('-k x', '', left_out.COMMAND, left_out.CASE, ['a', 'b']),
                     left_out.entry('no driver', '', left_out.SKIP, left_out.FILE, ['f.py'])]
         assert left_out.amount(_entries) == '2 条用例、1 个测试文件' and left_out.amount([]) == ''
-        assert [left_out.who(_e) for _e in _entries] == ['命令行  -k x', '测试文件自己写了跳过  no driver']
+        assert [left_out.who(_e) for _e in _entries] == ['命令行  -k x', '测试文件自己写了跳过  「no driver」']
         assert left_out.who({'by': 'x'}) == 'x' and left_out.count([{'kind': 'case'}]) == 0
 
     def test_a_case_by_its_name_or_what_it_is_part_of(self):

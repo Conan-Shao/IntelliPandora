@@ -18,6 +18,7 @@ from ipandora.core.report.junit import to_junit
 from ipandora.core.report.model import ReportData
 from ipandora.utils.log import logger
 from ipandora.utils.pathutils import PathUtils
+from ipandora.utils.quoted import NOTE, written_out
 
 TEMPLATE = 'conf/static/report.html'
 
@@ -176,6 +177,12 @@ def to_html(report: ReportData, template: str = TEMPLATE) -> str:
     return environment().get_template(template).render(**_context)
 
 
+QUOTED_FIELDS = ('cases[].message', 'cases[].checks[]', 'cases[].exchanges[]', 'cases[].artifacts[].text',
+                 'cases[].unasserted[]', 'cases[].swallowed[]', 'cases[].overruled.raised', 'cases[].xfail', 'gaps[]',
+                 'judgement_changes[]', 'left_out[].by', 'triage.analysis', 'collect_error')
+"""Where report.json has the words of the system under test, a page or the test code: said in the file, under `quoted`."""
+
+
 def to_json(report: ReportData, indent: int = 2) -> str:
     """
     Serialise the report.
@@ -183,7 +190,8 @@ def to_json(report: ReportData, indent: int = 2) -> str:
     Same data as the HTML, and already redacted -- the JSON is a first-class
     artifact, not a debug dump, so it must not be more revealing than the page.
     """
-    return json.dumps(report.to_dict(), ensure_ascii=False, indent=indent)
+    _data = dict(report.to_dict(), quoted={'note': NOTE, 'fields': list(QUOTED_FIELDS)})
+    return written_out(json.dumps(_data, ensure_ascii=False, indent=indent))
 
 
 def write(report: ReportData, directory: str, basename: str = 'report',

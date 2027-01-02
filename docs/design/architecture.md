@@ -15,7 +15,7 @@
 | 入口 | 代码 | 说明 |
 |---|---|---|
 | 命令行 | `run/commands/` | `ipandora run`、`ipandora init`、`ipandora skill`、`ipandora mcp` |
-| MCP | `core/mcp/server.py` | `run_tests` / `explain_failure` / `list_runs` / `build_report`，给 agent 用 |
+| MCP | `core/mcp/server.py` | `run_tests` / `explain_failure` / `list_runs` / `build_report`，给 agent 用；被测系统说的话在这一层标成 `{"from", "quoted"}`（`core/mcp/marked.py`），终端和归因的依据用 `utils/quoted.py` |
 | 库 | `core/runner/api.py` | `run(selector, env, workers, timeout, baseline, update_goldens)` |
 
 ## 一次运行

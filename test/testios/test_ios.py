@@ -315,7 +315,7 @@ class TestTheVerdict:
     def test_a_locator_with_an_element_of_that_name_on_screen_is_the_tests(self):
         _diag = ios.diagnose('accessibility id=Login', ['Login'], PAGE_SOURCE)
         _f = classify('t', 'failed', 'NoSuchElementException: An element could not be located', locator_failures=[_diag])
-        assert (_f.category, _f.confidence) == ('harness', 'medium') and 'Button "Login"' in _f.reason
+        assert (_f.category, _f.confidence) == ('harness', 'medium') and 'Button 「Login」' in _f.reason
 
     def test_none_of_that_name_is_to_be_confirmed(self):
         _diag = ios.diagnose('accessibility id=Checkout', ['Checkout'], PAGE_SOURCE)
@@ -789,7 +789,7 @@ class TestTheWebView:
         _stale = classify('t', 'failed', 'NoSuchElementException', locator_failures=[
             ios.diagnose('css selector=#pay', ['Pay'], PAGE_HTML, web=True)])
         assert (_stale.category, _stale.confidence) == ('harness', 'medium')
-        assert '当时 App 内网页的 HTML 里有同名元素 button "Pay"' in _stale.reason and _stale.reason.endswith('请看网页的 HTML')
+        assert '当时 App 内网页的 HTML 里有同名元素 button 「Pay」' in _stale.reason and _stale.reason.endswith('请看网页的 HTML')
         _gone = classify('t', 'failed', 'NoSuchElementException', locator_failures=[
             ios.diagnose('css selector=#refund', ['refund'], PAGE_HTML, web=True)])
         assert (_gone.category, _gone.confidence) == ('unknown', 'low') and '当时 App 内网页的 HTML 里也没有同名元素' in _gone.reason
@@ -907,7 +907,7 @@ class TestTheVerdictOnAWebsite:
         assert _entry['browser'] is True and _entry['context'] == 'web'
         _stale = classify('t', 'failed', 'NoSuchElementException', locator_failures=[_entry])
         assert (_stale.category, _stale.confidence) == ('harness', 'medium')
-        assert '当时网页的 HTML 里有同名元素 button "pay-now"' in _stale.reason and '网站没有问题' in _stale.reason
+        assert '当时网页的 HTML 里有同名元素 button 「pay-now」' in _stale.reason and '网站没有问题' in _stale.reason
         assert 'App' not in _stale.reason
         _gone = classify('t', 'failed', 'NoSuchElementException', locator_failures=[
             ios.diagnose('link text=Refund', ['Refund'], PAGE_HTML, web=True, browser=True)])

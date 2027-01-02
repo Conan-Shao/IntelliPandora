@@ -202,15 +202,19 @@ class Command(CommandBase):
 
     @staticmethod
     def _print_summary(result, report, paths):
+        from ipandora.run.summary import THEIRS, WIDTH, Printer
+        from ipandora.utils.quoted import said
+        _say = Printer()
+
         def _names(nodeids):
             _short = [_n.rsplit('::', 1)[-1] for _n in nodeids]
             return '、'.join(_short[:3]) + ('…（共 {} 条）'.format(len(_short)) if len(_short) > 3 else '')
 
-        print('')
-        print('  {}  {}'.format('PASS' if result.ok else 'FAIL', result.headline()))
+        _say('')
+        _say('  {}  {}'.format('PASS' if result.ok else 'FAIL', result.headline()))
         _basis = report.pass_rate_basis
-        print('  {}：{}'.format(report.verdict['label'], report.verdict['sentence']))
-        print('  通过率 {}（{} / {}，{}）· {:.2f}s · {}'.format(
+        _say('  {}：{}'.format(report.verdict['label'], report.verdict['sentence']))
+        _say('  通过率 {}（{} / {}，{}）· {:.2f}s · {}'.format(
             report.pass_rate, _basis['passed'], _basis['denominator'], report.pass_rate_note,
             result.duration, result.run_id))
 
@@ -218,121 +222,122 @@ class Command(CommandBase):
         # pytest's own output above shows the error, not what to do about it
         from ipandora.core.runner.api import HINT_PREFIX
         if result.collect_error and HINT_PREFIX in result.collect_error:
-            print('  ' + result.collect_error[result.collect_error.index(HINT_PREFIX):]
-                  .replace('\n', '\n  '))
+            for _line in result.collect_error[result.collect_error.index(HINT_PREFIX):].split('\n'):
+                _say('  ' + _line)
         _left = report.unfinished
         if _left:
-            print('  没有跑完：{}'.format(_left.get('why', '')))
+            _say('  没有跑完：{}'.format(_left.get('why', '')))
             for _what, _which in (('当时正在运行', _left.get('running') or []), ('没有运行', _left.get('cases') or [])):
                 for _node in _which[:5]:
-                    print('    {}  {}'.format(_what, _node))
+                    _say('    {}  {}'.format(_what, _node))
                 _n = _left.get('not_run', 0) if _what == '没有运行' else len(_which)
                 if _n > 5:
-                    print('    … {}的共 {} 条'.format(_what, _n))
+                    _say('    … {}的共 {} 条'.format(_what, _n))
         _base = report.against_baseline
         if _base.get('newly_failing'):
-            print('  基线里通过、这次失败：{}'.format(_names(_base['newly_failing'])))
+            _say('  基线里通过、这次失败：{}'.format(_names(_base['newly_failing'])))
         _run = report.against_run
         if _run:
-            print('  对比 {}（{}）：新失败 {} · 仍失败 {} · 恢复 {}'.format(
+            _say('  对比 {}（{}）：新失败 {} · 仍失败 {} · 恢复 {}'.format(
                 _run['run_id'] or '?', '传入的报告' if _run['source'] == 'argument' else '本机缓存',
                 len(_run['newly_failing']), len(_run['still_failing']), len(_run['recovered'])))
 
         _checks = report.check_totals
         if _checks['passed'] or _checks['failed'] or _checks['gap']:
-            print('  判定 {} 通过 · {} 失败{}'.format(
+            _say('  判定 {} 通过 · {} 失败{}'.format(
                 _checks['passed'], _checks['failed'],
                 ' · {} 未覆盖'.format(_checks['gap']) if _checks['gap'] else ''))
 
         from ipandora.run.summary import doubtful_lines, failure_lines, left_out_lines
         for _line in failure_lines(report, bool(paths.get('html'))):
-            print(_line)
+            _say(_line)
 
         for _grid in report.coverage_matrix:
             if _grid.get('problem'):
-                print('  覆盖 无法识别：{}'.format(_grid['problem']))
+                _say('  覆盖 无法识别：{}'.format(_grid['problem']))
             else:
-                print('  覆盖 {} {}/{}'.format(_grid['title'], _grid['filled'], _grid['total']))
+                _say('  覆盖 {} {}/{}'.format(_grid['title'], _grid['filled'], _grid['total']))
 
         if report.inconclusive:
-            print('  {} 条什么都没测到，不计入通过率'.format(len(report.inconclusive)))
+            _say('  {} 条什么都没测到，不计入通过率'.format(len(report.inconclusive)))
 
         for _what, _which in (('预期失败（xfail），不计入通过率', [_c for _c in report.cases if _c.xfail and not _c.conclusive]),
                               ('标了 xfail 却通过了：缺陷可能已经修好，去掉标记', [_c for _c in report.cases if _c.xfail and _c.conclusive])):
             if _which:
-                print('  {} 条{}：'.format(len(_which), _what))
+                _say('  {} 条{}：'.format(len(_which), _what))
                 for _case in _which[:5]:
-                    print('    {}  {}'.format(_case.nodeid, _case.xfail))
+                    _say('    {}  {}'.format(_case.nodeid, said(_case.xfail, WIDTH)))
                 if len(_which) > 5:
-                    print('    … 共 {} 条，其余在报告里'.format(len(_which)))
+                    _say('    … 共 {} 条，其余在报告里'.format(len(_which)))
 
         _unverified = getattr(result, 'unverified', [])
         if _unverified:
-            print('  {} 条通过了但没有任何判定：{}'.format(
+            _say('  {} 条通过了但没有任何判定：{}'.format(
                 len(_unverified),
                 '、'.join(_c.name for _c in _unverified[:3])
                 + ('…' if len(_unverified) > 3 else '')))
         _gap_only = getattr(result, 'gap_only', [])
         if _gap_only:
-            print('  {} 条只有未覆盖的判定，什么都没判：{}'.format(
+            _say('  {} 条只有未覆盖的判定，什么都没判：{}'.format(
                 len(_gap_only), '、'.join(_c.name for _c in _gap_only[:3]) + ('…' if len(_gap_only) > 3 else '')))
 
         _missed = [_c for _c in report.cases if _c.status == 'GAP' and _c.missed_faults]
         if _missed:
-            print('  {} 条注入的故障没有打中，不计入通过率：'.format(len(_missed)))
+            _say('  {} 条注入的故障没有打中，不计入通过率：'.format(len(_missed)))
             for _case in _missed[:5]:
                 _f = next(_x for _x in _case.faults if _x.get('missed'))
-                print('    {}  {}：{}'.format(_case.name, _f.get('description'), _f.get('hit_why')))
+                _say('    {}  {}：{}'.format(_case.name, _f.get('description'), _f.get('hit_why')))
 
         for _line in doubtful_lines(report):
-            print(_line)
+            _say(_line)
 
         _left = sorted(((_c, _m) for _c in report.cases for _m in _c.unasserted), key=lambda _p: bool(_p[1].get('ok')))
         if _left:
-            print('  {} 处判定写了但没有断言：'.format(len(_left)))
+            _say('  {} 处判定写了但没有断言：'.format(len(_left)))
             for _case, _m in _left[:5]:
-                print('    {}  {}（{}）'.format(_m.get('at') or _case.name, _m.get('claim', ''),
-                                            '成立' if _m.get('ok') else '不成立'))
+                _say('    {}  {}（{}）'.format(_m.get('at') or _case.name, said(_m.get('claim', ''), WIDTH),
+                                               '成立' if _m.get('ok') else '不成立'))
             if len(_left) > 5:
-                print('    … 共 {} 处，完整列表见报告'.format(len(_left)))
+                _say('    … 共 {} 处，完整列表见报告'.format(len(_left)))
 
         _changes = list(getattr(result, 'judgement_changes', []) or [])
         if _changes:
             _weak = [_c for _c in _changes if _c.get('weakening')]
-            print('')
-            print('  判定变化（对比 {}）：{} 处变弱，{} 处其他变化'.format(
+            _say('')
+            _say('  判定变化（对比 {}）：{} 处变弱，{} 处其他变化'.format(
                 result.baseline, len(_weak), len(_changes) - len(_weak)))
             for _change in _changes[:12]:
-                print('    {}'.format(_change.get('line', '')))
+                _say('    {}{}'.format(THEIRS, _change.get('line', '')))
             if len(_changes) > 12:
-                print('    … 共 {} 处，完整列表见报告'.format(len(_changes)))
+                _say('    … 共 {} 处，完整列表见报告'.format(len(_changes)))
 
         for _line in left_out_lines(report, bool(paths.get('html'))):
-            print(_line)
+            _say(_line)
 
         # Printed whether they passed or failed this time, and whether or not
         # they were excluded. A flaky marker that stops being mentioned is a
         # failure that has been parked.
         _deselected = list(getattr(result, 'deselected', []) or [])
         if _deselected:
-            print('  {} 条标记为不稳定、被 --exclude-flaky 排除，未进入本次判定：{}'.format(
+            _say('  {} 条标记为不稳定、被 --exclude-flaky 排除，未进入本次判定：{}'.format(
                 len(_deselected),
                 '、'.join(_n.rsplit('::', 1)[-1] for _n in _deselected[:3])
                 + ('…' if len(_deselected) > 3 else '')))
 
         if report.flaky:
-            print('  {} 条标记为不稳定：{}'.format(
+            _say('  {} 条标记为不稳定：{}'.format(
                 len(report.flaky),
                 '、'.join('{}（{}）'.format(_c.name, _c.flaky)
                           for _c in report.flaky[:3])
                 + ('…' if len(report.flaky) > 3 else '')))
 
+        _say.end()
         if paths.get('html'):
-            print('')
-            print('  报告  {}'.format(paths['html']))
+            _say('')
+            _say('  报告  {}'.format(paths['html']))
         if paths.get('index'):
-            print('  本机存档  {}'.format(paths['index']))
-        print('')
+            _say('  本机存档  {}'.format(paths['index']))
+        _say('')
 
     @property
     def help(self):

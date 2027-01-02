@@ -141,7 +141,7 @@ class TestTheEvidence:
         assert _f['selector'] == 'css selector=button[aria-label="Pay"].primary'
         _finding = classify('t', 'failed', 'NoSuchElementException', locator_failures=[_f])
         assert (_finding.category, _finding.confidence) == ('harness', 'medium')
-        assert '当时 App 内网页的 HTML 里有同名元素 button "Pay"' in _finding.reason
+        assert '当时 App 内网页的 HTML 里有同名元素 button 「Pay」' in _finding.reason
         _kinds = {_a['kind']: _a for _a in _out}
         assert _kinds['webview']['group'] == 'webview' and _kinds['webview']['path'].endswith('-webview.html')
         assert _kinds['webview']['path'].startswith(str(tmp_path) + '/t_case-')

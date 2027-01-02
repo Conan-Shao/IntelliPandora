@@ -263,7 +263,7 @@ class TestTheTerminalSaysWhyEachFailed:
         assert block == [
             '  产品缺陷（1）：对照需求核对实际值，确认后提缺陷',
             '    test_f.py::test_broken  高置信 · api 上的判定不成立：被测系统返回的值与判定不符',
-            '      金额一致：got 3, want 5',
+            '      │ 金额一致：got 3, want 5',
         ]
 
     def test_a_passing_run_lists_nothing(self, tmp_path, reports):
@@ -281,11 +281,11 @@ class TestTheTerminalSaysWhyEachFailed:
         assert [_l.split()[0] for _l in listed if 'test_many' in _l or 'test_two' in _l] == [
             'test_m.py::test_two_wrong', 'test_m.py::test_many[0]', 'test_m.py::test_many[1]',
             'test_m.py::test_many[2]', 'test_m.py::test_many[3]']
-        assert '      金额一致：got 3, want 5（另有 1 条不成立）' in block
-        assert '      长度一致：' + 'x' * 155 + '…' in block           # 160 characters, then clipped
+        assert '      │ 金额一致：got 3, want 5（另有 1 条不成立）' in block
+        assert '      │ 长度一致：' + 'x' * 155 + '…' in block           # 160 characters, then clipped
         assert '    … 共 8 条，其余在报告里' in block
         raised = block.index(next(_l for _l in block if _l.startswith('    test_m.py::test_raises')))
-        assert block[raised + 1] == '      RuntimeError: the fixture data is gone'
+        assert block[raised + 1] == '      │ RuntimeError: the fixture data is gone'
         assert 'report.html' in done.stdout
         # a pass that judged nothing is said elsewhere in the summary, not here as a failure
         assert '1 unverified' in done.stdout and not any('test_judges_nothing' in _l for _l in block)
@@ -335,7 +335,7 @@ class TestTheTerminalSaysWhyEachFailed:
         ''')
         out = ipandora('run', suite, '--no-report', reports=reports, cwd=str(tmp_path)).stdout
         # pytest's own traceback above it quotes the test's source; that is pytest's, not ours
-        assert '      鉴权头：Authorization: ***REDACTED***' in self.block(out)
+        assert '      │ 鉴权头：Authorization: ***REDACTED***' in self.block(out)
         assert not any('eyJhbGci' in _l for _l in self.block(out))
 
     def test_no_hint_when_every_failure_passed_before(self, tmp_path, reports):

@@ -182,6 +182,8 @@ class ResultCollector:
             case.outcome, case.message = ERROR, case.message or NO_RESULT
         if case.outcome in (FAILED, ERROR) or _raised:
             case.swallowed = []                     # it was heard: here, or by what follows
+            if _raised:
+                case.raised = _raised['what'].get('call') or next(iter(_raised['what'].values()))
         if not _raised or case.outcome in (FAILED, ERROR):
             return
         if case.outcome == SKIPPED:
