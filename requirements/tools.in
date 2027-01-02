@@ -4,7 +4,7 @@
 # docs/security/components.md.
 pip-audit==2.10.1
 bandit==1.9.4
-cyclonedx-bom==7.5.0
+cyclonedx-bom==9.0.2
 build==1.6.1
 uv==0.13.9
 # scripts/mutation.py; 3.8.1 was under 14 days old at admission
