@@ -2,4 +2,4 @@
 # docs/design/decisions/14). Installed only by .github/workflows/android-bench.yml,
 # never by users, never by the test jobs. Admitted in docs/security/components.md.
 # The same version as the framework's ios extra takes (6.1.5, admitted 2026-11-24).
-Appium-Python-Client==6.1.5
+Appium-Python-Client==6.7.10
