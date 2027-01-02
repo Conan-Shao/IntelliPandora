@@ -9,6 +9,7 @@ budget, say what it could not have, and leave the driver as it found it.
 """
 import json
 import logging
+import socket
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -254,10 +255,90 @@ class TestWhatCR82Found:
             def jsonrpc_call(self, method, params, timeout):
                 return method, timeout
         _rpc = base._BaseClient.jsonrpc.fget(_Server())
-        with android._u2_limited(7):
+        with android._u2_limited(None, 7):
             assert _rpc.takeScreenshot(1, 80) == ('takeScreenshot', 7)
             assert _rpc.dumpWindowHierarchy(False, 50) == ('dumpWindowHierarchy', 7)
         assert _rpc.takeScreenshot(1, 80) == ('takeScreenshot', base.HTTP_TIMEOUT) and base.HTTP_TIMEOUT > 7
+
+    def test_a_silent_uiautomator2_service_is_waited_for_once(self):
+        """
+        With the library itself and a socket: before 3.9 the connection has adbutils' 600 s whatever the request
+        asks, and the limit above, which the library was seen to read, changed nothing (CR102).
+        """
+        uiautomator2 = pytest.importorskip('uiautomator2')
+        from ipandora.core import android
+        _listening = socket.socket()
+        _listening.bind(('127.0.0.1', 0))
+        _listening.listen(5)
+
+        class _Adb:
+            serial = 'S1'
+            restarted = []
+
+            def create_connection(self, *_):
+                _sock = socket.create_connection(_listening.getsockname())
+                _sock.settimeout(20)                    # adbutils: 600
+                return _sock
+
+            def shell(self, *args, **kwargs):
+                self.restarted.append(args)
+                raise AssertionError('the service was restarted')
+        _device = object.__new__(uiautomator2.Device)
+        for _name, _value in dict(_dev=_Adb(), _process=None, _debug=False, _device_server_port=9008,
+                                  _lock=threading.Lock()).items():
+            setattr(_device, _name, _value)
+        try:
+            with android._u2_limited(_device, 0.3):
+                for _ask in (_device.jsonrpc.takeScreenshot, _device.jsonrpc.dumpWindowHierarchy):
+                    _start = time.monotonic()
+                    with pytest.raises(Exception) as _error:
+                        _ask(1, 80)
+                    assert limits._timed_out(_error.value) and time.monotonic() - _start < 5
+            assert not _device._dev.restarted
+            assert not {'create_connection', 'stop_uiautomator'} & (set(vars(_device)) | set(vars(_device._dev)))
+        finally:
+            _listening.close()
+
+    def test_a_service_that_did_not_answer_is_not_restarted_one_that_died_is(self):
+        """uiautomator2 3.9 on: after any failed request it restarts the service and asks again, a minute and more."""
+        from ipandora.core import android
+
+        class _Device:
+            def __init__(self):
+                self.stopped = []
+                self.stop_uiautomator = self._stop      # its own, which has to be there again after
+
+            def _stop(self, wait=True):
+                self.stopped.append(wait)
+
+            def ask(self, error):
+                try:
+                    raise error
+                except Exception:  # noqa: BLE001
+                    self.stop_uiautomator()
+                    return 'asked again'
+        _device = _Device()
+        _own = _device.stop_uiautomator
+        with android._u2_limited(_device, 1):
+            with pytest.raises(TimeoutError, match='no answer'):
+                _device.ask(TimeoutError('no answer'))
+            assert _device.stopped == []
+            assert _device.ask(ConnectionError('refused')) == 'asked again' and _device.stopped == [True]
+            _device.stop_uiautomator(wait=False)
+            assert _device.stopped == [True, False]
+        assert _device.stop_uiautomator == _own
+        assert _device.ask(TimeoutError('no answer')) == 'asked again'
+
+    def test_a_shorter_limit_of_the_connections_own_is_kept(self):
+        from types import SimpleNamespace
+        from ipandora.core import android
+        for _own, _expected in ((None, 5), (600, 5), (2, 2)):
+            _sock = socket.socket()
+            _sock.settimeout(_own)
+            _device = SimpleNamespace(_dev=SimpleNamespace(create_connection=lambda *_a, _s=_sock: _s))
+            with android._u2_limited(_device, 5):
+                assert _device._dev.create_connection('tcp', 9008).gettimeout() == _expected
+            _sock.close()
 
     def test_a_wrapper_the_driver_had_is_put_back(self, silent, quick):
         # #283 put back only what the class had: a per-instance execute (a recorder, a proxy) was deleted

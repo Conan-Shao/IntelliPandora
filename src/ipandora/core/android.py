@@ -62,6 +62,7 @@ PYTEST_DONT_REWRITE
 import logging
 import os
 import re
+import sys
 import tempfile
 import threading
 import time
@@ -635,16 +636,20 @@ def uninstall() -> None:
 
 class _u2_limited:
     """
-    Within it, a uiautomator2 request made without its own `http_timeout` waits at most `seconds`.
+    Within it, one request to the device's UiAutomator service waits at most `seconds`, whichever uiautomator2 it is.
 
-    uiautomator2 reads its default -- `uiautomator2.base.HTTP_TIMEOUT`, 300 s -- when a request is made, so
-    it is lowered for the block and put back after. Evidence is taken between cases on this thread; a case
-    on another thread of this process would get the lower limit meanwhile, never a higher one.
+    Three things keep it waiting longer. Its default, `uiautomator2.base.HTTP_TIMEOUT`, 300 s, read when a request is
+    made. The connection: before 3.9 it is made by adbutils with adbutils' own 600 s, and the request's is dropped, so
+    lowering the default alone changed nothing (CR102). And since then a request that timed out restarts the service
+    and is sent again. All are put back after. Evidence is taken between cases on this thread; a case on another
+    thread of this process would get the lower limit meanwhile, never a higher one.
     """
 
-    def __init__(self, seconds: float):
+    def __init__(self, device, seconds: float):
+        self.device = device
         self.seconds = seconds
         self._before = None
+        self._put = []                  # type: List[tuple]
 
     def __enter__(self):
         try:
@@ -653,9 +658,38 @@ class _u2_limited:
             return self
         self._before = base.HTTP_TIMEOUT
         base.HTTP_TIMEOUT = min(self._before, self.seconds)
+        _adb = getattr(self.device, '_dev', None)
+        _connect = getattr(_adb, 'create_connection', None)
+        if callable(_connect):
+            def create_connection(*args, **kwargs):
+                _sock = _connect(*args, **kwargs)
+                _now = _sock.gettimeout()
+                _sock.settimeout(self.seconds if _now is None else min(_now, self.seconds))
+                return _sock
+            self._replace(_adb, 'create_connection', create_connection)
+        _stop = getattr(self.device, 'stop_uiautomator', None)
+        if callable(_stop):
+            def stop_uiautomator(*args, **kwargs):
+                from ipandora.core.evidence.limits import _timed_out
+                _why = sys.exc_info()[1]
+                if _why is not None and _timed_out(_why):
+                    raise _why          # called to restart a service that did not answer: once is enough to know
+                return _stop(*args, **kwargs)
+            self._replace(self.device, 'stop_uiautomator', stop_uiautomator)
         return self
 
+    def _replace(self, owner, name: str, by) -> None:
+        _own = getattr(owner, '__dict__', {})
+        self._put.append((owner, name, name in _own, _own.get(name)))
+        setattr(owner, name, by)
+
     def __exit__(self, *exc):
+        while self._put:
+            _owner, _name, _had, _value = self._put.pop()
+            if _had:
+                setattr(_owner, _name, _value)
+            else:
+                delattr(_owner, _name)
         if self._before is not None:
             from uiautomator2 import base
             base.HTTP_TIMEOUT = self._before
@@ -695,11 +729,11 @@ def keep_evidence(nodeid: str, failure: str = '', lookup_failed: bool = False) -
     _out = []
     _xml = None
     _unanswered = ''
-    # uiautomator2 waits up to 300 s for each request: a device whose UiAutomator service stopped answering
-    # held a failing case 11 minutes in this hook, and the next one as long (CR82). Each request here
+    # uiautomator2 waits up to ten minutes for each request: a device whose UiAutomator service stopped answering
+    # held a failing case as long in this hook, and the next one again (CR82, CR102). Each request here
     # waits EVIDENCE_TIMEOUT; one that gets no answer stops the next. The log is read over adb, not from
     # the service, so it is still taken.
-    with _u2_limited(EVIDENCE_TIMEOUT):
+    with _u2_limited(_s.device, EVIDENCE_TIMEOUT):
         try:
             _s.device.screenshot(_base + '.png')
             _out.append({'kind': 'screenshot', 'path': os.path.abspath(_base + '.png'), 'group': _s.serial})
