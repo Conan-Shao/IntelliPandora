@@ -386,3 +386,59 @@ class TestArgumentAssembly:
         result = run(sample_suite, extra_args=['-k', 'that_passes'],
                      persist=False, quiet=True)
         assert result.total == 1
+
+
+class TestAfterABrokenConftest:
+    """In one process, as an agent's MCP server is: it writes a conftest.py that fails, mends it, and runs again (CR100)."""
+
+    CASE = 'import helper_beside_it\n\n\ndef test_value(value):\n    assert (value, helper_beside_it.X) == (1, 2)\n'
+    GOOD = 'import helper_beside_it\nimport pytest\n\n\n@pytest.fixture\ndef value():\n    return 1\n'
+
+    def _project(self, path, conftest, helper='X = 2\n'):
+        (path / 'tests').mkdir(parents=True, exist_ok=True)
+        (path / 'pytest.ini').write_text('[pytest]\npythonpath = .\n', encoding='utf-8')
+        (path / 'helper_beside_it.py').write_text(helper, encoding='utf-8')
+        (path / 'tests' / 'test_value.py').write_text(self.CASE, encoding='utf-8')
+        (path / 'tests' / 'conftest.py').write_text(conftest, encoding='utf-8')
+
+    def _run(self, path, monkeypatch):
+        monkeypatch.chdir(path)
+        return run('tests', persist=False, quiet=True, baseline='')
+
+    @pytest.mark.parametrize('broken,why', [
+        ('import nothing_of_this_name\n', "No module named 'nothing_of_this_name'"), ('def f(:\n', 'SyntaxError'),
+        ('raise RuntimeError("no account today")\n', 'no account today')])
+    def test_the_next_run_is_of_what_is_there_now(self, tmp_path, monkeypatch, broken, why):
+        import sys
+        _before = set(sys.modules)
+        self._project(tmp_path / 'one', 'import helper_beside_it\n' + broken, helper='X = 1\n')
+        _first = self._run(tmp_path / 'one', monkeypatch)
+        assert not _first.ok and why in _first.collect_error and 'tests/conftest.py' in _first.collect_error
+        assert 'check the selector' not in _first.collect_error
+        assert why in _first.summary()['collect_error'][:100]          # not at the end, where a long path cuts it off
+        assert not {_m for _m in set(sys.modules) - _before if _m.startswith(('tests', 'helper_beside_it'))}
+        self._project(tmp_path / 'one', self.GOOD)
+        assert self._run(tmp_path / 'one', monkeypatch).ok
+        self._project(tmp_path / 'two', self.GOOD)
+        assert self._run(tmp_path / 'two', monkeypatch).ok
+
+    def test_a_namespace_shared_with_an_installed_package_stays(self, tmp_path, monkeypatch):
+        """`acme.lib` installed and `acme.pages` in the project: without `acme`, `acme.lib` has nothing to hang on."""
+        import sys
+        for _dir, _name in ((tmp_path / 'site-packages', 'lib'), (tmp_path, 'pages')):
+            (_dir / 'acme_of_cr100').mkdir(parents=True)
+            (_dir / 'acme_of_cr100' / (_name + '.py')).write_text('X = 1\n', encoding='utf-8')
+        self._project(tmp_path, 'import acme_of_cr100.lib\nimport acme_of_cr100.pages\n' + self.GOOD)
+        monkeypatch.syspath_prepend(str(tmp_path / 'site-packages'))
+        try:
+            assert self._run(tmp_path, monkeypatch).ok
+            assert {'acme_of_cr100', 'acme_of_cr100.lib'} <= set(sys.modules) and 'acme_of_cr100.pages' not in sys.modules
+            assert self._run(tmp_path, monkeypatch).ok
+        finally:
+            for _name in [_m for _m in sys.modules if _m.startswith('acme_of_cr100')]:
+                del sys.modules[_name]
+
+    def test_a_selector_that_is_wrong_is_still_called_that(self, tmp_path, monkeypatch):
+        self._project(tmp_path, self.GOOD)
+        monkeypatch.chdir(tmp_path)
+        assert 'check the selector' in run('tests/nothing.py', persist=False, quiet=True, baseline='').collect_error

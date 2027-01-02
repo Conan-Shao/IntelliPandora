@@ -71,6 +71,7 @@ def test_itself():
 
 
 def go(**kw):
+    sys.modules.pop('helper_of_the_suite', None)
     for _name in [_m for _m in sys.modules if _m.startswith('installed_pkg')]:      # as a new process
         del sys.modules[_name]
     return {_c.name: _c.outcome for _c in run('tests', persist=False, quiet=True, baseline='', **kw).cases}
@@ -92,7 +93,7 @@ def _compiled_again(project, workers=None):
     assert kept(_rate).is_file()
     # nothing of the suite's is written, where it is or in the directory that is its
     assert not (project / '__pycache__').exists() and not (project / 'tests' / '__pycache__').exists()
-    assert not [_f for _d, _, _fs in os.walk(project / 'pycache') for _f in _fs]
+    assert in_the_runs_directory(project, 'test_a', 'helper_of', 'conftest') == []
 
     # the edit an agent makes within a second of the run before it
     write(project / 'helper_of_the_suite.py', 'FEE = 2\n')
@@ -151,6 +152,111 @@ def test_a_directory_nobody_may_write_to(project, monkeypatch):
     assert go()['test_installed'] == 'passed'
 
 
+def in_the_runs_directory(project, *names):
+    return sorted(_f.split('.')[0] for _d, _, _fs in os.walk(project / 'pycache') for _f in _fs if _f.startswith(names))
+
+
+class TestPlugins:
+    """pytest rewrites the asserts of an installed plugin, and of what the plugin names, at every run."""
+
+    PLUGIN = 'import helper_of_the_suite\nimport installed_pkg.rate\n\nVALUE = {}\n\n\ndef pytest_report_header():\n    assert VALUE\n'
+    CASE = ('import sys\n\n\ndef test_value():\n    assert sys.modules["installed_pkg.plug"].VALUE == 1\n\n\n'
+            'def test_suite():\n    assert sys.modules["helper_of_the_suite"].FEE == 1\n')
+
+    def _plugin(self, project, value=1):
+        _path = project / 'site-packages' / 'installed_pkg' / 'plug.py'
+        write(_path, self.PLUGIN.format(value))
+        write(project / 'tests' / 'test_a.py', self.CASE)
+        sys.path[:0] = [str(project), str(project / 'site-packages')]
+        return _path
+
+    @pytest.fixture(autouse=True)
+    def _path(self):
+        _was = list(sys.path)
+        yield
+        sys.path[:] = _was
+
+    def test_what_pytest_makes_of_one_is_kept(self, project):
+        _path = self._plugin(project)
+        _all = {'test_value': 'passed', 'test_suite': 'passed'}
+        assert go(extra_args=['-pinstalled_pkg.plug']) == _all
+        assert in_the_runs_directory(project, 'plug') == ['plug'] and not kept(_path).exists()
+        # of the suite's own, loaded by the plugin, nothing: it is an installed module that is being written there
+        assert in_the_runs_directory(project, 'helper_of', 'test_a', 'conftest') == []
+        assert not (project / '__pycache__').exists()
+        _pyc = next((project / 'pycache').rglob('plug.*'))
+        _was = _pyc.stat()
+        write(project / 'helper_of_the_suite.py', 'FEE = 2\n')
+        assert go(extra_args=['-pinstalled_pkg.plug']) == dict(_all, test_suite='failed')
+        assert (_pyc.stat().st_ino, _pyc.stat().st_mtime_ns) == (_was.st_ino, _was.st_mtime_ns)    # taken, not made again
+        # an upgrade: pytest 7 goes by the time and the size, pytest 9 by a digest of the source
+        write(_path, self.PLUGIN.format(2))
+        os.utime(_path, (WHEN + 5, WHEN + 5))
+        assert go(extra_args=['-pinstalled_pkg.plug']) == {'test_value': 'failed', 'test_suite': 'failed'}
+
+    def test_a_test_file_a_plugin_imports_is_not_kept(self, project):
+        """pytest rewrites that one as well, in the middle of writing the plugin."""
+        _path = self._plugin(project)
+        write(project / 'test_shared_of_the_suite.py', 'ROWS = 1\n')
+        write(_path, 'import test_shared_of_the_suite\n\nVALUE = test_shared_of_the_suite.ROWS\n')
+        write(project / 'tests' / 'test_a.py', self.CASE.split('def test_suite')[0])
+        try:
+            assert go(extra_args=['-pinstalled_pkg.plug']) == {'test_value': 'passed'}
+            assert in_the_runs_directory(project, 'plug', 'test_') == ['plug']
+        finally:
+            sys.modules.pop('test_shared_of_the_suite', None)
+
+    def test_pytests_hook_is_its_loader_afterwards(self, project):
+        """pytest asks a plugin it has loaded for that, and warns that its asserts are not rewritten when it is not."""
+        self._plugin(project)
+        write(project / 'tests' / 'test_a.py', 'import sys\n\n\ndef test_loader():\n    m = sys.modules["installed_pkg.plug"]\n'
+              '    assert type(m.__loader__).__name__ == type(m.__spec__.loader).__name__ == "AssertionRewritingHook"\n'
+              '    assert m.VALUE == 1\n\n\ndef test_told():\n    assert sys.dont_write_bytecode is True\n')
+        assert go(extra_args=['-pinstalled_pkg.plug', '-Werror']) == {'test_loader': 'passed', 'test_told': 'passed'}
+
+    @pytest.mark.parametrize('broken', ['tests/test_a.py', 'helper_of_the_suite.py', 'tests/conftest.py',
+                                        'site-packages/installed_pkg/rate.py'])
+    def test_an_import_that_fails_does_not_mention_this(self, project, broken):
+        """A line of the framework's in the traceback, and serial and parallel said different things (CR100)."""
+        write(project / broken, 'import nothing_of_this_name_at_all\n')
+        _run = run('tests', persist=False, quiet=True, baseline='')
+        assert not _run.ok and 'bytecode.py' not in _run.collect_error
+        if 'conftest' not in broken:
+            assert 'nothing_of_this_name_at_all' in _run.collect_error
+
+    def test_none_is_kept_by_a_python_that_writes_none(self, project, monkeypatch):
+        self._plugin(project)
+        monkeypatch.setattr(sys, 'dont_write_bytecode', True)
+        assert go(extra_args=['-pinstalled_pkg.plug'])['test_value'] == 'passed'
+        assert in_the_runs_directory(project, 'plug') == []
+
+    def test_outside_a_run_nothing_is_changed(self):
+        _before = list(sys.meta_path)
+        bytecode.keep_rewritten()
+        assert sys.meta_path == _before
+
+
+def test_a_module_of_the_suite_keeps_nothing_whatever_sys_says(project, tmp_path):
+    _before = bytecode.redirect(str(tmp_path / 'pycache'))
+    sys.path.insert(0, str(project))
+    try:
+        sys.dont_write_bytecode = False
+        _helper = project / 'helper_of_the_suite.py'
+        _module = importlib.import_module('helper_of_the_suite')
+        assert _module.__loader__.get_source('helper_of_the_suite') == 'FEE = 1\n'
+        assert in_the_runs_directory(project, 'helper') == [] and not kept(_helper).exists()
+        _pyc = importlib.util.cache_from_source(str(_helper))
+        write(_helper, 'FEE = 2\n')
+        os.makedirs(os.path.dirname(_pyc), exist_ok=True)
+        py_compile.compile(str(_helper), cfile=_pyc)
+        write(_helper, 'FEE = 3\n')
+        del sys.modules['helper_of_the_suite']
+        assert importlib.import_module('helper_of_the_suite').FEE == 3
+    finally:
+        sys.path.remove(str(project))
+        bytecode.restore(_before)
+
+
 class TestPutBack:
 
     def _state(self):
@@ -166,6 +272,15 @@ class TestPutBack:
                 with pytest.raises(ZeroDivisionError):
                     go()
             assert self._state() == _before
+
+    def test_what_somebody_else_put_there_stays(self, tmp_path):
+        class _Theirs:
+            def find_spec(self, name, path=None, target=None):
+                return None
+        _before, _theirs = bytecode.redirect(str(tmp_path)), _Theirs()
+        sys.meta_path.append(_theirs)
+        bytecode.restore(_before)
+        assert sys.meta_path.pop() is _theirs
 
     def test_one_inside_another(self, tmp_path):
         _before = self._state()

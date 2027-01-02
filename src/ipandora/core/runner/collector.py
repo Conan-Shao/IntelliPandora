@@ -100,6 +100,8 @@ class ResultCollector:
         self._resolved = (-1, [])
         self._config = None
         self.rootdir = ''
+        self.root_for_imports = ''
+        """The same, and known already when a conftest.py could not be imported."""
         self.collected = []  # type: List[str]
         """Every case that was to run, in collection order: one with no result did not run (progress.py)."""
         self.stopped = ''
@@ -110,6 +112,12 @@ class ResultCollector:
             self.cases[nodeid] = CaseResult(nodeid=nodeid, outcome=PASSED)
             self._order.append(nodeid)
         return self.cases[nodeid]
+
+    @pytest.hookimpl(tryfirst=True)
+    def pytest_load_initial_conftests(self, early_config):
+        # before they are imported: when one of them fails there is no pytest_configure, and what it had imported by
+        # then stayed in this process, for every run after it (api._forget_project_modules)
+        self.root_for_imports = str(getattr(early_config, 'rootpath', '') or '')
 
     def pytest_configure(self, config):
         self.rootdir = str(getattr(config, 'rootpath', '') or '')

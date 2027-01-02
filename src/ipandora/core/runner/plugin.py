@@ -219,6 +219,7 @@ def pytest_load_initial_conftests(early_config, parser, args):
 
 
 def pytest_addoption(parser):
+    bytecode.keep_rewritten()           # called as this plugin is registered: `-p` comes before the installed ones
     parser.addoption(
         EXCLUDE_FLAKY_OPTION, action='store_true', default=False,
         help='ipandora: deselect cases marked flaky and report them as excluded')
