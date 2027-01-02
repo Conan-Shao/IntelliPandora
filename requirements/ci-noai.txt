@@ -1631,9 +1631,9 @@ typing-inspection==0.4.5 \
     # via
     #   mcp
     #   pydantic
-uiautomator2==3.7.1 \
-    --hash=sha256:55ccc16f7c52d3035dbc14e1400524e76510dc353f9fc4a0bfa85bf58c51cc67 \
-    --hash=sha256:e7a21bf0840184c319c79804f7b4f40b8b6b46bc98222da2adff24522bf368fe
+uiautomator2==3.14.1 \
+    --hash=sha256:1b7d877e642ddda5de070f767888cc35b09810eabd7fc4fd07c78e46f45371f7 \
+    --hash=sha256:8b0d61b90817716d8a50f97eff4a474b503ffb3b990eb78b1d7032ce84ca1a13
     # via intellipandora (setup.py)
 urllib3==2.8.0 \
     --hash=sha256:0cf3cae568d36aa9576b28dfb35f11328f1cb974ca7647d9475ebb86c75ac6e3 \
