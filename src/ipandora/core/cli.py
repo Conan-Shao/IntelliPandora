@@ -58,6 +58,7 @@ from ipandora.core.assertion.check import Check, Source
 from ipandora.core.assertion.field import Field, that
 from ipandora.core.assertion.jsonpath import MISSING
 from ipandora.core.report.redact import MASK, SECRET_KEYS, redact_text
+from ipandora.utils.quoted import said
 
 DEFAULT_TIMEOUT = 60.0
 """Seconds a command may run when the test gives no `timeout=`. `timeout=None` is no limit."""
@@ -291,7 +292,8 @@ def _stderr_hint(stderr: Any, mask: Iterable[str] = ()) -> str:
     if not _lines:
         return ''
     _tail = ' | '.join(_lines[-3:])
-    return '; stderr: {}'.format(_tail if len(_tail) <= STDERR_SHOWN else '…' + _tail[-STDERR_SHOWN:])
+    # quoted: "ConnectionError: refused" in there is the tool's account, and triage took it for the run's own (CR101)
+    return '; stderr: {}'.format(said(_tail if len(_tail) <= STDERR_SHOWN else '…' + _tail[-STDERR_SHOWN:], STDERR_SHOWN + 1))
 
 
 # --------------------------------------------------------------------------

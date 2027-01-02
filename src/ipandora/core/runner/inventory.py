@@ -174,7 +174,7 @@ def load(path: str) -> Optional[Dict[str, Any]]:
 def save(path: str, inventory: Dict[str, Any]) -> str:
     _dir = os.path.dirname(os.path.abspath(path))
     os.makedirs(_dir, exist_ok=True)
-    with open(path, 'w', encoding='utf-8') as _f:
+    with open(path, 'w', encoding='utf-8', errors='backslashreplace') as _f:
         # one case per block and sorted keys: the file is reviewed as a diff
         json.dump(inventory, _f, ensure_ascii=False, indent=2, sort_keys=True)
         _f.write('\n')

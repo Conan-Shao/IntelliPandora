@@ -500,6 +500,16 @@ class TestTheBaseline:
         assert len(inventory.covered(self.BASE, self._result('x.py::a', scope=['.'], selector='tests'))) == 3
 
 
+def test_whose_hook_it_is_on_every_pytest(request):
+    """On pytest 7.4 `config.hook` is a proxy whose hooks do not say who implements them: the run ended with an error (CR101)."""
+    from types import SimpleNamespace
+    _config = SimpleNamespace(pluginmanager=request.config.pluginmanager, rootpath=request.config.rootpath)
+    assert isinstance(selection.whose(_config, 'pytest_ignore_collect', 'pytest_runtest_setup'), str)
+
+
+INVOCATION_DIR = next(_n for _n in dir(pytest.Config.ArgsSource) if _n.endswith('_DIR'))    # pytest 7.4 spells it INCOVATION_DIR
+
+
 class TestTheScope:
 
     def _config(self, root, *args, cwd='', source='ARGS', ini='pytest.ini'):
@@ -516,7 +526,7 @@ class TestTheScope:
     @pytest.mark.parametrize('args,kw,expected', [
         (['tests'], {}, ['tests']), (['.'], {}, ['.']), ([SMOKE, 'tests/order'], {}, [SMOKE, 'tests/order']),
         (['test_b.py::TestA::test_b'], {'cwd': 'tests/order'}, ['tests/order/test_b.py::TestA::test_b']),
-        (['tests/order'], {'source': 'TESTPATHS'}, ['.']), ([], {'source': 'INVOCATION_DIR', 'cwd': 'tests'}, ['tests']),
+        (['tests/order'], {'source': 'TESTPATHS'}, ['.']), ([], {'source': INVOCATION_DIR, 'cwd': 'tests'}, ['tests']),
         (['a.package'], {}, []), (['tests', 'a.package'], {}, []), (['..'], {}, []), (['tests'], {'ini': ''}, [])])
     def test_as_the_cases_are_named(self, project, args, kw, expected):
         assert selection.scope(self._config(project, *args, **kw)) == expected

@@ -17,7 +17,7 @@ from typing import Any, Dict, List, Optional
 
 from ipandora.core.triage.category import (BLAMES_SYSTEM_UNDER_TEST, Category, Confidence,
                                            NEXT_STEP)
-from ipandora.utils.quoted import said
+from ipandora.utils.quoted import CLOSE, OPEN, said
 
 # Assertion sources, emitted by the assertion layer as "[FAIL] name (src) | expr"
 # Horizontal space only after '|': with \s, a check with an empty expr took
@@ -180,6 +180,9 @@ _JUDGED = re.compile(r'\s*(?:E\s+)?(?:assert\b|(?:[\w.]+\.)?AssertionError\b|Ass
 _HEADER = re.compile(r'\s*(?:E\s+)?(?:\[FAIL\]|(?:[\w.]+: )?(?:Assertion failed\b|Precondition not met|'
                      r'Judgement made and never asserted))')
 _LITERAL = re.compile(r"""(?<![\w])(?:b?'(?:[^'\\]|\\.)*(?:'|$)|b?"(?:[^"\\]|\\.)*(?:"|$))""")
+_QUOTED = re.compile(re.escape(OPEN) + '[^' + OPEN + CLOSE + ']*' + re.escape(CLOSE))
+_LISTED = re.compile(r'(?:\(present| among): .*$', re.DOTALL)
+"""The keys a response had instead, the tools a server offers: names, and the system's."""
 
 
 def _said(text: str, limit: int = 200) -> str:
@@ -199,7 +202,8 @@ def _begins(message: str, marker: str) -> bool:
 
 def _own_words(expr: str) -> str:
     """What a judgement says it saw, without the values: they are quoted, and are the system's."""
-    return _LITERAL.sub("''", expr or '')
+    _expr = _QUOTED.sub("''", expr or '')
+    return _LITERAL.sub("''", _LISTED.sub('', _expr))
 
 
 def _process_finding(message: str) -> Optional[tuple]:

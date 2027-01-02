@@ -76,7 +76,7 @@ def whose(config, *hooks: str) -> str:
     """The implementations of these hooks in the project, or else in installed plugins: one of them did it."""
     _own, _plugins = [], []
     for _hook in hooks:
-        for _impl in getattr(config.hook, _hook).get_hookimpls():
+        for _impl in getattr(config.pluginmanager.hook, _hook).get_hookimpls():
             _code = inspect.unwrap(_impl.function).__code__
             if not _code.co_filename.startswith((_PLUGGY, _PYTEST, _OURS)):
                 (_plugins if _installed(_code.co_filename) else _own).append(

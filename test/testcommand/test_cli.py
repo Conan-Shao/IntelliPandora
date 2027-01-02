@@ -170,7 +170,7 @@ class TestRun:
         _check = cli.exit_ok(_r)
         assert not _check.ok and _check.src == 'api' and _check.claim == 'exit code == 0'
         # the reason the tool gave is in the judgement, on one line
-        assert _check.expr == 'exit code = 2 (expected 0); stderr: reading config | error: no such order'
+        assert _check.expr == 'exit code = 2 (expected 0); stderr: 「reading config | error: no such order」'
 
     def test_a_passed_exit_judgement_does_not_quote_stderr(self, shop):
         assert cli.exit_ok(cli.run(shop + ['say', 'x'])).expr == 'exit code = 0 (expected 0)'
@@ -186,7 +186,7 @@ class TestRun:
         _err = _e.value
         assert isinstance(_err, cli.CommandFailedError) and _err.returncode == 2
         assert 'no such order' in _err.stderr and _err.result.returncode == 2
-        assert str(_err).startswith('命令以 exit 2 结束：') and 'stderr: reading config | error: no such order' in str(_err)
+        assert str(_err).startswith('命令以 exit 2 结束：') and 'stderr: 「reading config | error: no such order」' in str(_err)
         assert cli.run(shop + ['say', 'x'], check=True).returncode == 0
 
     def test_input_goes_to_stdin(self, shop):
@@ -244,7 +244,7 @@ class TestTimeout:
         assert isinstance(_err, cli.CommandTimeoutError) and _err.timeout == 1
         assert _err.output == 'started\n' and _err.stderr == 'working\n'
         assert _err.result.stdout == 'started\n' and _err.result.returncode != 0
-        assert str(_err).startswith('命令在 1 秒内没有结束，已终止：') and str(_err).endswith('stderr: working')
+        assert str(_err).startswith('命令在 1 秒内没有结束，已终止：') and str(_err).endswith('stderr: 「working」')
         [_ex] = case.exchanges
         assert _ex['reason'] == 'timeout' and _ex['error'] == str(_err)
         assert _ex['response_body'] == 'started\n' and _ex['stderr'] == 'working\n' and _ex['ms'] >= 1000
@@ -519,7 +519,7 @@ class TestRedaction:
     def test_a_failed_judgement_quotes_stderr_without_the_credential(self, shop):
         _r = cli.run(shop + ['say', self.SECRET], mask=[self.SECRET])
         _r.returncode = 3
-        assert cli.exit_ok(_r).expr == 'exit code = 3 (expected 0); stderr: said ' + MASK
+        assert cli.exit_ok(_r).expr == 'exit code = 3 (expected 0); stderr: 「said ' + MASK + '」'
 
     def test_what_is_replaced_in_the_arguments(self):
         _shown = cli.shown_args
@@ -669,7 +669,7 @@ class TestTrajectory:
         assert _ok['kind'] == 'tool' and _ok['name'] == os.path.basename(sys.executable) and _ok['error'] == ''
         assert _ok['args']['argv'][-3:] == ['--token', MASK, 'hi'] and _ok['result'] == '--token abc hi\n'
         _failed = cli.run(shop + ['fail'], mask=['order']).as_tool('shop')
-        assert _failed['name'] == 'shop' and _failed['error'] == 'exit 2; stderr: reading config | error: no such ' + MASK
+        assert _failed['name'] == 'shop' and _failed['error'] == 'exit 2; stderr: 「reading config | error: no such ' + MASK + '」'
         assert trajectory.validate([_ok, _failed]).ok
         assert trajectory.tool_errors([_ok, _failed]) == {'calls': 2, 'errored': 1, 'rate': 0.5}
         assert cli.run(shop + ['say', 'abc'], mask='abc').as_tool()['result'] == MASK + '\n'
@@ -931,7 +931,7 @@ class TestR5:
         _failed.returncode = 1
         assert self._plain(cli.exit_ok(_ok)) == ('命令成功（退出码 0）', True, 'exit code = 0 (expected 0)', 'api',
                                                  'exit code == 0')
-        assert self._plain(cli.exit_is(_ok, 2)) == ('退出码为 2', False, 'exit code = 0 (expected 2); stderr: said x',
+        assert self._plain(cli.exit_is(_ok, 2)) == ('退出码为 2', False, 'exit code = 0 (expected 2); stderr: 「said x」',
                                                     'api', 'exit code == 2')
         assert cli.exit_ok(_ok, name='n').name == 'n' and cli.exit_is(_ok, 0, name='n').name == 'n'
         # nothing on stderr: nothing quoted
@@ -942,9 +942,9 @@ class TestR5:
     def test_how_much_of_stderr_a_failed_judgement_quotes(self):
         def _expr(stderr):
             return cli.exit_ok(cli.Result(['x'], 1, '', stderr)).expr[len('exit code = 1 (expected 0)'):]
-        assert _expr('one\ntwo\n\nthree\n  four  \n') == '; stderr: two | three | four'     # the last three lines
-        assert _expr('y' * cli.STDERR_SHOWN) == '; stderr: ' + 'y' * cli.STDERR_SHOWN            # just fits
-        assert _expr('x' + 'y' * cli.STDERR_SHOWN) == '; stderr: …' + 'y' * cli.STDERR_SHOWN     # one more: the end of it
+        assert _expr('one\ntwo\n\nthree\n  four  \n') == '; stderr: 「two | three | four」'     # the last three lines
+        assert _expr('y' * cli.STDERR_SHOWN) == '; stderr: 「' + 'y' * cli.STDERR_SHOWN + '」'            # just fits
+        assert _expr('x' + 'y' * cli.STDERR_SHOWN) == '; stderr: 「…' + 'y' * cli.STDERR_SHOWN + '」'     # one more: the end of it
         assert cli.STDERR_SHOWN == 300
 
     def test_what_is_shown_of_arguments_and_commands(self, shop, case):
@@ -1064,12 +1064,12 @@ class TestR5:
         _says = 'import sys, time; sys.stderr.write("denied for " + sys.argv[1]); sys.stderr.flush(); '
         with pytest.raises(cli.CommandFailedError) as _e:
             cli.run([sys.executable, '-c', _says + 'sys.exit(3)', _secret], check=True, mask=[_secret])
-        assert _secret not in str(_e.value) and str(_e.value).endswith('; stderr: denied for ' + MASK)
+        assert _secret not in str(_e.value) and str(_e.value).endswith('; stderr: 「denied for ' + MASK + '」')
         with pytest.raises(cli.CommandTimeoutError) as _e:
             cli.run([sys.executable, '-c', _says + 'time.sleep(30)', _secret], timeout=1, mask=[_secret])
-        assert _secret not in str(_e.value) and str(_e.value).endswith('; stderr: denied for ' + MASK)
+        assert _secret not in str(_e.value) and str(_e.value).endswith('; stderr: 「denied for ' + MASK + '」')
         # the result a timeout carries is judged like any other: what a judgement quotes of it is masked too
-        assert cli.exit_ok(_e.value.result).expr.endswith('; stderr: denied for ' + MASK)
+        assert cli.exit_ok(_e.value.result).expr.endswith('; stderr: 「denied for ' + MASK + '」')
         assert cli.seen(_e.value.result, 'stderr') == 'denied for ' + MASK
 
     def test_output_that_was_not_captured_is_empty_in_the_evidence(self, shop, case):

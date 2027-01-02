@@ -208,7 +208,7 @@ class TestNoAnswer:
             _err = _e.value
             assert isinstance(_err, mcptest.McpServerGoneError) and _err.code == -32000
             assert str(_err).startswith('MCP 服务进程在调用期间退出：Connection closed; stderr: ')
-            assert str(_err).endswith('fatal: out of cheese') and _err.stderr.endswith('fatal: out of cheese\n')
+            assert str(_err).endswith('fatal: out of cheese」') and _err.stderr.endswith('fatal: out of cheese\n')
             with pytest.raises(mcptest.McpServerGoneError):
                 _server.call_tool('add', {'a': 1, 'b': 1})             # and stays gone
         _crash = next(_e for _e in case.exchanges if _e['url'] == 'tools/call crash')
@@ -292,7 +292,7 @@ class TestNotStarted:
             with mcptest.connect(_dies, timeout=20):
                 pass
         assert str(_e.value) == ('MCP 服务没有起来：握手期间进程已退出（Connection closed）; '
-                                 'stderr: config: no such file shop.toml')
+                                 'stderr: 「config: no such file shop.toml」')
         assert case.exchanges[0]['reason'] == 'not started' and case.exchanges[0]['error'] == str(_e.value)
         assert case.exchanges[0]['stderr'] == 'config: no such file shop.toml\n'
         assert case.exchanges[1]['reason'] == 'closed'                  # the handshake request, never answered
@@ -327,7 +327,7 @@ class TestJudgements:
     def test_a_tool_that_reported_an_error(self, shop):
         _r = shop.call_tool('order', {'order_id': 'missing'})
         _ok = mcptest.tool_ok(_r)
-        assert (_ok.ok, _ok.expr) == (False, 'isError = True: Error executing tool order')
+        assert (_ok.ok, _ok.expr) == (False, 'isError = True: 「Error executing tool order」')
         assert mcptest.tool_error(_r).ok and mcptest.text(_r).contains('Error executing').ok
         _finding = classify('t::c', 'failed', failure(_ok))
         assert (_finding.category, _finding.confidence) == (Category.DEFECT, Confidence.HIGH), _finding
@@ -359,7 +359,7 @@ class TestJudgements:
         _r = types.CallToolResult(content=[types.TextContent(type='text', text='one'),
                                            types.ImageContent(type='image', data='aGk=', mime_type='image/png'),
                                            types.TextContent(type='text', text='two')], is_error=True)
-        assert mcptest.text(_r)._value == 'one\ntwo' and mcptest.tool_ok(_r).expr == 'isError = True: one | two'
+        assert mcptest.text(_r)._value == 'one\ntwo' and mcptest.tool_ok(_r).expr == 'isError = True: 「one | two」'
         assert not (mcptest.structured(_r) == 1).ok                     # two blocks: not one block of JSON
 
 

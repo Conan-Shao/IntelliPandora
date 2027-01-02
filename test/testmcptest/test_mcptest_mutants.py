@@ -44,10 +44,10 @@ class TestToolResults:
 
     def test_an_error_says_why_on_one_line(self):
         _c = mcptest.tool_ok(result('no such\n  order', 'A1', is_error=True), name='付款')
-        assert (_c.name, _c.ok, _c.expr) == ('付款', False, 'isError = True: no such order | A1')
+        assert (_c.name, _c.ok, _c.expr) == ('付款', False, 'isError = True: 「no such order | A1」')
 
     def test_a_long_reason_is_cut(self):
-        assert mcptest.tool_ok(result('x' * 400, is_error=True)).expr == 'isError = True: ' + 'x' * 300
+        assert mcptest.tool_ok(result('x' * 400, is_error=True)).expr == 'isError = True: 「' + 'x' * 300 + '…」'
 
     def test_not_a_result(self):
         assert mcptest.tool_ok({'a': 1}).expr == 'not the result of a tool call (dict)'
@@ -357,11 +357,11 @@ class TestTranslated:
         _s = self.session(tmp_path)
         _first = _s.translated(MCPError(t.CONNECTION_CLOSED, 'Connection closed'))
         assert isinstance(_first, mcptest.McpServerGoneError) and _first.unsent is True
-        assert str(_first) == 'MCP 服务进程在调用期间退出：Connection closed; stderr: Traceback | KeyError: {}'.format(MASK)
+        assert str(_first) == 'MCP 服务进程在调用期间退出：Connection closed; stderr: 「Traceback | KeyError: {}」'.format(MASK)
         assert _first.stderr == 'Traceback\nKeyError: {}\n'.format(MASK)
         _then = _s.translated(MCPError(t.CONNECTION_CLOSED, 'Connection closed'))
         assert str(_then) == '{}：它在用例 test_mcptest_mutants::case 里更早的一次调用中就已经退出; stderr: ' \
-                             'Traceback | KeyError: {}'.format(mcptest.GONE_BEFORE_MARKER, MASK)
+                             '「Traceback | KeyError: {}」'.format(mcptest.GONE_BEFORE_MARKER, MASK)
 
     def test_a_connection_the_test_did_not_start(self, tmp_path):
         _s = self.session(tmp_path, started=False, written='')

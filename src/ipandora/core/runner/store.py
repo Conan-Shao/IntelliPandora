@@ -55,7 +55,7 @@ def save(result: RunResult) -> str:
         _fd = os.open(_file, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
         if hasattr(os, 'fchmod'):           # not on Windows before Python 3.13, nor needed there
             os.fchmod(_fd, 0o600)
-        with os.fdopen(_fd, 'w', encoding='utf-8') as fh:
+        with os.fdopen(_fd, 'w', encoding='utf-8', errors='backslashreplace') as fh:
             json.dump(result.to_dict(), fh, ensure_ascii=False, indent=2)
     except OSError as exc:
         # A run that cannot be archived is still a valid run; do not fail it.

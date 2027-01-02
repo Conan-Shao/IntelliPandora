@@ -93,10 +93,10 @@ class TestValues:
 
     def test_a_message_shown(self):
         _long = ', '.join('item {}'.format(_i) for _i in range(30))
-        assert kafka._shown(message(_long.encode(), key=b'k')).startswith("key=k 'item 0, item 1, ")
+        assert kafka._shown(message(_long.encode(), key=b'k')).startswith("key='k' 'item 0, item 1, ")
         assert kafka._shown(message(_long.encode())).endswith('(truncated; str of {}, {} chars)'.format(
             len(_long), len(_long) + 2))
-        assert kafka._shown(message('plain')) == "'plain'" and kafka._shown(message(None, key='')) == "key= 'None'"
+        assert kafka._shown(message('plain')) == "'plain'" and kafka._shown(message(None, key='')) == "key='' 'None'"
 
 
 class TestConsumed:
@@ -234,7 +234,7 @@ class TestReceived:
         _script = [message(b'm%d' % _i, key=b'k' if _i == 0 else None) for _i in range(5)]
         _r = kafka.received(_Consumer(_script, clock), lambda m: False, within=4.5, name='付款事件')
         assert not _r.ok and _r.message is None and _r.name == '收到消息：付款事件'
-        assert _r.expr == "4.5 s 内收到 5 条消息，都不符合；前几条：key=k 'm0' | 'm1' | 'm2'"
+        assert _r.expr == "4.5 s 内收到 5 条消息，都不符合；前几条：key='k' 'm0' | 'm1' | 'm2'"
         assert _r.claim == 'received on orders where 付款事件 (within 4.5 s)'
 
     def test_a_predicate_that_cannot_read_a_message(self, clock):

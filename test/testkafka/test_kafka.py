@@ -199,7 +199,7 @@ class TestReceived:
         _p.flush(10)
         _got = kafka.received(_c, lambda m: m.key() == b'A1', within=6)
         assert not _got.ok and _got.message is None
-        assert '收到 5 条消息，都不符合' in _got.expr and 'key=B' in _got.expr
+        assert '收到 5 条消息，都不符合' in _got.expr and "key='B" in _got.expr
         assert _got.claim.endswith('where 条件 (within 6 s)')
         _c.close()
 
@@ -438,7 +438,7 @@ class TestR4:
         _p.flush(10)
         _c = kafka.consumer({'bootstrap.servers': cluster, 'enable.partition.eof': True, **QUIET}, topics=[_t])
         _got = kafka.received(_c, lambda m: False, within=8)
-        assert _got.expr == "8 s 内收到 5 条消息，都不符合；前几条：key=B0 'other' | key=B1 'other' | key=B2 'other'"
+        assert _got.expr == "8 s 内收到 5 条消息，都不符合；前几条：key='B0' 'other' | key='B1' 'other' | key='B2' 'other'"
         assert '_PARTITION_EOF' not in _got.expr                      # the end of a partition is not an error
         _c.close()
 

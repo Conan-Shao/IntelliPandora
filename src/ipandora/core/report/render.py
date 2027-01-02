@@ -212,19 +212,19 @@ def write(report: ReportData, directory: str, basename: str = 'report',
 
     if html:
         _path = os.path.join(directory, '{}.html'.format(basename))
-        with open(_path, 'w', encoding='utf-8') as fh:
+        with open(_path, 'w', encoding='utf-8', errors='backslashreplace') as fh:
             fh.write(to_html(report))
         _written['html'] = _path
 
     if as_json:
         _path = os.path.join(directory, '{}.json'.format(basename))
-        with open(_path, 'w', encoding='utf-8') as fh:
+        with open(_path, 'w', encoding='utf-8', errors='backslashreplace') as fh:
             fh.write(to_json(report))
         _written['json'] = _path
 
     if junit:
         _path = os.path.join(directory, '{}.xml'.format(basename))
-        with open(_path, 'w', encoding='utf-8') as fh:
+        with open(_path, 'w', encoding='utf-8', errors='backslashreplace') as fh:
             fh.write(to_junit(report))
         _written['junit'] = _path
 

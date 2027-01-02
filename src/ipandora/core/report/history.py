@@ -148,10 +148,10 @@ def archive(report: ReportData, directory: str = None) -> Dict[str, str]:
     _entries = _prune(_root, _entries)
 
     try:
-        with open(_index_path(_root), 'w', encoding='utf-8') as fh:
+        with open(_index_path(_root), 'w', encoding='utf-8', errors='backslashreplace') as fh:
             json.dump(_entries, fh, ensure_ascii=False, indent=2)
         _index_html = os.path.join(_root, 'index.html')
-        with open(_index_html, 'w', encoding='utf-8') as fh:
+        with open(_index_html, 'w', encoding='utf-8', errors='backslashreplace') as fh:
             fh.write(render_index(_entries))
         _paths['index'] = _index_html
     except OSError as exc:
